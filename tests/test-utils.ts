@@ -731,6 +731,9 @@ export const createBrowseMedia = (media?: Partial<BrowseMedia>): BrowseMedia => 
   };
 };
 
+export const createBrowseMediaFolder = (media?: Partial<BrowseMedia>): BrowseMedia =>
+  createBrowseMedia({ can_expand: true, can_play: false, ...media });
+
 export const createRichBrowseMedia = (
   media?: Partial<RichBrowseMedia<BrowseMediaMetadata>>,
 ): RichBrowseMedia<BrowseMediaMetadata> => {
