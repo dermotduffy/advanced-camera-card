@@ -1,10 +1,9 @@
 import { add, endOfDay, parse, startOfDay } from 'date-fns';
-import { orderBy } from 'lodash-es';
+import { orderBy, uniqBy } from 'lodash-es';
 
 import type { HASSManagerReadonlyInterface } from '../../card-controller/hass/types';
 import type { CameraConfig } from '../../config/schema/cameras';
 import { getViewMediaFromBrowseMediaArray } from '../../ha/browse-media/browse-media-to-view-media';
-import { sortMostRecentFirst } from '../../ha/browse-media/sort';
 import {
   BROWSE_MEDIA_CACHE_SECONDS,
   BrowseMediaCache,
@@ -13,7 +12,10 @@ import {
   type BrowseMediaMetadata,
   type RichBrowseMedia,
 } from '../../ha/browse-media/types';
-import type { BrowseMediaWalker } from '../../ha/browse-media/walker';
+import type {
+  BrowseMediaTargetConfig,
+  BrowseMediaWalker,
+} from '../../ha/browse-media/walker';
 import { isMediaWithinDates } from '../../ha/browse-media/within-dates';
 import type { DeviceRegistryManager } from '../../ha/registry/device';
 import type { EntityRegistryManager } from '../../ha/registry/entity/types';
@@ -25,6 +27,7 @@ import { formatISODate } from '../../utils/date/iso';
 import { isValidDate } from '../../utils/date/validity';
 import type { ViewMedia } from '../../view/item';
 import { BrowseMediaCameraManagerEngine } from '../browse-media/engine-browse-media';
+import { createNewestFirstOpeningOrder } from '../browse-media/opening-order';
 import type { Camera } from '../camera';
 import { CAMERA_MANAGER_ENGINE_EVENT_LIMIT_DEFAULT } from '../engine';
 import type { CameraManagerReadOnlyConfigStore } from '../store';
@@ -49,6 +52,17 @@ import type {
   BrowseMediaReolinkCameraMetadata,
   ReolinkEventQueryResults,
 } from './types';
+
+// Since Home Assistant 2025.6, a file's media content ID ends with the
+// recording's start and end times, e.g. `|20241105052353|20241105052427`.
+const REOLINK_FILE_ID_TIMES_REGEXP = /\|(?<start>\d{14})\|(?<end>\d{14})$/;
+const REOLINK_FILE_ID_TIME_FORMAT = 'yyyyMMddHHmmss';
+
+// A file's title holds its start time, its duration, then any triggers, e.g.:
+//  - "21:47:03 0:00:44"
+//  - "21:47:03 0:00:44 Vehicle Person" (https://github.com/dermotduffy/advanced-camera-card/issues/1870)
+//  - "21:47:03 1 day, 0:00:44 Person", for a recording of a day or more.
+const REOLINK_FILE_TITLE_TRIGGERS_REGEXP = /^[^ ]+ (?:-?\d+ days?, )?[^ ]+ (?<what>.+)$/;
 
 export class ReolinkQueryResultsClassifier {
   public static isReolinkEventQueryResults(
@@ -90,51 +104,36 @@ export class ReolinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
   private _reolinkFileMetadataGenerator(
     cameraID: string,
     media: BrowseMedia,
-    parent?: RichBrowseMedia<BrowseMediaMetadata>,
   ): BrowseMediaMetadata | null {
-    /* v8 ignore next: This situation cannot happen as the directory would
-    be rejected by _reolinkDirectoryMetadataGenerator if there was no start time
-    -- @preserve */
-    if (!parent?._metadata?.startTime || media.media_class !== MEDIA_CLASS_VIDEO) {
+    if (media.media_class !== MEDIA_CLASS_VIDEO) {
       return null;
     }
 
-    // Titles may be of the form:
-    //  - "21:47:03 0:00:44"
-    //  - "21:47:03 0:00:44 Person" (https://github.com/dermotduffy/advanced-camera-card/issues/1870)
-    //  - "21:47:03 0:00:44 Vehicle Person" (https://github.com/dermotduffy/advanced-camera-card/issues/1870)
-    const parts = media.title.split(/ +/);
+    const idTimes = media.media_content_id.match(REOLINK_FILE_ID_TIMES_REGEXP)?.groups;
+    if (!idTimes) {
+      return null;
+    }
 
-    const startTime = parse(parts[0], 'HH:mm:ss', parent._metadata.startTime);
+    const startTime = parse(idTimes.start, REOLINK_FILE_ID_TIME_FORMAT, new Date());
     if (!isValidDate(startTime)) {
       return null;
     }
-
-    const durationMatch =
-      parts.length > 1
-        ? parts[1].match(/(?<hours>\d+):(?<minutes>\d+):(?<seconds>\d+)/)
-        : null;
-
-    const duration = durationMatch?.groups
-      ? {
-          hours: Number(durationMatch.groups.hours),
-          minutes: Number(durationMatch.groups.minutes),
-          seconds: Number(durationMatch.groups.seconds),
-        }
-      : null;
+    const endTime = parse(idTimes.end, REOLINK_FILE_ID_TIME_FORMAT, new Date());
 
     const what =
-      parts.length > 2
-        ? parts
-            .splice(2)
-            .map((l) => l.toLowerCase())
-            .sort()
-        : null;
+      media.title
+        .match(REOLINK_FILE_TITLE_TRIGGERS_REGEXP)
+        ?.groups?.what.split(/ +/)
+        .map((l) => l.toLowerCase())
+        .sort() ?? null;
 
     return {
       cameraID: cameraID,
       startTime: startTime,
-      endTime: duration ? add(startTime, duration) : startTime,
+
+      // Reolink times are wall-clock times, which repeat when daylight saving
+      // time ends, so a recording can appear to end before it starts.
+      endTime: isValidDate(endTime) && endTime > startTime ? endTime : startTime,
       ...(what && { what: what }),
     };
   }
@@ -181,15 +180,13 @@ export class ReolinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
     });
   }
 
-  private async _getMatchingDirectories(
+  // Returns the folder that holds the camera's day folders, or null if the
+  // camera has none.
+  private async _getDayFoldersRoot(
     hass: HomeAssistant,
     camera: ReolinkCamera,
-    matchOptions?: {
-      start?: Date;
-      end?: Date;
-    } | null,
     engineOptions?: EngineOptions,
-  ): Promise<RichBrowseMedia<BrowseMediaMetadata>[] | null> {
+  ): Promise<string | null> {
     const cameraConfig = camera.getConfig();
     const entity = camera.getEntity();
     const configID = entity?.config_entry_id;
@@ -204,54 +201,47 @@ export class ReolinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
     // https://github.com/dermotduffy/advanced-camera-card/issues/1723
     const camerasWithMedia = await this._browseMediaWalker.walk(
       hass,
-      [
-        {
-          targets: [`media-source://reolink`],
-          metadataGenerator: (
-            media: BrowseMedia,
-            // eslint-disable-next-line @typescript-eslint/no-unused-vars
-            _parent?: RichBrowseMedia<BrowseMediaReolinkCameraMetadata>,
-          ) => this._reolinkCameraMetadataGenerator(media),
-          matcher: (media: RichBrowseMedia<BrowseMediaReolinkCameraMetadata>): boolean =>
-            media._metadata?.channel === camera.getChannel() &&
-            media._metadata?.configEntryID === configID,
-        },
-      ],
+      [`media-source://reolink`],
+      {
+        metadataGenerator: (media: BrowseMedia) =>
+          this._reolinkCameraMetadataGenerator(media),
+        matcher: (media: RichBrowseMedia<BrowseMediaReolinkCameraMetadata>): boolean =>
+          media._metadata?.channel === camera.getChannel() &&
+          media._metadata?.configEntryID === configID,
+      },
       {
         cache: this._camerasCache,
         allowCached: engineOptions?.allowCached,
       },
     );
 
-    if (!camerasWithMedia?.length) {
+    if (!camerasWithMedia.length) {
       return null;
     }
 
-    return await this._browseMediaWalker.walk(
-      hass,
-      [
-        {
-          targets: [
-            `media-source://reolink/RES|${configID}|${camera.getChannel()}|` +
-              `${cameraConfig.reolink?.media_resolution === 'low' ? 'sub' : 'main'}`,
-          ],
-          metadataGenerator: (
-            media: BrowseMedia,
-            // eslint-disable-next-line @typescript-eslint/no-unused-vars
-            _parent?: RichBrowseMedia<BrowseMediaMetadata>,
-          ) => this._reolinkDirectoryMetadataGenerator(camera.getID(), media),
-          matcher: (media: RichBrowseMedia<BrowseMediaMetadata>) =>
-            media.can_expand &&
-            isMediaWithinDates(media, matchOptions?.start, matchOptions?.end),
-          sorter: (media: RichBrowseMedia<BrowseMediaMetadata>[]) =>
-            sortMostRecentFirst(media),
-        },
-      ],
-      {
-        cache: this._cache,
-        allowCached: engineOptions?.allowCached,
-      },
+    return (
+      `media-source://reolink/RES|${configID}|${camera.getChannel()}|` +
+      `${cameraConfig.reolink?.media_resolution === 'low' ? 'sub' : 'main'}`
     );
+  }
+
+  // Without a file config, the walker returns the day folders themselves.
+  private _getDayFolderConfig(
+    cameraID: string,
+    matchOptions?: {
+      start?: Date;
+      end?: Date;
+    },
+    fileConfig?: BrowseMediaTargetConfig<BrowseMediaMetadata>,
+  ): BrowseMediaTargetConfig<BrowseMediaMetadata> {
+    return {
+      metadataGenerator: (media: BrowseMedia) =>
+        this._reolinkDirectoryMetadataGenerator(cameraID, media),
+      matcher: (media: RichBrowseMedia<BrowseMediaMetadata>) =>
+        media.can_expand &&
+        isMediaWithinDates(media, matchOptions?.start, matchOptions?.end),
+      ...(fileConfig && { next: () => fileConfig }),
+    };
   }
 
   public async getEvents(
@@ -277,47 +267,36 @@ export class ReolinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
       }
 
       const camera = store.getCamera(cameraID);
-      const directories =
-        camera && camera instanceof ReolinkCamera
-          ? await this._getMatchingDirectories(
-              hass,
-              camera,
-              perCameraQuery,
-              engineOptions,
-            )
+      const root =
+        camera instanceof ReolinkCamera
+          ? await this._getDayFoldersRoot(hass, camera, engineOptions)
           : null;
       const limit = perCameraQuery.limit ?? CAMERA_MANAGER_ENGINE_EVENT_LIMIT_DEFAULT;
-      let media: RichBrowseMedia<BrowseMediaMetadata>[] = [];
+      const openingOrder = createNewestFirstOpeningOrder(perCameraQuery.limit);
 
-      if (directories?.length) {
-        media = await this._browseMediaWalker.walk(
-          hass,
-          [
-            {
-              targets: directories,
-              concurrency: 1,
-              metadataGenerator: (
-                media: BrowseMedia,
-                parent?: RichBrowseMedia<BrowseMediaMetadata>,
-              ) => this._reolinkFileMetadataGenerator(cameraID, media, parent),
-              earlyExit: (media) => media.length >= limit,
+      const media = root
+        ? await this._browseMediaWalker.walk(
+            hass,
+            [root],
+            this._getDayFolderConfig(cameraID, perCameraQuery, {
+              metadataGenerator: (media: BrowseMedia) =>
+                this._reolinkFileMetadataGenerator(cameraID, media),
               matcher: (media: RichBrowseMedia<BrowseMediaMetadata>) =>
                 !media.can_expand &&
                 isMediaWithinDates(media, perCameraQuery.start, perCameraQuery.end),
-              sorter: (media: RichBrowseMedia<BrowseMediaMetadata>[]) =>
-                sortMostRecentFirst(media),
+            }),
+            {
+              cache: this._cache,
+              allowCached: engineOptions?.allowCached,
+              ...(openingOrder && { openingOrder }),
             },
-          ],
-          {
-            cache: this._cache,
-            allowCached: engineOptions?.allowCached,
-          },
-        );
-      }
+          )
+        : [];
 
-      // Sort by most recent then slice at the query limit.
+      // A recording that crosses midnight is listed under both days. Sort by
+      // most recent then slice at the query limit.
       const sortedMedia = orderBy(
-        media,
+        uniqBy(media, (media) => media.media_content_id),
         (media: RichBrowseMedia<BrowseMediaMetadata>) => media._metadata?.startTime,
         'desc',
       ).slice(0, limit);
@@ -370,13 +349,19 @@ export class ReolinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
       if (!camera || !(camera instanceof ReolinkCamera)) {
         return;
       }
-      const directories = await this._getMatchingDirectories(
-        hass,
-        camera,
-        null,
-        engineOptions,
-      );
-      for (const dayDirectory of directories ?? []) {
+      const root = await this._getDayFoldersRoot(hass, camera, engineOptions);
+      const directories = root
+        ? await this._browseMediaWalker.walk(
+            hass,
+            [root],
+            this._getDayFolderConfig(cameraID),
+            {
+              cache: this._cache,
+              allowCached: engineOptions?.allowCached,
+            },
+          )
+        : [];
+      for (const dayDirectory of directories) {
         /* v8 ignore next: This situation cannot happen as the directory
         will not match without metadata -- @preserve */
         if (dayDirectory._metadata?.startTime) {

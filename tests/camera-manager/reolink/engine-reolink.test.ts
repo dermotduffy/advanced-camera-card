@@ -1,6 +1,7 @@
 import {
   afterAll,
   afterEach,
+  assert,
   beforeAll,
   beforeEach,
   describe,
@@ -24,7 +25,11 @@ import {
   type EventQuery,
   type QueryReturnType,
 } from '../../../src/camera-manager/types';
-import { browseMediaSchema, type BrowseMedia } from '../../../src/ha/browse-media/types';
+import {
+  browseMediaSchema,
+  type BrowseMedia,
+  type BrowseMediaMetadata,
+} from '../../../src/ha/browse-media/types';
 import { BrowseMediaWalker } from '../../../src/ha/browse-media/walker';
 import type { DeviceRegistryManager } from '../../../src/ha/registry/device';
 import type { EntityRegistryManager } from '../../../src/ha/registry/entity/types';
@@ -32,8 +37,11 @@ import { ResolvedMediaCache } from '../../../src/ha/resolved-media';
 import { homeAssistantWSRequest } from '../../../src/ha/ws-request';
 import { QuerySource } from '../../../src/query-source';
 import { createCameraConfig } from '../../config/test-utils';
+import { mockBrowseMediaTree } from '../../ha/browse-media/test-utils';
 import { EntityRegistryManagerMock } from '../../ha/registry/entity/mock';
 import {
+  createBrowseMedia,
+  createBrowseMediaFolder,
   createHASS,
   createHASSManager,
   createRegistryEntity,
@@ -130,7 +138,7 @@ const TEST_FILES: BrowseMedia = {
       media_class: 'video',
       media_content_type: 'video',
       media_content_id:
-        'media-source://reolink/FILE|01J8XHYTNH77WE3C654K03KX1F|0|sub|Rec_20241105_052353_211_S.mp4',
+        'media-source://reolink/FILE|01J8XHYTNH77WE3C654K03KX1F|0|sub|Rec_20241105_052353_211_S.mp4|20241104212353|20241104212427',
       children_media_class: null,
       can_play: true,
       can_expand: false,
@@ -141,7 +149,7 @@ const TEST_FILES: BrowseMedia = {
       media_class: 'video',
       media_content_type: 'video',
       media_content_id:
-        'media-source://reolink/FILE|01J8XHYTNH77WE3C654K03KX1F|0|sub|Rec_20241105_052905_211_S.mp4',
+        'media-source://reolink/FILE|01J8XHYTNH77WE3C654K03KX1F|0|sub|Rec_20241105_052905_211_S.mp4|20241104212905|20241104212946',
       children_media_class: null,
       can_play: true,
       can_expand: false,
@@ -152,7 +160,7 @@ const TEST_FILES: BrowseMedia = {
       media_class: 'video',
       media_content_type: 'video',
       media_content_id:
-        'media-source://reolink/FILE|01J8XHYTNH77WE3C654K03KX1F|0|sub|Rec_20241105_052905_211_S.mp4',
+        'media-source://reolink/FILE|01J8XHYTNH77WE3C654K03KX1F|0|sub|Rec_20241105_052905_211_S.mp4|20241104213505|20241104213546',
       children_media_class: null,
       can_play: true,
       can_expand: false,
@@ -163,7 +171,7 @@ const TEST_FILES: BrowseMedia = {
       media_class: 'video',
       media_content_type: 'video',
       media_content_id:
-        'media-source://reolink/FILE|01J8XHYTNH77WE3C654K03KX1F|0|sub|Rec_20241105_052905_211_S.mp4',
+        'media-source://reolink/FILE|01J8XHYTNH77WE3C654K03KX1F|0|sub|Rec_20241105_052905_211_S.mp4|20241104213700|20241104213700',
       children_media_class: null,
       can_play: true,
       can_expand: false,
@@ -174,7 +182,7 @@ const TEST_FILES: BrowseMedia = {
       media_class: 'video',
       media_content_type: 'video',
       media_content_id:
-        'media-source://reolink/FILE|01J8XHYTNH77WE3C654K03KX1F|0|sub|Rec_20241105_060449_211_S.mp4',
+        'media-source://reolink/FILE|01J8XHYTNH77WE3C654K03KX1F|0|sub|Rec_20241105_060449_211_S.mp4|20241104220449|20241104220524',
       children_media_class: null,
       can_play: true,
       can_expand: false,
@@ -407,7 +415,7 @@ describe('ReolinkCameraManagerEngine', () => {
                   children_media_class: null,
                   media_class: 'video',
                   media_content_id:
-                    'media-source://reolink/FILE|01J8XHYTNH77WE3C654K03KX1F|0|sub|Rec_20241105_052905_211_S.mp4',
+                    'media-source://reolink/FILE|01J8XHYTNH77WE3C654K03KX1F|0|sub|Rec_20241105_052905_211_S.mp4|20241104213700|20241104213700',
                   media_content_type: 'video',
                   thumbnail: null,
                   title: '21:37:00',
@@ -425,7 +433,7 @@ describe('ReolinkCameraManagerEngine', () => {
                   children_media_class: null,
                   media_class: 'video',
                   media_content_id:
-                    'media-source://reolink/FILE|01J8XHYTNH77WE3C654K03KX1F|0|sub|Rec_20241105_052905_211_S.mp4',
+                    'media-source://reolink/FILE|01J8XHYTNH77WE3C654K03KX1F|0|sub|Rec_20241105_052905_211_S.mp4|20241104213505|20241104213546',
                   media_content_type: 'video',
                   thumbnail: null,
                   title: '21:35:05 0:00:41 Zebra Person Vehicle',
@@ -442,7 +450,7 @@ describe('ReolinkCameraManagerEngine', () => {
                   children_media_class: null,
                   media_class: 'video',
                   media_content_id:
-                    'media-source://reolink/FILE|01J8XHYTNH77WE3C654K03KX1F|0|sub|Rec_20241105_052905_211_S.mp4',
+                    'media-source://reolink/FILE|01J8XHYTNH77WE3C654K03KX1F|0|sub|Rec_20241105_052905_211_S.mp4|20241104212905|20241104212946',
                   media_content_type: 'video',
                   thumbnail: null,
                   title: '21:29:05 0:00:41',
@@ -459,7 +467,7 @@ describe('ReolinkCameraManagerEngine', () => {
                   children_media_class: null,
                   media_class: 'video',
                   media_content_id:
-                    'media-source://reolink/FILE|01J8XHYTNH77WE3C654K03KX1F|0|sub|Rec_20241105_052353_211_S.mp4',
+                    'media-source://reolink/FILE|01J8XHYTNH77WE3C654K03KX1F|0|sub|Rec_20241105_052353_211_S.mp4|20241104212353|20241104212427',
                   media_content_type: 'video',
                   thumbnail: null,
                   title: '21:23:53 0:00:34',
@@ -592,6 +600,290 @@ describe('ReolinkCameraManagerEngine', () => {
             'media-source://reolink/RES|01J8XHYTNH77WE3C654K03KX1F|0|main',
         }),
       );
+    });
+
+    describe('day folders', () => {
+      const DAYS_ROOT = 'media-source://reolink/RES|01J8XHYTNH77WE3C654K03KX1F|0|sub';
+      const getDayID = (day: number): string => `${DAYS_ROOT}|2024|11|${day}`;
+      const getTimeID = (day: number, title: string): string =>
+        `202411${String(day).padStart(2, '0')}${title.slice(0, 8).replaceAll(':', '')}`;
+
+      const createDay = (
+        day: number,
+        fileTitles: string[],
+        otherFiles: BrowseMedia[] = [],
+      ): BrowseMedia =>
+        createBrowseMediaFolder({
+          title: `2024/11/${day}`,
+          media_content_id: getDayID(day),
+          children: [
+            ...otherFiles,
+            ...fileTitles.map((title) =>
+              createBrowseMedia({
+                title,
+                media_content_id: `${getDayID(day)}|${title}|${getTimeID(day, title)}|${getTimeID(day, title)}`,
+              }),
+            ),
+          ],
+        });
+
+      const mockDays = () =>
+        mockBrowseMediaTree({
+          [TEST_CAMERAS.media_content_id]: TEST_CAMERAS,
+          [DAYS_ROOT]: createBrowseMediaFolder({
+            media_content_id: DAYS_ROOT,
+            children: [createDay(4, []), createDay(5, []), createDay(6, [])],
+          }),
+          [getDayID(4)]: createDay(4, ['21:00:00']),
+          [getDayID(5)]: createDay(5, ['10:00:00']),
+          [getDayID(6)]: createDay(6, ['08:00:00', '09:00:00 0:00:30']),
+        });
+
+      const getTitles = (
+        results: Map<EventQuery, QueryReturnType<EventQuery>> | null,
+      ): string[] =>
+        [...(results?.values() ?? [])].flatMap((result) =>
+          ReolinkQueryResultsClassifier.isReolinkEventQueryResults(result)
+            ? result.browseMedia.map((media) => media.title)
+            : [],
+        );
+
+      it('should open the newest day first and stop once it has `limit` media', async () => {
+        const engine = createPopulatedEngine();
+        const store = await createStoreWithReolinkCamera(engine);
+        const { requested } = mockDays();
+
+        const results = await engine.getEvents(createHASS(), store, {
+          source: QuerySource.Camera,
+          type: QueryType.Event,
+          cameraIDs: new Set(['office']),
+          limit: 2,
+        });
+
+        expect(requested).toEqual([
+          TEST_CAMERAS.media_content_id,
+          DAYS_ROOT,
+          getDayID(6),
+        ]);
+        expect(getTitles(results)).toEqual(['09:00:00 0:00:30', '08:00:00']);
+      });
+
+      it('should open every day at once without a limit', async () => {
+        const engine = createPopulatedEngine();
+        const store = await createStoreWithReolinkCamera(engine);
+        const { requested, maxInFlight } = mockDays();
+
+        const results = await engine.getEvents(createHASS(), store, {
+          source: QuerySource.Camera,
+          type: QueryType.Event,
+          cameraIDs: new Set(['office']),
+        });
+
+        expect(requested).toEqual([
+          TEST_CAMERAS.media_content_id,
+          DAYS_ROOT,
+          getDayID(4),
+          getDayID(5),
+          getDayID(6),
+        ]);
+        expect(maxInFlight()).toBe(3);
+        expect(getTitles(results)).toEqual([
+          '09:00:00 0:00:30',
+          '08:00:00',
+          '10:00:00',
+          '21:00:00',
+        ]);
+      });
+
+      describe('a recording that crosses midnight', () => {
+        const CROSSING = createBrowseMedia({
+          title: '23:59:38 0:00:23',
+          media_content_id: `${DAYS_ROOT}|crossing|20241105235938|20241106000001`,
+        });
+
+        const mockCrossingDays = () =>
+          mockBrowseMediaTree({
+            [TEST_CAMERAS.media_content_id]: TEST_CAMERAS,
+            [DAYS_ROOT]: createBrowseMediaFolder({
+              media_content_id: DAYS_ROOT,
+              children: [createDay(4, []), createDay(5, []), createDay(6, [])],
+            }),
+            [getDayID(4)]: createDay(4, ['21:00:00']),
+            [getDayID(5)]: createDay(5, [], [CROSSING]),
+            [getDayID(6)]: createDay(6, ['00:00:01 0:00:25'], [CROSSING]),
+          });
+
+        it('should return it once although both days list it', async () => {
+          const engine = createPopulatedEngine();
+          const store = await createStoreWithReolinkCamera(engine);
+          mockCrossingDays();
+
+          const results = await engine.getEvents(createHASS(), store, {
+            source: QuerySource.Camera,
+            type: QueryType.Event,
+            cameraIDs: new Set(['office']),
+          });
+
+          expect(getTitles(results)).toEqual([
+            '00:00:01 0:00:25',
+            '23:59:38 0:00:23',
+            '21:00:00',
+          ]);
+        });
+
+        it('should count it once towards the limit', async () => {
+          const engine = createPopulatedEngine();
+          const store = await createStoreWithReolinkCamera(engine);
+          const { requested } = mockCrossingDays();
+
+          const results = await engine.getEvents(createHASS(), store, {
+            source: QuerySource.Camera,
+            type: QueryType.Event,
+            cameraIDs: new Set(['office']),
+            limit: 3,
+          });
+
+          expect(requested).toContain(getDayID(4));
+          expect(getTitles(results)).toEqual([
+            '00:00:01 0:00:25',
+            '23:59:38 0:00:23',
+            '21:00:00',
+          ]);
+        });
+      });
+
+      it('should open the day that a query without an end starts on', async () => {
+        const engine = createPopulatedEngine();
+        const store = await createStoreWithReolinkCamera(engine);
+        mockDays();
+
+        const results = await engine.getEvents(createHASS(), store, {
+          source: QuerySource.Camera,
+          type: QueryType.Event,
+          cameraIDs: new Set(['office']),
+          start: new Date('2024-11-05T09:00:00'),
+        });
+
+        expect(getTitles(results)).toEqual(['09:00:00 0:00:30', '08:00:00', '10:00:00']);
+      });
+    });
+
+    describe('file times', () => {
+      const DAYS_ROOT = 'media-source://reolink/RES|01J8XHYTNH77WE3C654K03KX1F|0|sub';
+      const DAY_ID = `${DAYS_ROOT}|2024|11|4`;
+      const FILE_ID =
+        'media-source://reolink/FILE|01J8XHYTNH77WE3C654K03KX1F|0|sub|Rec.mp4';
+
+      const getFileMetadata = async (
+        file: Partial<BrowseMedia>,
+      ): Promise<BrowseMediaMetadata | null> => {
+        const engine = createPopulatedEngine();
+        const store = await createStoreWithReolinkCamera(engine);
+        const day = createBrowseMediaFolder({
+          title: '2024/11/4',
+          media_content_id: DAY_ID,
+          children: [createBrowseMedia(file)],
+        });
+        mockBrowseMediaTree({
+          [TEST_CAMERAS.media_content_id]: TEST_CAMERAS,
+          [DAYS_ROOT]: createBrowseMediaFolder({
+            media_content_id: DAYS_ROOT,
+            children: [day],
+          }),
+          [DAY_ID]: day,
+        });
+
+        const results = await engine.getEvents(createHASS(), store, {
+          source: QuerySource.Camera,
+          type: QueryType.Event,
+          cameraIDs: new Set(['office']),
+        });
+        const result = [...(results?.values() ?? [])][0];
+        assert(ReolinkQueryResultsClassifier.isReolinkEventQueryResults(result));
+        return result.browseMedia[0]?._metadata ?? null;
+      };
+
+      it('should take the times from the media content ID when it has them', async () => {
+        // A recording split at midnight, listed under the day it started.
+        expect(
+          await getFileMetadata({
+            title: '00:03:00 0:05:00 Person',
+            media_content_id: `${FILE_ID}|20241105000300|20241105000800`,
+          }),
+        ).toEqual({
+          cameraID: 'office',
+          startTime: new Date('2024-11-05T00:03:00'),
+          endTime: new Date('2024-11-05T00:08:00'),
+          what: ['person'],
+        });
+      });
+
+      it('should ignore a file without times in its media content ID', async () => {
+        expect(
+          await getFileMetadata({
+            title: '21:23:53 0:00:34',
+            media_content_id: FILE_ID,
+          }),
+        ).toBeNull();
+      });
+
+      it('should ignore a file whose media content ID has an invalid start time', async () => {
+        expect(
+          await getFileMetadata({
+            title: '21:23:53 0:00:34',
+            media_content_id: `${FILE_ID}|20241304212353|20241304212427`,
+          }),
+        ).toBeNull();
+      });
+
+      it('should ignore a file that is not a video', async () => {
+        expect(
+          await getFileMetadata({
+            title: '21:23:53 0:00:34',
+            media_class: 'image',
+            media_content_id: `${FILE_ID}|20241104212353|20241104212427`,
+          }),
+        ).toBeNull();
+      });
+
+      it('should read triggers after a duration of a day or more', async () => {
+        expect(
+          await getFileMetadata({
+            title: '21:47:03 1 day, 0:00:05 Vehicle Person',
+            media_content_id: `${FILE_ID}|20241104214703|20241105214708`,
+          }),
+        ).toEqual({
+          cameraID: 'office',
+          startTime: new Date('2024-11-04T21:47:03'),
+          endTime: new Date('2024-11-05T21:47:08'),
+          what: ['person', 'vehicle'],
+        });
+      });
+
+      it('should end a recording at its start when its end time is unusable', async () => {
+        // The clocks went back an hour during the recording.
+        expect(
+          await getFileMetadata({
+            title: '01:50:00 -1 day, 23:20:00 Person',
+            media_content_id: `${FILE_ID}|20241104015000|20241104011000`,
+          }),
+        ).toEqual({
+          cameraID: 'office',
+          startTime: new Date('2024-11-04T01:50:00'),
+          endTime: new Date('2024-11-04T01:50:00'),
+          what: ['person'],
+        });
+        expect(
+          await getFileMetadata({
+            title: '01:50:00 0:05:00',
+            media_content_id: `${FILE_ID}|20241104015000|20241399999999`,
+          }),
+        ).toEqual({
+          cameraID: 'office',
+          startTime: new Date('2024-11-04T01:50:00'),
+          endTime: new Date('2024-11-04T01:50:00'),
+        });
+      });
     });
 
     describe('should ignore malformed directories', () => {
@@ -829,212 +1121,6 @@ describe('ReolinkCameraManagerEngine', () => {
               },
               {
                 browseMedia: [],
-                engine: 'reolink',
-                expiry: new Date('2026-11-24T22:46:13'),
-                type: 'event-results',
-              },
-            ],
-          ]),
-        );
-      });
-    });
-
-    describe('should ignore malformed media', () => {
-      it('malformed file title', async () => {
-        const engine = createPopulatedEngine();
-        const store = await createStoreWithReolinkCamera(engine);
-
-        vi.mocked(homeAssistantWSRequest)
-          .mockResolvedValueOnce(TEST_CAMERAS)
-          .mockResolvedValueOnce(TEST_DIRECTORIES)
-          .mockResolvedValueOnce({
-            title: 'Back Yard Low res. 2024/11/4',
-            media_class: 'channel',
-            media_content_type: 'playlist',
-            media_content_id:
-              'media-source://reolink/FILES|01J8XHYTNH77WE3C654K03KX1F|0|sub',
-            children_media_class: 'video',
-            can_play: false,
-            can_expand: true,
-            thumbnail: null,
-            children: [
-              {
-                // Title has invalid title (should be timestamp).
-                title: 'AA:BB:CC',
-                media_class: 'video',
-                media_content_type: 'video',
-                media_content_id:
-                  'media-source://reolink/FILE|01J8XHYTNH77WE3C654K03KX1F|0|sub|Rec_20241105_052353_211_S.mp4',
-                children_media_class: null,
-                can_play: true,
-                can_expand: false,
-                thumbnail: null,
-              },
-            ],
-          });
-
-        const events = await engine.getEvents(createHASS(), store, {
-          source: QuerySource.Camera,
-          type: QueryType.Event,
-          cameraIDs: new Set(['office']),
-          start: new Date('2024-11-04T21:00:00'),
-          end: new Date('2024-11-04T22:00:00'),
-        });
-
-        expect(events).toEqual(
-          new Map([
-            [
-              {
-                cameraIDs: new Set(['office']),
-                end: new Date('2024-11-04T22:00:00'),
-                start: new Date('2024-11-04T21:00:00'),
-                source: 'camera',
-                type: 'event-query',
-              },
-              {
-                browseMedia: [],
-                engine: 'reolink',
-                expiry: new Date('2026-11-24T22:46:13'),
-                type: 'event-results',
-              },
-            ],
-          ]),
-        );
-      });
-
-      it('malformed start time', async () => {
-        const engine = createPopulatedEngine();
-        const store = await createStoreWithReolinkCamera(engine);
-
-        vi.mocked(homeAssistantWSRequest)
-          .mockResolvedValueOnce(TEST_CAMERAS)
-          .mockResolvedValueOnce(TEST_DIRECTORIES)
-          .mockResolvedValueOnce({
-            title: 'Back Yard Low res. 2024/11/4',
-            media_class: 'channel',
-            media_content_type: 'playlist',
-            media_content_id:
-              'media-source://reolink/FILES|01J8XHYTNH77WE3C654K03KX1F|0|sub',
-            children_media_class: 'video',
-            can_play: false,
-            can_expand: true,
-            thumbnail: null,
-            children: [
-              {
-                // Invalid hour.
-                title: '29:23:53 0:00:34',
-                media_class: 'video',
-                media_content_type: 'video',
-                media_content_id:
-                  'media-source://reolink/FILE|01J8XHYTNH77WE3C654K03KX1F|0|sub|Rec_20241105_052353_211_S.mp4',
-                children_media_class: null,
-                can_play: true,
-                can_expand: false,
-                thumbnail: null,
-              },
-            ],
-          });
-
-        const events = await engine.getEvents(createHASS(), store, {
-          source: QuerySource.Camera,
-          type: QueryType.Event,
-          cameraIDs: new Set(['office']),
-          start: new Date('2024-11-04T21:00:00'),
-          end: new Date('2024-11-04T22:00:00'),
-        });
-
-        expect(events).toEqual(
-          new Map([
-            [
-              {
-                cameraIDs: new Set(['office']),
-                end: new Date('2024-11-04T22:00:00'),
-                start: new Date('2024-11-04T21:00:00'),
-                source: 'camera',
-                type: 'event-query',
-              },
-              {
-                browseMedia: [],
-                engine: 'reolink',
-                expiry: new Date('2026-11-24T22:46:13'),
-                type: 'event-results',
-              },
-            ],
-          ]),
-        );
-      });
-
-      it('malformed duration', async () => {
-        const engine = createPopulatedEngine();
-        const store = await createStoreWithReolinkCamera(engine);
-
-        vi.mocked(homeAssistantWSRequest)
-          .mockResolvedValueOnce(TEST_CAMERAS)
-          .mockResolvedValueOnce(TEST_DIRECTORIES)
-          .mockResolvedValueOnce({
-            title: 'Back Yard Low res. 2024/11/4',
-            media_class: 'channel',
-            media_content_type: 'playlist',
-            media_content_id:
-              'media-source://reolink/FILES|01J8XHYTNH77WE3C654K03KX1F|0|sub',
-            children_media_class: 'video',
-            can_play: false,
-            can_expand: true,
-            thumbnail: null,
-            children: [
-              {
-                // Invalid duration.
-                title: '21:23:53 INVALID_DURATION',
-                media_class: 'video',
-                media_content_type: 'video',
-                media_content_id:
-                  'media-source://reolink/FILE|01J8XHYTNH77WE3C654K03KX1F|0|sub|Rec_20241105_052353_211_S.mp4',
-                children_media_class: null,
-                can_play: true,
-                can_expand: false,
-                thumbnail: null,
-              },
-            ],
-          });
-
-        const events = await engine.getEvents(createHASS(), store, {
-          source: QuerySource.Camera,
-          type: QueryType.Event,
-          cameraIDs: new Set(['office']),
-          start: new Date('2024-11-04T21:00:00'),
-          end: new Date('2024-11-04T22:00:00'),
-        });
-
-        expect(events).toEqual(
-          new Map([
-            [
-              {
-                cameraIDs: new Set(['office']),
-                end: new Date('2024-11-04T22:00:00'),
-                start: new Date('2024-11-04T21:00:00'),
-                source: 'camera',
-                type: 'event-query',
-              },
-              {
-                browseMedia: [
-                  {
-                    _metadata: {
-                      cameraID: 'office',
-                      // End time and start time will match.
-                      endTime: new Date('2024-11-04T21:23:53'),
-                      startTime: new Date('2024-11-04T21:23:53'),
-                    },
-                    can_expand: false,
-                    can_play: true,
-                    children_media_class: null,
-                    media_class: 'video',
-                    media_content_id:
-                      'media-source://reolink/FILE|01J8XHYTNH77WE3C654K03KX1F|0|sub|Rec_20241105_052353_211_S.mp4',
-                    media_content_type: 'video',
-                    thumbnail: null,
-                    title: '21:23:53 INVALID_DURATION',
-                  },
-                ],
                 engine: 'reolink',
                 expiry: new Date('2026-11-24T22:46:13'),
                 type: 'event-results',
