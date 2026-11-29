@@ -41,6 +41,7 @@ import type {
   FolderQuery,
   FoldersEngine,
 } from '../types';
+import { getFolderEndTimes } from './folder-end-time';
 import { MediaMatcher } from './media-matcher';
 import { MetadataGenerator } from './metadata-generator.js';
 import { ThumbnailMetadataGenerator } from './thumbnail-metadata-generator';
@@ -284,19 +285,37 @@ export class HAFoldersEngine implements FoldersEngine {
 
     // The config for opening a folder whose children are at `levels[index]`. A
     // query path that ends with a folder has no level below that folder, so
-    // the walker returns all of its children.
+    // the walker returns all of its children. `parentEnd` is the end time of
+    // the folder being opened.
     const createConfig = (
       index: number,
+      parentEnd?: Date,
     ): BrowseMediaTargetConfig<BrowseMediaMetadata> => {
       const level: WalkLevel | null = levels[index] ?? null;
       const isLastLevel = index >= levels.length - 1;
-      const childConfig = isLastLevel ? null : createConfig(index + 1);
+
+      // A date inherited from the parent is when the parent starts, not
+      // necessarily when this folder's contents start, so a folder dates only
+      // from its own title.
+      const getFolderStartTime = (
+        folder: RichBrowseMedia<BrowseMediaMetadata>,
+      ): Date | null => this._getUninheritedStartTime(folder, level?.parsers);
 
       return {
         metadataGenerator: (media, parent) =>
           this._metadataGenerator.generate(media, level?.parsers, parent),
-        childrenMetadataUpdater: (children) =>
-          this._thumbnailMetadataGenerator.generate(hass, children, level?.parsers),
+        childrenMetadataUpdater: (children) => {
+          this._thumbnailMetadataGenerator.generate(hass, children, level?.parsers);
+
+          // A folder ends when the next folder beside it starts.
+          getFolderEndTimes(
+            children.filter((child) => child.can_expand),
+            getFolderStartTime,
+            parentEnd,
+          ).forEach((endTime, folder) => {
+            folder._metadata = { ...folder._metadata, endTime: endTime ?? undefined };
+          });
+        },
 
         ...(level && {
           matcher: (media) =>
@@ -304,25 +323,24 @@ export class HAFoldersEngine implements FoldersEngine {
               matchers: level.matchers,
               // Only folders can be opened, so where the walker opens these
               // children, the matcher accepts only folders.
-              foldersOnly: !!childConfig,
+              foldersOnly: !isLastLevel,
               conditionState,
             }),
         }),
         ...(level &&
-          childConfig && {
+          !isLastLevel && {
             // Skip opening folders that cannot hold media in the desired time
-            // range. The last level is never walked, so is filtered below
-            // instead.
+            // range. A folder without a date in its own title is always opened
+            // to fetch its contents and directly check their dates. The last level is never
+            // walked, so is filtered below instead.
             childrenFilter: (folders) =>
-              filterFoldersByTimeRange(folders, query, (folder) =>
-                // A date inherited from the parent is when the parent starts,
-                // not necessarily when this folder's contents start, so a
-                // folder with only the date from a parent counts as undated
-                // and is always opened to fetch contents and directly check
-                // their dates.
-                this._getUninheritedStartTime(folder, level.parsers),
+              filterFoldersByTimeRange(
+                folders,
+                query,
+                getFolderStartTime,
+                (folder) => folder._metadata?.endTime ?? null,
               ),
-            next: () => childConfig,
+            next: (folder) => createConfig(index + 1, folder._metadata?.endTime),
           }),
       };
     };

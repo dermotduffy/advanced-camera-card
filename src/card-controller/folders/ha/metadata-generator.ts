@@ -1,6 +1,6 @@
 import type parser from 'any-date-parser';
 import { addDays, parse, startOfDay } from 'date-fns';
-import { omit } from 'lodash-es';
+import { omit, sortBy } from 'lodash-es';
 
 import type {
   DateParser,
@@ -61,11 +61,14 @@ export class MetadataGenerator {
   ): BrowseMediaMetadata | null {
     const metadata: BrowseMediaMetadata = {};
 
-    for (const parser of parsers ?? []) {
-      if (!isDateValueParser(parser)) {
-        continue;
-      }
+    // An end time takes its day from the media's start time, so start times are
+    // parsed first regardless of order the parsers are listed in.
+    const dateParsers = sortBy(
+      (parsers ?? []).filter(isDateValueParser),
+      (parser) => parser.type === 'enddate',
+    );
 
+    for (const parser of dateParsers) {
       const valueToParse = this._getValueToParse(parser, media);
       if (!valueToParse) {
         continue;
@@ -93,9 +96,7 @@ export class MetadataGenerator {
       }
     }
 
-    return Object.keys(metadata).length > 0
-      ? this._wrapEndTimeToNextDayIfNecessary(metadata)
-      : null;
+    return Object.keys(metadata).length > 0 ? metadata : null;
   }
 
   // An end time before the start time (e.g. `22:18:51 - 00:00:00`) crosses

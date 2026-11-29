@@ -1,24 +1,30 @@
 import { describe, expect, it } from 'vitest';
 
+import { getFolderEndTimes } from '../../../../src/card-controller/folders/ha/folder-end-time';
 import { filterFoldersByTimeRange } from '../../../../src/card-controller/folders/ha/time-range-filter';
 
 describe('filterFoldersByTimeRange', () => {
   const days = ['2026-11-08', '2026-11-09', '2026-11-10', '2026-11-11', '2026-11-12'];
 
   // Folders are named for their date, optionally followed by a suffix.
+  const getStartTime = (folder: string): Date | null =>
+    folder.startsWith('2026') ? new Date(`${folder.slice(0, 10)}T00:00:00`) : null;
+
   const filter = (
     folders: string[],
     timeRange: { start?: string; end?: string },
-  ): string[] =>
-    filterFoldersByTimeRange(
+  ): string[] => {
+    const endTimes = getFolderEndTimes(folders, getStartTime);
+    return filterFoldersByTimeRange(
       folders,
       {
         ...(timeRange.start && { start: new Date(timeRange.start) }),
         ...(timeRange.end && { end: new Date(timeRange.end) }),
       },
-      (folder) =>
-        folder.startsWith('2026') ? new Date(`${folder.slice(0, 10)}T00:00:00`) : null,
+      getStartTime,
+      (folder) => endTimes.get(folder) ?? null,
     );
+  };
 
   it.each([
     ['no range', {}, days],
