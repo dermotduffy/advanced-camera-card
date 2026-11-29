@@ -1,4 +1,4 @@
-import { endOfDay, startOfDay } from 'date-fns';
+import { add, endOfDay, endOfYear, startOfDay, startOfYear } from 'date-fns';
 import { afterEach, assert, describe, expect, it, vi } from 'vitest';
 import { mock, type MockProxy } from 'vitest-mock-extended';
 
@@ -14,17 +14,24 @@ import {
   QueryType,
   type EventQueryResults,
 } from '../../../src/camera-manager/types';
-import type { BrowseMediaMetadata } from '../../../src/ha/browse-media/types';
+import type {
+  BrowseMedia,
+  BrowseMediaMetadata,
+} from '../../../src/ha/browse-media/types';
 import {
   BrowseMediaWalker,
-  type BrowseMediaStep,
+  type BrowseMediaTargetConfig,
 } from '../../../src/ha/browse-media/walker';
 import type { Entity } from '../../../src/ha/registry/entity/types';
 import { ResolvedMediaCache } from '../../../src/ha/resolved-media';
 import { QuerySource } from '../../../src/query-source';
+import { formatISODate } from '../../../src/utils/date/iso';
 import { createCameraConfig } from '../../config/test-utils';
+import { mockBrowseMediaTree } from '../../ha/browse-media/test-utils';
 import { EntityRegistryManagerMock } from '../../ha/registry/entity/mock';
 import {
+  createBrowseMedia,
+  createBrowseMediaFolder,
   createHASS,
   createHASSManager,
   createRegistryEntity,
@@ -32,10 +39,13 @@ import {
 } from '../../test-utils';
 
 vi.mock('../../../src/ha/browse-media/browse-media-to-view-media');
+vi.mock('../../../src/ha/ws-request');
 
 const CAMERA_ENTITY_ID = 'camera.motioneye_test';
 const CONFIG_ENTRY_ID = 'config-entry-1';
 const DEVICE_ID = 'device-1';
+const MOVIES_ROOT = `media-source://motioneye/${CONFIG_ENTRY_ID}#${DEVICE_ID}#movies`;
+const IMAGES_ROOT = `media-source://motioneye/${CONFIG_ENTRY_ID}#${DEVICE_ID}#images`;
 
 const createEntity = (overrides?: Partial<Entity>): Entity =>
   createRegistryEntity({
@@ -83,22 +93,23 @@ const createMotionEyeStore = async (
   return store;
 };
 
-const getDirectorySteps = (
+const getDirectoryConfig = (
   walker: MockProxy<BrowseMediaWalker>,
-): BrowseMediaStep<BrowseMediaMetadata>[] => {
-  const steps = walker.walk.mock.calls[0][1];
-  assert(steps);
-  return steps as BrowseMediaStep<BrowseMediaMetadata>[];
+): BrowseMediaTargetConfig<BrowseMediaMetadata> =>
+  // The mock records `walk`'s arguments with its type parameter as `unknown`,
+  // not the `BrowseMediaMetadata` that the engine passes.
+  walker.walk.mock.calls[0][2] as BrowseMediaTargetConfig<BrowseMediaMetadata>;
+
+const getFileConfig = (
+  walker: MockProxy<BrowseMediaWalker>,
+): BrowseMediaTargetConfig<BrowseMediaMetadata> => {
+  const fileConfig = getDirectoryConfig(walker).next?.(createDirectoryResult());
+  assert(fileConfig);
+  return fileConfig;
 };
 
-const getFileSteps = (
-  walker: MockProxy<BrowseMediaWalker>,
-): BrowseMediaStep<BrowseMediaMetadata>[] => {
-  assert(walker.walk.mock.calls.length >= 2);
-  const steps = walker.walk.mock.calls[1][1];
-  assert(steps);
-  return steps as BrowseMediaStep<BrowseMediaMetadata>[];
-};
+const getWalkedRoots = (walker: MockProxy<BrowseMediaWalker>): unknown[] =>
+  walker.walk.mock.calls.map((call) => call[1]);
 
 const createDirectoryResult = () =>
   createRichBrowseMedia({
@@ -109,6 +120,51 @@ const createDirectoryResult = () =>
       endTime: endOfDay(new Date('2026-03-14')),
     },
   });
+
+const createStoreWithPatterns = async (
+  engine: MotionEyeCameraManagerEngine,
+  patterns: {
+    movies: string;
+    images: string;
+  },
+): Promise<CameraManagerStore> => {
+  const config = createCameraConfig({
+    camera_entity: CAMERA_ENTITY_ID,
+    motioneye: {
+      movies: { directory_pattern: patterns.movies, file_pattern: '%H-%M-%S' },
+      images: { directory_pattern: patterns.images, file_pattern: '%H-%M-%S' },
+    },
+  });
+  const camera = new MotionEyeCamera(config, engine);
+  await camera.initialize({
+    hassManager: createHASSManager(),
+    entityRegistryManager: new EntityRegistryManagerMock([createEntity()]),
+  });
+  camera.setID('camera-1');
+  const store = new CameraManagerStore();
+  store.addCamera(camera);
+  return store;
+};
+
+const createDirectory = (id: string, title: string, children: BrowseMedia[]) =>
+  createBrowseMediaFolder({ media_content_id: id, title, children });
+
+const createMovie = (id: string, title: string) =>
+  createBrowseMedia({ media_content_id: id, title, media_class: 'video' });
+
+const createImage = (id: string, title: string) =>
+  createBrowseMedia({ media_content_id: id, title, media_class: 'image' });
+
+const isMotionEyeResults = (
+  results: EventQueryResults,
+): results is MotionEyeEventQueryResults => results.engine === Engine.MotionEye;
+
+const getTitles = (results: Map<unknown, EventQueryResults> | null): string[] => {
+  assert(results);
+  const queryResults = [...results.values()][0];
+  assert(isMotionEyeResults(queryResults));
+  return queryResults.browseMedia.map((media) => media.title);
+};
 
 const createDefaultEventQuery = (overrides?: Record<string, unknown>) => ({
   type: QueryType.Event as const,
@@ -204,7 +260,7 @@ describe('MotionEyeCameraManagerEngine', () => {
       expect(result).toBeNull();
     });
 
-    it('should return null when walker returns empty directories', async () => {
+    it('should return no media when the camera has no directories', async () => {
       const walker = mock<BrowseMediaWalker>();
       walker.walk.mockResolvedValue([]);
       const engine = createEngine({ walker });
@@ -216,7 +272,22 @@ describe('MotionEyeCameraManagerEngine', () => {
         createDefaultEventQuery(),
       );
 
+      expect(getTitles(result)).toEqual([]);
+    });
+
+    it('should return null when the query asks for neither clips nor snapshots', async () => {
+      const walker = mock<BrowseMediaWalker>();
+      const engine = createEngine({ walker });
+      const store = await createMotionEyeStore(engine);
+
+      const result = await engine.getEvents(
+        createHASS(),
+        store,
+        createDefaultEventQuery({ hasClip: false, hasSnapshot: false }),
+      );
+
       expect(result).toBeNull();
+      expect(walker.walk).not.toHaveBeenCalled();
     });
 
     it('should return null when camera config not found', async () => {
@@ -235,7 +306,6 @@ describe('MotionEyeCameraManagerEngine', () => {
 
     it('should return event results from walker', async () => {
       const walker = mock<BrowseMediaWalker>();
-      walker.walk.mockResolvedValueOnce([createDirectoryResult()]);
       walker.walk.mockResolvedValueOnce([
         createRichBrowseMedia({
           title: '20-15-00.mp4',
@@ -248,6 +318,7 @@ describe('MotionEyeCameraManagerEngine', () => {
           },
         }),
       ]);
+      walker.walk.mockResolvedValueOnce([]);
 
       const engine = createEngine({ walker });
       const store = await createMotionEyeStore(engine);
@@ -278,7 +349,7 @@ describe('MotionEyeCameraManagerEngine', () => {
       await engine.getEvents(createHASS(), store, query);
       await engine.getEvents(createHASS(), store, query);
 
-      // Only 2 calls (dir + file) for the first request; second uses cache.
+      // Only 2 calls (movies + images) for the first request; second uses cache.
       expect(walker.walk).toHaveBeenCalledTimes(2);
     });
 
@@ -294,7 +365,7 @@ describe('MotionEyeCameraManagerEngine', () => {
       await engine.getEvents(createHASS(), store, query, { allowCached: false });
       await engine.getEvents(createHASS(), store, query, { allowCached: false });
 
-      // Both requests hit the walker: 2 calls (dir + file) per request.
+      // Both requests hit the walker: 2 calls (movies + images) per request.
       expect(walker.walk).toHaveBeenCalledTimes(4);
     });
 
@@ -310,7 +381,7 @@ describe('MotionEyeCameraManagerEngine', () => {
       await engine.getEvents(createHASS(), store, query, { allowCached: false });
       await engine.getEvents(createHASS(), store, query);
 
-      // Only the first request hits the walker: 2 calls (dir + file).
+      // Only the first request hits the walker: 2 calls (movies + images).
       expect(walker.walk).toHaveBeenCalledTimes(2);
     });
 
@@ -332,7 +403,7 @@ describe('MotionEyeCameraManagerEngine', () => {
 
       vi.useRealTimers();
 
-      // Both requests hit the walker: 2 calls (dir + file) per request.
+      // Both requests hit the walker: 2 calls (movies + images) per request.
       expect(walker.walk).toHaveBeenCalledTimes(4);
     });
 
@@ -346,15 +417,19 @@ describe('MotionEyeCameraManagerEngine', () => {
         allowCached: false,
       });
 
-      expect(walker.walk).toHaveBeenCalledWith(expect.anything(), expect.anything(), {
-        cache: expect.anything(),
-        allowCached: false,
-      });
+      expect(walker.walk).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.anything(),
+        expect.anything(),
+        {
+          cache: expect.anything(),
+          allowCached: false,
+        },
+      );
     });
 
     it('should sort results descending and apply limit', async () => {
       const walker = mock<BrowseMediaWalker>();
-      walker.walk.mockResolvedValueOnce([createDirectoryResult()]);
       const earlyMedia = createRichBrowseMedia({
         title: 'early.mp4',
         _metadata: {
@@ -372,6 +447,7 @@ describe('MotionEyeCameraManagerEngine', () => {
         },
       });
       walker.walk.mockResolvedValueOnce([earlyMedia, lateMedia]);
+      walker.walk.mockResolvedValueOnce([]);
 
       const engine = createEngine({ walker });
       const store = await createMotionEyeStore(engine);
@@ -388,8 +464,8 @@ describe('MotionEyeCameraManagerEngine', () => {
       expect(queryResult.browseMedia[0].title).toBe('late.mp4');
     });
 
-    describe('directory steps', () => {
-      it('should produce steps for both movies and images by default', async () => {
+    describe('directory configs', () => {
+      it('should walk both movies and images by default', async () => {
         const walker = mock<BrowseMediaWalker>();
         walker.walk.mockResolvedValue([]);
         const engine = createEngine({ walker });
@@ -397,10 +473,10 @@ describe('MotionEyeCameraManagerEngine', () => {
 
         await engine.getEvents(createHASS(), store, createDefaultEventQuery());
 
-        expect(getDirectorySteps(walker)).toHaveLength(2);
+        expect(getWalkedRoots(walker)).toEqual([[MOVIES_ROOT], [IMAGES_ROOT]]);
       });
 
-      it('should produce only movies step when hasClip is true', async () => {
+      it('should walk only movies when hasClip is true', async () => {
         const walker = mock<BrowseMediaWalker>();
         walker.walk.mockResolvedValue([]);
         const engine = createEngine({ walker });
@@ -412,12 +488,10 @@ describe('MotionEyeCameraManagerEngine', () => {
           createDefaultEventQuery({ hasClip: true }),
         );
 
-        const steps = getDirectorySteps(walker);
-        expect(steps).toHaveLength(1);
-        expect(steps[0].targets[0]).toContain('#movies');
+        expect(getWalkedRoots(walker)).toEqual([[MOVIES_ROOT]]);
       });
 
-      it('should produce only images step when hasSnapshot is true', async () => {
+      it('should walk only images when hasSnapshot is true', async () => {
         const walker = mock<BrowseMediaWalker>();
         walker.walk.mockResolvedValue([]);
         const engine = createEngine({ walker });
@@ -429,9 +503,7 @@ describe('MotionEyeCameraManagerEngine', () => {
           createDefaultEventQuery({ hasSnapshot: true }),
         );
 
-        const steps = getDirectorySteps(walker);
-        expect(steps).toHaveLength(1);
-        expect(steps[0].targets[0]).toContain('#images');
+        expect(getWalkedRoots(walker)).toEqual([[IMAGES_ROOT]]);
       });
 
       it('should parse valid date directories into metadata', async () => {
@@ -442,7 +514,7 @@ describe('MotionEyeCameraManagerEngine', () => {
 
         await engine.getEvents(createHASS(), store, createDefaultEventQuery());
 
-        const step = getDirectorySteps(walker)[0];
+        const step = getDirectoryConfig(walker);
         assert(step.metadataGenerator);
 
         const metadata = step.metadataGenerator(
@@ -452,6 +524,92 @@ describe('MotionEyeCameraManagerEngine', () => {
         assert(metadata);
         expect(metadata.cameraID).toBe('camera-1');
         expect(metadata.startTime).toEqual(startOfDay(new Date(2026, 2, 14)));
+        expect(metadata.endTime).toEqual(endOfDay(new Date(2026, 2, 14)));
+      });
+
+      it.each([
+        {
+          pattern: '%Y',
+          title: '2026',
+          startTime: new Date(2026, 0, 1),
+          endTime: new Date(2026, 11, 31, 23, 59, 59, 999),
+        },
+        {
+          pattern: '%Y-%m-%d_%H-%M',
+          title: '2026-03-14_13-05',
+          startTime: new Date(2026, 2, 14, 13, 5),
+          endTime: new Date(2026, 2, 14, 13, 5, 59, 999),
+        },
+        {
+          pattern: '%Y-%m-%d_%H-%M-%S',
+          title: '2026-03-14_13-05-09',
+          startTime: new Date(2026, 2, 14, 13, 5, 9),
+          endTime: new Date(2026, 2, 14, 13, 5, 9, 999),
+        },
+      ])(
+        'should end a $pattern directory at the end of its finest unit',
+        async ({ pattern, title, startTime, endTime }) => {
+          const walker = mock<BrowseMediaWalker>();
+          walker.walk.mockResolvedValue([]);
+          const engine = createEngine({ walker });
+          const store = await createStoreWithPatterns(engine, {
+            movies: pattern,
+            images: pattern,
+          });
+
+          await engine.getEvents(createHASS(), store, createDefaultEventQuery());
+
+          const config = getDirectoryConfig(walker);
+          assert(config.metadataGenerator);
+          expect(config.metadataGenerator(createRichBrowseMedia({ title }))).toEqual({
+            cameraID: 'camera-1',
+            startTime,
+            endTime,
+          });
+        },
+      );
+
+      it('should date each directory by the finest unit its title names', async () => {
+        const walker = mock<BrowseMediaWalker>();
+        walker.walk.mockResolvedValue([]);
+        const engine = createEngine({ walker });
+        const store = await createStoreWithPatterns(engine, {
+          movies: '%Y-%m/%d/%H',
+          images: '%Y-%m/%d/%H',
+        });
+
+        await engine.getEvents(createHASS(), store, createDefaultEventQuery());
+
+        const monthConfig = getDirectoryConfig(walker);
+        const dayConfig = monthConfig.next?.(createDirectoryResult());
+        const hourConfig = dayConfig?.next?.(createDirectoryResult());
+        assert(monthConfig.metadataGenerator);
+        assert(dayConfig?.metadataGenerator);
+        assert(hourConfig?.metadataGenerator);
+
+        const month = createRichBrowseMedia({ title: '2026-03' });
+        month._metadata = monthConfig.metadataGenerator(month) ?? undefined;
+        expect(month._metadata).toEqual({
+          cameraID: 'camera-1',
+          startTime: new Date(2026, 2, 1),
+          endTime: new Date(2026, 2, 31, 23, 59, 59, 999),
+        });
+
+        const day = createRichBrowseMedia({ title: '14' });
+        day._metadata = dayConfig.metadataGenerator(day, month) ?? undefined;
+        expect(day._metadata).toEqual({
+          cameraID: 'camera-1',
+          startTime: new Date(2026, 2, 14),
+          endTime: new Date(2026, 2, 14, 23, 59, 59, 999),
+        });
+
+        expect(
+          hourConfig.metadataGenerator(createRichBrowseMedia({ title: '13' }), day),
+        ).toEqual({
+          cameraID: 'camera-1',
+          startTime: new Date(2026, 2, 14, 13),
+          endTime: new Date(2026, 2, 14, 13, 59, 59, 999),
+        });
       });
 
       it('should return null metadata for invalid date directories', async () => {
@@ -462,7 +620,7 @@ describe('MotionEyeCameraManagerEngine', () => {
 
         await engine.getEvents(createHASS(), store, createDefaultEventQuery());
 
-        const step = getDirectorySteps(walker)[0];
+        const step = getDirectoryConfig(walker);
         assert(step.metadataGenerator);
 
         const metadata = step.metadataGenerator(
@@ -480,7 +638,7 @@ describe('MotionEyeCameraManagerEngine', () => {
 
         await engine.getEvents(createHASS(), store, createDefaultEventQuery());
 
-        const step = getDirectorySteps(walker)[0];
+        const step = getDirectoryConfig(walker);
         assert(step.matcher);
 
         const expandable = createRichBrowseMedia({
@@ -502,7 +660,7 @@ describe('MotionEyeCameraManagerEngine', () => {
         expect(step.matcher(nonExpandable)).toBe(false);
       });
 
-      it('should return empty from advance when pattern has a single part', async () => {
+      it('should open the directories of a single-part pattern as file directories', async () => {
         const walker = mock<BrowseMediaWalker>();
         walker.walk.mockResolvedValue([]);
         const engine = createEngine({ walker });
@@ -510,12 +668,9 @@ describe('MotionEyeCameraManagerEngine', () => {
 
         await engine.getEvents(createHASS(), store, createDefaultEventQuery());
 
-        const step = getDirectorySteps(walker)[0];
-        assert(step.advance);
-
-        const nextSteps = step.advance([createRichBrowseMedia({ can_expand: true })]);
-        // Default pattern '%Y-%m-%d' is a single part, so no further steps.
-        expect(nextSteps).toEqual([]);
+        // Default pattern '%Y-%m-%d' is a single part, so its directories hold
+        // the files, which the walker returns rather than opens.
+        expect(getFileConfig(walker).next).toBeUndefined();
       });
 
       it('should use parent metadata for literal directory parts', async () => {
@@ -547,7 +702,7 @@ describe('MotionEyeCameraManagerEngine', () => {
 
         await engine.getEvents(createHASS(), store, createDefaultEventQuery());
 
-        const fixedStep = getDirectorySteps(walker)[0];
+        const fixedStep = getDirectoryConfig(walker);
         assert(fixedStep.metadataGenerator);
 
         const parentMedia = createRichBrowseMedia({
@@ -592,10 +747,25 @@ describe('MotionEyeCameraManagerEngine', () => {
         const store = new CameraManagerStore();
         store.addCamera(camera);
 
-        await engine.getEvents(createHASS(), store, createDefaultEventQuery());
+        await engine.getEvents(
+          createHASS(),
+          store,
+          createDefaultEventQuery({
+            start: new Date('2026-03-14T09:00:00'),
+            end: new Date('2026-03-14T11:00:00'),
+          }),
+        );
 
-        const fixedStep = getDirectorySteps(walker)[0];
+        const fixedStep = getDirectoryConfig(walker);
         assert(fixedStep.matcher);
+        assert(fixedStep.metadataGenerator);
+
+        // A literal directory at the top has no parent to take dates from, so
+        // it matches by title alone, whatever the query's time range.
+        const undated = createRichBrowseMedia({ title: 'fixed', can_expand: true });
+        undated._metadata = fixedStep.metadataGenerator(undated) ?? undefined;
+        expect(undated._metadata).toBeUndefined();
+        expect(fixedStep.matcher(undated)).toBe(true);
 
         const matching = createRichBrowseMedia({
           title: 'fixed',
@@ -618,7 +788,7 @@ describe('MotionEyeCameraManagerEngine', () => {
         expect(fixedStep.matcher(nonMatching)).toBe(false);
       });
 
-      it('should advance to next step for multi-part directory patterns', async () => {
+      it('should open the next part for multi-part directory patterns', async () => {
         const walker = mock<BrowseMediaWalker>();
         walker.walk.mockResolvedValue([]);
         const config = createCameraConfig({
@@ -647,27 +817,28 @@ describe('MotionEyeCameraManagerEngine', () => {
 
         await engine.getEvents(createHASS(), store, createDefaultEventQuery());
 
-        const fixedStep = getDirectorySteps(walker)[0];
-        assert(fixedStep.advance);
+        const fixedStep = getDirectoryConfig(walker);
+        const dateStep = fixedStep.next?.(createRichBrowseMedia({ can_expand: true }));
+        assert(dateStep?.metadataGenerator);
 
-        const nextSteps = fixedStep.advance([
-          createRichBrowseMedia({ can_expand: true }),
-        ]);
-        expect(nextSteps).toHaveLength(1);
+        expect(
+          dateStep.metadataGenerator(createRichBrowseMedia({ title: '2026-03-14' }))
+            ?.startTime,
+        ).toEqual(startOfDay(new Date(2026, 2, 14)));
+        expect(dateStep.next?.(createDirectoryResult())?.next).toBeUndefined();
       });
     });
 
-    describe('file steps', () => {
+    describe('file configs', () => {
       it('should generate metadata for video files', async () => {
         const walker = mock<BrowseMediaWalker>();
-        walker.walk.mockResolvedValueOnce([createDirectoryResult()]);
-        walker.walk.mockResolvedValueOnce([]);
+        walker.walk.mockResolvedValue([]);
         const engine = createEngine({ walker });
         const store = await createMotionEyeStore(engine);
 
         await engine.getEvents(createHASS(), store, createDefaultEventQuery());
 
-        const fileStep = getFileSteps(walker)[0];
+        const fileStep = getFileConfig(walker);
         assert(fileStep.metadataGenerator);
 
         const metadata = fileStep.metadataGenerator(
@@ -683,14 +854,13 @@ describe('MotionEyeCameraManagerEngine', () => {
 
       it('should generate metadata for image files', async () => {
         const walker = mock<BrowseMediaWalker>();
-        walker.walk.mockResolvedValueOnce([createDirectoryResult()]);
-        walker.walk.mockResolvedValueOnce([]);
+        walker.walk.mockResolvedValue([]);
         const engine = createEngine({ walker });
         const store = await createMotionEyeStore(engine);
 
         await engine.getEvents(createHASS(), store, createDefaultEventQuery());
 
-        const fileStep = getFileSteps(walker)[0];
+        const fileStep = getFileConfig(walker);
         assert(fileStep.metadataGenerator);
 
         const metadata = fileStep.metadataGenerator(
@@ -706,14 +876,13 @@ describe('MotionEyeCameraManagerEngine', () => {
 
       it('should return null metadata for non-media files', async () => {
         const walker = mock<BrowseMediaWalker>();
-        walker.walk.mockResolvedValueOnce([createDirectoryResult()]);
-        walker.walk.mockResolvedValueOnce([]);
+        walker.walk.mockResolvedValue([]);
         const engine = createEngine({ walker });
         const store = await createMotionEyeStore(engine);
 
         await engine.getEvents(createHASS(), store, createDefaultEventQuery());
 
-        const fileStep = getFileSteps(walker)[0];
+        const fileStep = getFileConfig(walker);
         assert(fileStep.metadataGenerator);
 
         const metadata = fileStep.metadataGenerator(
@@ -728,14 +897,13 @@ describe('MotionEyeCameraManagerEngine', () => {
 
       it('should return null metadata for invalid date in file title', async () => {
         const walker = mock<BrowseMediaWalker>();
-        walker.walk.mockResolvedValueOnce([createDirectoryResult()]);
-        walker.walk.mockResolvedValueOnce([]);
+        walker.walk.mockResolvedValue([]);
         const engine = createEngine({ walker });
         const store = await createMotionEyeStore(engine);
 
         await engine.getEvents(createHASS(), store, createDefaultEventQuery());
 
-        const fileStep = getFileSteps(walker)[0];
+        const fileStep = getFileConfig(walker);
         assert(fileStep.metadataGenerator);
 
         const metadata = fileStep.metadataGenerator(
@@ -750,14 +918,13 @@ describe('MotionEyeCameraManagerEngine', () => {
 
       it('should parse time relative to parent startTime', async () => {
         const walker = mock<BrowseMediaWalker>();
-        walker.walk.mockResolvedValueOnce([createDirectoryResult()]);
-        walker.walk.mockResolvedValueOnce([]);
+        walker.walk.mockResolvedValue([]);
         const engine = createEngine({ walker });
         const store = await createMotionEyeStore(engine);
 
         await engine.getEvents(createHASS(), store, createDefaultEventQuery());
 
-        const fileStep = getFileSteps(walker)[0];
+        const fileStep = getFileConfig(walker);
         assert(fileStep.metadataGenerator);
 
         const parent = createRichBrowseMedia({
@@ -783,14 +950,13 @@ describe('MotionEyeCameraManagerEngine', () => {
 
       it('should match only non-expandable files', async () => {
         const walker = mock<BrowseMediaWalker>();
-        walker.walk.mockResolvedValueOnce([createDirectoryResult()]);
-        walker.walk.mockResolvedValueOnce([]);
+        walker.walk.mockResolvedValue([]);
         const engine = createEngine({ walker });
         const store = await createMotionEyeStore(engine);
 
         await engine.getEvents(createHASS(), store, createDefaultEventQuery());
 
-        const fileStep = getFileSteps(walker)[0];
+        const fileStep = getFileConfig(walker);
         assert(fileStep.matcher);
 
         const file = createRichBrowseMedia({
@@ -811,24 +977,215 @@ describe('MotionEyeCameraManagerEngine', () => {
         });
         expect(fileStep.matcher(directory)).toBe(false);
       });
+    });
+  });
 
-      it('should early exit when media count reaches limit', async () => {
-        const walker = mock<BrowseMediaWalker>();
-        walker.walk.mockResolvedValueOnce([createDirectoryResult()]);
-        walker.walk.mockResolvedValueOnce([]);
-        const engine = createEngine({ walker });
-        const store = await createMotionEyeStore(engine);
+  describe('walking directories', () => {
+    const DAY_12 = `${MOVIES_ROOT}/2026-03-12`;
+    const DAY_13 = `${MOVIES_ROOT}/2026-03-13`;
+    const DAY_14 = `${MOVIES_ROOT}/2026-03-14`;
 
-        await engine.getEvents(createHASS(), store, createDefaultEventQuery());
-
-        const fileStep = getFileSteps(walker)[0];
-        assert(fileStep.earlyExit);
-
-        expect(fileStep.earlyExit([])).toBe(false);
-
-        const manyItems = Array.from({ length: 10000 }, () => createRichBrowseMedia());
-        expect(fileStep.earlyExit(manyItems)).toBe(true);
+    const mockMovieDays = () =>
+      mockBrowseMediaTree({
+        [MOVIES_ROOT]: createDirectory(MOVIES_ROOT, 'movies', [
+          createDirectory(DAY_12, '2026-03-12', []),
+          createDirectory(DAY_13, '2026-03-13', []),
+          createDirectory(DAY_14, '2026-03-14', []),
+        ]),
+        [DAY_12]: createDirectory(DAY_12, '2026-03-12', [
+          createMovie(`${DAY_12}/a`, '09-00-00.mp4'),
+        ]),
+        [DAY_13]: createDirectory(DAY_13, '2026-03-13', [
+          createMovie(`${DAY_13}/a`, '10-00-00.mp4'),
+        ]),
+        [DAY_14]: createDirectory(DAY_14, '2026-03-14', [
+          createMovie(`${DAY_14}/a`, '20-15-00.mp4'),
+          createMovie(`${DAY_14}/b`, '21-00-00.mp4'),
+        ]),
       });
+
+    it('should open the newest day first and stop once it has `limit` media', async () => {
+      const engine = createEngine();
+      const store = await createMotionEyeStore(engine);
+      const { requested } = mockMovieDays();
+
+      const result = await engine.getEvents(
+        createHASS(),
+        store,
+        createDefaultEventQuery({ hasClip: true, limit: 2 }),
+      );
+
+      expect(requested).toEqual([MOVIES_ROOT, DAY_14]);
+      expect(getTitles(result)).toEqual(['21-00-00.mp4', '20-15-00.mp4']);
+    });
+
+    it('should open every day in parallel when there is no item limit', async () => {
+      const engine = createEngine();
+      const store = await createMotionEyeStore(engine);
+      const { requested, maxInFlight } = mockMovieDays();
+
+      const result = await engine.getEvents(
+        createHASS(),
+        store,
+        createDefaultEventQuery({ hasClip: true }),
+      );
+
+      expect(requested).toEqual([MOVIES_ROOT, DAY_12, DAY_13, DAY_14]);
+      expect(maxInFlight()).toBe(3);
+      expect(getTitles(result)).toEqual([
+        '21-00-00.mp4',
+        '20-15-00.mp4',
+        '10-00-00.mp4',
+        '09-00-00.mp4',
+      ]);
+    });
+
+    it('should open the newest hour first and stop once it has `limit` media', async () => {
+      const HOUR_13_10 = `${DAY_13}/10`;
+      const HOUR_14_20 = `${DAY_14}/20`;
+      const HOUR_14_21 = `${DAY_14}/21`;
+      const engine = createEngine();
+      const store = await createStoreWithPatterns(engine, {
+        movies: '%Y-%m-%d/%H',
+        images: '%Y-%m-%d/%H',
+      });
+      const { requested } = mockBrowseMediaTree({
+        [MOVIES_ROOT]: createDirectory(MOVIES_ROOT, 'movies', [
+          createDirectory(DAY_13, '2026-03-13', []),
+          createDirectory(DAY_14, '2026-03-14', []),
+        ]),
+        [DAY_13]: createDirectory(DAY_13, '2026-03-13', [
+          createDirectory(HOUR_13_10, '10', []),
+        ]),
+        [DAY_14]: createDirectory(DAY_14, '2026-03-14', [
+          createDirectory(HOUR_14_20, '20', []),
+          createDirectory(HOUR_14_21, '21', []),
+        ]),
+        [HOUR_13_10]: createDirectory(HOUR_13_10, '10', [
+          createMovie(`${HOUR_13_10}/a`, '10-00-00.mp4'),
+        ]),
+        [HOUR_14_20]: createDirectory(HOUR_14_20, '20', [
+          createMovie(`${HOUR_14_20}/a`, '20-15-00.mp4'),
+        ]),
+        [HOUR_14_21]: createDirectory(HOUR_14_21, '21', [
+          createMovie(`${HOUR_14_21}/a`, '21-00-00.mp4'),
+        ]),
+      });
+
+      const result = await engine.getEvents(
+        createHASS(),
+        store,
+        createDefaultEventQuery({ hasClip: true, limit: 1 }),
+      );
+
+      expect(requested).toEqual([MOVIES_ROOT, DAY_14, HOUR_14_21]);
+      expect(getTitles(result)).toEqual(['21-00-00.mp4']);
+    });
+
+    it('should find media mid-month in a month directory', async () => {
+      const MONTH = `${MOVIES_ROOT}/2026-03`;
+      const DAY = `${MONTH}/14`;
+      const engine = createEngine();
+      const store = await createStoreWithPatterns(engine, {
+        movies: '%Y-%m/%d',
+        images: '%Y-%m/%d',
+      });
+      mockBrowseMediaTree({
+        [MOVIES_ROOT]: createDirectory(MOVIES_ROOT, 'movies', [
+          createDirectory(MONTH, '2026-03', []),
+        ]),
+        [MONTH]: createDirectory(MONTH, '2026-03', [createDirectory(DAY, '14', [])]),
+        [DAY]: createDirectory(DAY, '14', [createMovie(`${DAY}/a`, '10-00-00.mp4')]),
+      });
+
+      const result = await engine.getEvents(
+        createHASS(),
+        store,
+        createDefaultEventQuery({
+          hasClip: true,
+          start: new Date('2026-03-14T09:00:00'),
+          end: new Date('2026-03-14T11:00:00'),
+        }),
+      );
+
+      expect(getTitles(result)).toEqual(['10-00-00.mp4']);
+    });
+
+    it('should find media in a time range under a directory without a date', async () => {
+      const FIXED = `${MOVIES_ROOT}/fixed`;
+      const DAY = `${FIXED}/2026-03-14`;
+      const engine = createEngine();
+      const store = await createStoreWithPatterns(engine, {
+        movies: 'fixed/%Y-%m-%d',
+        images: 'fixed/%Y-%m-%d',
+      });
+      mockBrowseMediaTree({
+        [MOVIES_ROOT]: createDirectory(MOVIES_ROOT, 'movies', [
+          createDirectory(FIXED, 'fixed', []),
+        ]),
+        [FIXED]: createDirectory(FIXED, 'fixed', [
+          createDirectory(DAY, '2026-03-14', []),
+        ]),
+        [DAY]: createDirectory(DAY, '2026-03-14', [
+          createMovie(`${DAY}/a`, '10-00-00.mp4'),
+        ]),
+      });
+
+      const result = await engine.getEvents(
+        createHASS(),
+        store,
+        createDefaultEventQuery({
+          hasClip: true,
+          start: new Date('2026-03-14T09:00:00'),
+          end: new Date('2026-03-14T11:00:00'),
+        }),
+      );
+
+      expect(getTitles(result)).toEqual(['10-00-00.mp4']);
+    });
+
+    it('should stop each of movies and images on its own and merge them', async () => {
+      const IMAGES_DAY_13 = `${IMAGES_ROOT}/2026-03-13`;
+      const IMAGES_DAY_14 = `${IMAGES_ROOT}/2026-03-14`;
+      const IMAGES_HOUR_14_20 = `${IMAGES_DAY_14}/20`;
+      const engine = createEngine();
+      const store = await createStoreWithPatterns(engine, {
+        movies: '%Y-%m-%d',
+        images: '%Y-%m-%d/%H',
+      });
+      const { requested } = mockBrowseMediaTree({
+        [MOVIES_ROOT]: createDirectory(MOVIES_ROOT, 'movies', [
+          createDirectory(DAY_13, '2026-03-13', []),
+          createDirectory(DAY_14, '2026-03-14', []),
+        ]),
+        [DAY_13]: createDirectory(DAY_13, '2026-03-13', [
+          createMovie(`${DAY_13}/a`, '10-00-00.mp4'),
+        ]),
+        [DAY_14]: createDirectory(DAY_14, '2026-03-14', [
+          createMovie(`${DAY_14}/a`, '21-00-00.mp4'),
+        ]),
+        [IMAGES_ROOT]: createDirectory(IMAGES_ROOT, 'images', [
+          createDirectory(IMAGES_DAY_13, '2026-03-13', []),
+          createDirectory(IMAGES_DAY_14, '2026-03-14', []),
+        ]),
+        [IMAGES_DAY_14]: createDirectory(IMAGES_DAY_14, '2026-03-14', [
+          createDirectory(IMAGES_HOUR_14_20, '20', []),
+        ]),
+        [IMAGES_HOUR_14_20]: createDirectory(IMAGES_HOUR_14_20, '20', [
+          createImage(`${IMAGES_HOUR_14_20}/a`, '20-15-00.jpg'),
+        ]),
+      });
+
+      const result = await engine.getEvents(
+        createHASS(),
+        store,
+        createDefaultEventQuery({ limit: 1 }),
+      );
+
+      expect([...requested].sort()).toEqual(
+        [MOVIES_ROOT, DAY_14, IMAGES_ROOT, IMAGES_DAY_14, IMAGES_HOUR_14_20].sort(),
+      );
+      expect(getTitles(result)).toEqual(['21-00-00.mp4']);
     });
   });
 
@@ -878,16 +1235,16 @@ describe('MotionEyeCameraManagerEngine', () => {
           can_expand: true,
           _metadata: {
             cameraID: 'camera-1',
-            startTime: new Date('2026-03-14'),
-            endTime: endOfDay(new Date('2026-03-14')),
+            startTime: new Date(2026, 2, 14),
+            endTime: endOfDay(new Date(2026, 2, 14)),
           },
         }),
         createRichBrowseMedia({
           can_expand: true,
           _metadata: {
             cameraID: 'camera-1',
-            startTime: new Date('2026-03-15'),
-            endTime: endOfDay(new Date('2026-03-15')),
+            startTime: new Date(2026, 2, 15),
+            endTime: endOfDay(new Date(2026, 2, 15)),
           },
         }),
       ]);
@@ -906,6 +1263,90 @@ describe('MotionEyeCameraManagerEngine', () => {
       expect(queryResult.metadata.days.size).toBe(2);
     });
 
+    it('should report every day that a directory covers up to today', async () => {
+      const now = new Date();
+      const walker = mock<BrowseMediaWalker>();
+      walker.walk.mockResolvedValue([
+        createRichBrowseMedia({
+          can_expand: true,
+          _metadata: {
+            cameraID: 'camera-1',
+            startTime: new Date(2025, 0, 1),
+            endTime: endOfYear(new Date(2025, 0, 1)),
+          },
+        }),
+        createRichBrowseMedia({
+          can_expand: true,
+          _metadata: {
+            cameraID: 'camera-1',
+            startTime: startOfYear(now),
+            endTime: endOfYear(now),
+          },
+        }),
+      ]);
+
+      const engine = createEngine({ walker });
+      const store = await createMotionEyeStore(engine);
+
+      const result = await engine.getMediaMetadata(createHASS(), store, {
+        type: QueryType.MediaMetadata,
+        cameraIDs: new Set(['camera-1']),
+      });
+
+      assert(result);
+      const days = [...result.values()][0].metadata.days;
+      assert(days);
+      expect(days).toContain('2025-01-01');
+      expect(days).toContain('2025-12-31');
+      expect(days).toContain(formatISODate(now));
+      expect(days).not.toContain(formatISODate(add(now, { days: 1 })));
+    });
+
+    it('should report only its first day for a directory without an end time', async () => {
+      const walker = mock<BrowseMediaWalker>();
+      walker.walk.mockResolvedValue([
+        createRichBrowseMedia({
+          can_expand: true,
+          _metadata: { cameraID: 'camera-1', startTime: new Date(2026, 2, 14) },
+        }),
+      ]);
+
+      const engine = createEngine({ walker });
+      const store = await createMotionEyeStore(engine);
+
+      const result = await engine.getMediaMetadata(createHASS(), store, {
+        type: QueryType.MediaMetadata,
+        cameraIDs: new Set(['camera-1']),
+      });
+
+      assert(result);
+      expect([...result.values()][0].metadata.days).toEqual(new Set(['2026-03-14']));
+    });
+
+    it('should report only its first day for a directory that starts after today', async () => {
+      const startTime = startOfDay(add(new Date(), { days: 2 }));
+      const walker = mock<BrowseMediaWalker>();
+      walker.walk.mockResolvedValue([
+        createRichBrowseMedia({
+          can_expand: true,
+          _metadata: { cameraID: 'camera-1', startTime, endTime: endOfDay(startTime) },
+        }),
+      ]);
+
+      const engine = createEngine({ walker });
+      const store = await createMotionEyeStore(engine);
+
+      const result = await engine.getMediaMetadata(createHASS(), store, {
+        type: QueryType.MediaMetadata,
+        cameraIDs: new Set(['camera-1']),
+      });
+
+      assert(result);
+      expect([...result.values()][0].metadata.days).toEqual(
+        new Set([formatISODate(startTime)]),
+      );
+    });
+
     it('should use cache when available', async () => {
       const walker = mock<BrowseMediaWalker>();
       const requestCache = new CameraManagerRequestCache();
@@ -922,7 +1363,8 @@ describe('MotionEyeCameraManagerEngine', () => {
       await engine.getMediaMetadata(createHASS(), store, query);
       await engine.getMediaMetadata(createHASS(), store, query);
 
-      expect(walker.walk).toHaveBeenCalledTimes(1);
+      // Only 2 calls (movies + images) for the first request; second uses cache.
+      expect(walker.walk).toHaveBeenCalledTimes(2);
     });
 
     it('should skip cache when allowCached is false', async () => {
@@ -943,7 +1385,8 @@ describe('MotionEyeCameraManagerEngine', () => {
         allowCached: false,
       });
 
-      expect(walker.walk).toHaveBeenCalledTimes(2);
+      // Both requests hit the walker: 2 calls (movies + images) per request.
+      expect(walker.walk).toHaveBeenCalledTimes(4);
     });
 
     it('should cache metadata fetched when allowCached is false', async () => {
@@ -964,7 +1407,8 @@ describe('MotionEyeCameraManagerEngine', () => {
       });
       await engine.getMediaMetadata(createHASS(), store, query);
 
-      expect(walker.walk).toHaveBeenCalledTimes(1);
+      // Only the first request hits the walker: 2 calls (movies + images).
+      expect(walker.walk).toHaveBeenCalledTimes(2);
     });
 
     it('should handle directories without startTime metadata', async () => {
@@ -989,7 +1433,7 @@ describe('MotionEyeCameraManagerEngine', () => {
       expect(queryResult.metadata.days).toBeUndefined();
     });
 
-    it('should handle null directories from _getMatchingDirectories', async () => {
+    it('should return no days for a camera that is not an entity camera', async () => {
       const engine = createEngine();
       const store = new CameraManagerStore();
       const camera = new Camera(createCameraConfig(), engine);
@@ -1004,6 +1448,24 @@ describe('MotionEyeCameraManagerEngine', () => {
       assert(result);
       const queryResult = [...result.values()][0];
       expect(queryResult.metadata.days).toBeUndefined();
+    });
+
+    it('should return no days when the entity has no config entry', async () => {
+      const walker = mock<BrowseMediaWalker>();
+      const engine = createEngine({ walker });
+      const store = await createMotionEyeStore(engine, {
+        entityOverrides: { config_entry_id: null },
+      });
+
+      const result = await engine.getMediaMetadata(createHASS(), store, {
+        type: QueryType.MediaMetadata,
+        cameraIDs: new Set(['camera-1']),
+      });
+
+      assert(result);
+      const queryResult = [...result.values()][0];
+      expect(queryResult.metadata.days).toBeUndefined();
+      expect(walker.walk).not.toHaveBeenCalled();
     });
 
     it('should re-fetch when cached result is expired', async () => {
@@ -1026,7 +1488,8 @@ describe('MotionEyeCameraManagerEngine', () => {
 
       await engine.getMediaMetadata(createHASS(), store, query);
 
-      expect(walker.walk).toHaveBeenCalledTimes(2);
+      // Both requests hit the walker: 2 calls (movies + images) per request.
+      expect(walker.walk).toHaveBeenCalledTimes(4);
     });
   });
 

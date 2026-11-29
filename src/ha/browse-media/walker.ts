@@ -80,7 +80,9 @@ interface BrowseMediaWalkOptions<M> {
   // Whether to allow reading from the cache.
   allowCached?: boolean;
 
-  // Without an opening order, the walker opens every folder.
+  // Without an opening order, the walker opens every folder at once. An opening
+  // order makes the walker open folders one group at a time so that it can stop
+  // early, which is worth the wait only when the caller *can* stop early.
   openingOrder?: BrowseMediaOpeningOrder<M>;
 }
 

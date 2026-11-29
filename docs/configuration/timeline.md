@@ -18,6 +18,12 @@ You can interact with the timeline in a number of ways:
 - Clicking on the "background", or a camera title, will take you to the recordings for that camera (seeking to the clicked time).
 - Clicking on the time axis will take you to recordings for all cameras (seeking to the clicked time).
 
+> [!TIP]
+> Media in a [folder](./folders.md) is shown on the timeline when the card can
+> read its date. See [Timeline and dated
+> folders](./folders.md?id=timeline-and-dated-folders) for how the card uses dates
+> parsed from folder titles.
+
 | Option                 | Default | Description                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | ---------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `clustering_threshold` | `3`     | The minimum number of overlapping events to allow prior to clustering/grouping them. Higher numbers cause clustering to happen less frequently. Depending on the timescale/zoom of the timeline, the underlying timeline library may still allow overlaps for low values of this parameter -- for a fully "flat" timeline use the `ribbon` style. `0` disables clustering entirely. Only used in the `stack` style of timeline. |

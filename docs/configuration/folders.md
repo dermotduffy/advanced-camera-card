@@ -338,6 +338,21 @@ any date, cannot be placed on the timeline, and are omitted.
 > with the titles of the folders above it) give the date its media starts from,
 > and that no single media item lasts longer than 24 hours.
 
+If your folders don't fit these assumptions and you can't change them (e.g.
+using an integration with a fixed structure), you can stop the card reading
+dates from those folder titles, which treats them as undated and always opens
+them (slower). Either remove the `date` parser from that folder
+level, or give it a [`regexp`](#regular-expression-matching) that only matches
+file names so that it's not parsed from folders, e.g.:
+
+```yaml
+parsers:
+  - type: date
+    regexp: '(?<value>.*)\.mp4'
+```
+
+Those folders are then shown with the undated items.
+
 ### Understanding Media Source IDs and "parent folders"
 
 Home Assistant Media Source IDs are typically long integration-specific non-user

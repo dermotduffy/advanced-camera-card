@@ -21,8 +21,8 @@ import {
 } from '../../../ha/browse-media/types';
 import {
   BrowseMediaWalker,
-  type BrowseMediaStep,
   type BrowseMediaTarget,
+  type BrowseMediaTargetConfig,
 } from '../../../ha/browse-media/walker';
 import { isMediaWithinDates } from '../../../ha/browse-media/within-dates';
 import { getMediaDownloadPath } from '../../../ha/download';
@@ -282,58 +282,56 @@ export class HAFoldersEngine implements FoldersEngine {
       levels.flatMap((level) => level.parsers ?? []),
     );
 
-    // Generate a walk step, optionally matching against the next level (if
-    // any), otherwise just returning all the media at this level.
-    const generateStep = (
-      targets: BrowseMediaTarget<BrowseMediaMetadata>[],
-    ): BrowseMediaStep<BrowseMediaMetadata>[] => {
-      const nextLevel = levels.shift();
-      const isLastLevel = !levels.length;
+    // The config for opening a folder whose children are at `levels[index]`. A
+    // query path that ends with a folder has no level below that folder, so
+    // the walker returns all of its children.
+    const createConfig = (
+      index: number,
+    ): BrowseMediaTargetConfig<BrowseMediaMetadata> => {
+      const level: WalkLevel | null = levels[index] ?? null;
+      const isLastLevel = index >= levels.length - 1;
+      const childConfig = isLastLevel ? null : createConfig(index + 1);
 
-      return [
-        {
-          targets,
-          metadataGenerator: (media, parent) =>
-            this._metadataGenerator.generate(media, nextLevel?.parsers, parent),
-          childrenMetadataUpdater: (children) =>
-            this._thumbnailMetadataGenerator.generate(
-              hass,
-              children,
-              nextLevel?.parsers,
-            ),
+      return {
+        metadataGenerator: (media, parent) =>
+          this._metadataGenerator.generate(media, level?.parsers, parent),
+        childrenMetadataUpdater: (children) =>
+          this._thumbnailMetadataGenerator.generate(hass, children, level?.parsers),
 
-          ...(nextLevel && {
-            matcher: (media) =>
-              this._mediaMatcher.match(hass, media, {
-                matchers: nextLevel.matchers,
-                // Set foldersOnly to true if there are more levels to walk, as
-                // by definition only folders can be matched at this point.
-                foldersOnly: !isLastLevel,
-                conditionState,
-              }),
+        ...(level && {
+          matcher: (media) =>
+            this._mediaMatcher.match(hass, media, {
+              matchers: level.matchers,
+              // Only folders can be opened, so where the walker opens these
+              // children, the matcher accepts only folders.
+              foldersOnly: !!childConfig,
+              conditionState,
+            }),
+        }),
+        ...(level &&
+          childConfig && {
             // Skip opening folders that cannot hold media in the desired time
             // range. The last level is never walked, so is filtered below
             // instead.
-            ...(!isLastLevel && {
-              childrenFilter: (folders) =>
-                filterFoldersByTimeRange(folders, query, (folder) =>
-                  // A date inherited from the parent is when the parent starts,
-                  // not necessarily when this folder's contents start, so a
-                  // folder with only the date from a parent counts as undated
-                  // and is always opened to fetch contents and directly check
-                  // their dates.
-                  this._getUninheritedStartTime(folder, nextLevel.parsers),
-                ),
-            }),
-            advance: (targets) => (isLastLevel ? [] : generateStep(targets)),
+            childrenFilter: (folders) =>
+              filterFoldersByTimeRange(folders, query, (folder) =>
+                // A date inherited from the parent is when the parent starts,
+                // not necessarily when this folder's contents start, so a
+                // folder with only the date from a parent counts as undated
+                // and is always opened to fetch contents and directly check
+                // their dates.
+                this._getUninheritedStartTime(folder, level.parsers),
+              ),
+            next: () => childConfig,
           }),
-        },
-      ];
+      };
     };
 
     const browseMedia = await this._browseMediaManager.walk<BrowseMediaMetadata>(
       hass,
-      generateStep([start]),
+      [start],
+      // The children of `start` are at the first level, begin the walk there.
+      createConfig(0),
       {
         cache: this._cache,
         allowCached: engineOptions?.allowCached,

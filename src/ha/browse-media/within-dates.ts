@@ -42,8 +42,10 @@ export const isMediaWithinDates = (
   if (!start && end) {
     return media._metadata.startTime <= end;
   }
+  // Media that started before `start` matches while it is still running at
+  // `start`.
   if (start && !end) {
-    return media._metadata.startTime >= start;
+    return (media._metadata.endTime ?? media._metadata.startTime) >= start;
   }
 
   // If no date is specified at all, everything matches.

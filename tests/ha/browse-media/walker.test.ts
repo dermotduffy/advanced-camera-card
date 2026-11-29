@@ -19,8 +19,8 @@ import {
   createBrowseMedia,
   createBrowseMediaFolder,
   createHASS,
-  flushPromises,
 } from '../../test-utils';
+import { mockBrowseMediaTree } from './test-utils';
 
 vi.mock('../../../src/ha/ws-request');
 
@@ -31,38 +31,6 @@ interface TestMetadata {
 interface DatedMetadata {
   startTime?: Date;
 }
-
-// Serves browse media responses from `tree`, keyed by media content ID. Records
-// each requested ID, and the most requests open at once.
-const mockTree = (
-  tree: Record<string, BrowseMedia>,
-): { requested: string[]; maxInFlight: () => number } => {
-  const requested: string[] = [];
-  let inFlight = 0;
-  let maxInFlight = 0;
-
-  vi.mocked(homeAssistantWSRequest).mockImplementation(
-    async (_hass, _schema, request) => {
-      const id = request.media_content_id;
-      requested.push(id);
-
-      inFlight++;
-      maxInFlight = Math.max(maxInFlight, inFlight);
-
-      // Keeps this request open while its siblings start, so `maxInFlight` counts them.
-      await flushPromises();
-
-      inFlight--;
-
-      if (!(id in tree)) {
-        throw new Error(`Unexpected media_content_id in mock: ${id}`);
-      }
-      return tree[id];
-    },
-  );
-
-  return { requested, maxInFlight: () => maxInFlight };
-};
 
 const createFolder = (id: string, children?: BrowseMedia[]): BrowseMedia =>
   createBrowseMediaFolder({
@@ -126,7 +94,7 @@ describe('BrowseMediaWalker', () => {
   });
 
   it('should walk each target and combine their results', async () => {
-    const { requested } = mockTree({
+    const { requested } = mockBrowseMediaTree({
       a: createFolder('a', [createFile('a/file')]),
       b: createFolder('b', [createFile('b/file')]),
     });
@@ -187,7 +155,7 @@ describe('BrowseMediaWalker', () => {
     });
 
     it('should pass the opened folder to the generator as the parent', async () => {
-      mockTree({
+      mockBrowseMediaTree({
         'media/parent': createFolder('media/parent', [createFolder('media/sub')]),
         'media/sub': createFolder('media/sub', [createFile('media/file')]),
       });
@@ -281,7 +249,7 @@ describe('BrowseMediaWalker', () => {
   });
 
   it("should generate and update every child's metadata before matching", async () => {
-    mockTree({
+    mockBrowseMediaTree({
       parent: createFolder('parent', [createFile('kept'), createFile('dropped')]),
     });
 
@@ -310,7 +278,7 @@ describe('BrowseMediaWalker', () => {
           createBrowseMedia({ media_content_id: `${id}/${child}` }),
         ),
       });
-    mockTree({ a: createParent('a'), b: createParent('b') });
+    mockBrowseMediaTree({ a: createParent('a'), b: createParent('b') });
 
     const result = await new BrowseMediaWalker().walk(createHASS(), ['a', 'b'], {
       matcher: (media) => !media.media_content_id.endsWith('unmatched'),
@@ -321,7 +289,7 @@ describe('BrowseMediaWalker', () => {
   });
 
   it('should open the folders for which next() gives a config and return the rest', async () => {
-    const { requested } = mockTree({
+    const { requested } = mockBrowseMediaTree({
       root: createFolder('root', [
         createFile('file-1'),
         createFolder('opened'),
@@ -340,7 +308,7 @@ describe('BrowseMediaWalker', () => {
   });
 
   it('should open each folder with the config that next() returns for it', async () => {
-    mockTree({
+    mockBrowseMediaTree({
       root: createFolder('root', [createFolder('folder')]),
       folder: createFolder('folder', [createFile('kept'), createFile('dropped')]),
     });
@@ -376,7 +344,7 @@ describe('BrowseMediaWalker', () => {
   });
 
   it('should open every folder in parallel without an opening order', async () => {
-    const { requested, maxInFlight } = mockTree({
+    const { requested, maxInFlight } = mockBrowseMediaTree({
       root: createFolder('root', [
         createFolder('2026-11-26'),
         createFolder('2026-11-27'),
@@ -493,7 +461,7 @@ describe('BrowseMediaWalker', () => {
     };
 
     it('should open folders newest first and stop once it has enough results', async () => {
-      const { requested, maxInFlight } = mockTree(createDays(2));
+      const { requested, maxInFlight } = mockBrowseMediaTree(createDays(2));
 
       const result = await new BrowseMediaWalker().walk(
         createHASS(),
@@ -513,7 +481,7 @@ describe('BrowseMediaWalker', () => {
     });
 
     it('should open folders oldest first and stop once it has enough results', async () => {
-      const { requested } = mockTree(createDays(2));
+      const { requested } = mockBrowseMediaTree(createDays(2));
 
       const result = await new BrowseMediaWalker().walk(
         createHASS(),
@@ -532,7 +500,7 @@ describe('BrowseMediaWalker', () => {
     });
 
     it('should open every folder when it never has enough results', async () => {
-      const { requested } = mockTree(createDays(2));
+      const { requested } = mockBrowseMediaTree(createDays(2));
 
       const result = await new BrowseMediaWalker().walk(
         createHASS(),
@@ -547,7 +515,7 @@ describe('BrowseMediaWalker', () => {
 
     it('should open folders that share a start time together before deciding whether to stop', async () => {
       // Camera A alone has the 3 results needed, but camera B holds the newest.
-      const { requested, maxInFlight } = mockTree({
+      const { requested, maxInFlight } = mockBrowseMediaTree({
         root: createFolder('root', [
           createFolder('2026-11-26'),
           { ...createFolder('camera-a'), title: '2026-11-27' },
@@ -580,7 +548,7 @@ describe('BrowseMediaWalker', () => {
     });
 
     it('should open undated folders first, without counting their older results', async () => {
-      const { requested } = mockTree({
+      const { requested } = mockBrowseMediaTree({
         root: createFolder('root', [
           createFolder('2026-11-26'),
           createFolder('2026-11-27'),
@@ -616,7 +584,7 @@ describe('BrowseMediaWalker', () => {
     });
 
     it('should count the newer results of undated folders', async () => {
-      const { requested } = mockTree({
+      const { requested } = mockBrowseMediaTree({
         root: createFolder('root', [
           createFolder('2026-11-26'),
           createFolder('2026-11-27'),
@@ -643,7 +611,7 @@ describe('BrowseMediaWalker', () => {
       // still opens 2026-11-27. A dated folder holds media up to the next
       // folder's start time, and no folder comes after 2026-11-27, so its media
       // could be newer than anything in `exports`.
-      const { requested } = mockTree({
+      const { requested } = mockBrowseMediaTree({
         root: createFolder('root', [
           createFolder('2026-11-26'),
           createFolder('2026-11-27'),
@@ -673,7 +641,7 @@ describe('BrowseMediaWalker', () => {
     });
 
     it('should count the older results of undated folders when walking oldest first', async () => {
-      const { requested } = mockTree({
+      const { requested } = mockBrowseMediaTree({
         root: createFolder('root', [
           createFolder('2026-11-26'),
           createFolder('2026-11-27'),
@@ -699,7 +667,7 @@ describe('BrowseMediaWalker', () => {
     });
 
     it('should not count the newer results of undated folders when walking oldest first', async () => {
-      const { requested } = mockTree({
+      const { requested } = mockBrowseMediaTree({
         root: createFolder('root', [
           createFolder('2026-11-26'),
           createFolder('2026-11-27'),
@@ -730,7 +698,7 @@ describe('BrowseMediaWalker', () => {
     });
 
     it('should open an older folder that may hold newer media than the files beside it', async () => {
-      const { requested } = mockTree({
+      const { requested } = mockBrowseMediaTree({
         root: createFolder('root', [
           createFile('2026-11-26T12:00:00'),
           createFolder('2026-11-26'),
@@ -771,7 +739,7 @@ describe('BrowseMediaWalker', () => {
     ])(
       'should never count results without a start time when walking %s',
       async (direction, first, second, expectedIDs) => {
-        const { requested } = mockTree({
+        const { requested } = mockBrowseMediaTree({
           root: createFolder('root', [
             createFolder('2026-11-26'),
             createFolder('2026-11-27'),
@@ -796,7 +764,7 @@ describe('BrowseMediaWalker', () => {
     );
 
     it('should count results from folders opened earlier when deciding whether to stop', async () => {
-      const { requested } = mockTree({
+      const { requested } = mockBrowseMediaTree({
         root: createFolder('root', [
           createFolder('2025-01-01'),
           createFolder('2026-01-01'),
@@ -824,7 +792,7 @@ describe('BrowseMediaWalker', () => {
     });
 
     it('should stop a folder opening its remaining folders without stopping its siblings', async () => {
-      const { requested } = mockTree({
+      const { requested } = mockBrowseMediaTree({
         root: createFolder('root', [
           { ...createFolder('camera-a'), title: '2026-11-27' },
           { ...createFolder('camera-b'), title: '2026-11-27' },
