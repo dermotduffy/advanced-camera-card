@@ -901,7 +901,188 @@ describe('HAFoldersEngine', () => {
         start: new Date('2026-11-01T00:00:00'),
       });
 
-      expect(getOpened()).toEqual(['2026-11-11', '2026-11-12']);
+      // `2026-11-10` started more than 2 days ago, but may hold media that
+      // started since then.
+      expect(getOpened()).toEqual(['2026-11-10', '2026-11-11', '2026-11-12']);
+    });
+
+    describe('with a date matcher on folders', () => {
+      it('should open a folder that started before the matcher but may hold media since then', async () => {
+        const getOpened = mockDays(days);
+        const engine = new HAFoldersEngine(templateManager);
+
+        await engine.expandFolder(
+          createHASS(),
+          createDefaultQuery(
+            engine,
+            createRecorderFolder([{ type: 'date', since: { hours: 6 } }]),
+          ),
+        );
+
+        expect(getOpened()).toEqual(['2026-11-12']);
+      });
+
+      it('should not open a folder that ended before the matcher', async () => {
+        const getOpened = mockDays(days);
+        const engine = new HAFoldersEngine(templateManager);
+
+        await engine.expandFolder(
+          createHASS(),
+          createDefaultQuery(
+            engine,
+            createRecorderFolder([{ type: 'date', since: { hours: 18 } }]),
+          ),
+        );
+
+        expect(getOpened()).toEqual(['2026-11-11', '2026-11-12']);
+      });
+
+      it('should end a folder using the folders beside it that the matchers exclude', async () => {
+        const getOpened = mockDays(['2026-11-10', '2026-11-11', '2026-11-12']);
+        const engine = new HAFoldersEngine(templateManager);
+
+        await engine.expandFolder(
+          createHASS(),
+          createDefaultQuery(
+            engine,
+            createRecorderFolder([
+              { type: 'date', since: { hours: 6 } },
+              { type: 'title', title: '2026-11-10' },
+            ]),
+          ),
+        );
+
+        expect(getOpened()).toEqual([]);
+      });
+
+      it('should only use sibling folders, not files, to set assumed folder end dates', async () => {
+        const day = `${DEVICE}/2026-11-10`;
+        const directories: Record<string, BrowseMedia[]> = {
+          [ROOT]: [createDirectory(DEVICE)],
+          [DEVICE]: [
+            createDirectory(day),
+            createBrowseMedia({
+              media_content_id: `${DEVICE}/2026-11-11`,
+              title: '2026-11-11',
+            }),
+          ],
+        };
+        vi.mocked(homeAssistantWSRequest).mockImplementation(
+          async (_hass, _schema, request) => {
+            const id = String(request.media_content_id);
+            return createDirectory(id, directories[id]);
+          },
+        );
+        const engine = new HAFoldersEngine(templateManager);
+
+        await engine.expandFolder(
+          createHASS(),
+          createDefaultQuery(
+            engine,
+            createRecorderFolder([{ type: 'date', since: { hours: 6 } }]),
+          ),
+        );
+
+        expect(
+          vi
+            .mocked(homeAssistantWSRequest)
+            .mock.calls.map(([, , request]) => request.media_content_id),
+        ).toContain(day);
+      });
+
+      it("should cap a folder's assumed end date at its parent folder's assumed end date", async () => {
+        const getOpened = mockMediaSource({
+          [ROOT]: ['device'],
+          [DEVICE]: ['2026-10', '2026-11'],
+          [`${DEVICE}/2026-10`]: ['30', '31'],
+          [`${DEVICE}/2026-11`]: ['10', '11', '12'],
+        });
+        const engine = new HAFoldersEngine(templateManager);
+
+        await engine.expandFolder(
+          createHASS(),
+          createDefaultQuery(
+            engine,
+            createFolder({
+              ha: {
+                path: [
+                  { id: ROOT },
+                  {},
+                  { parsers: [{ type: 'date', format: 'yyyy-MM' }] },
+                  {
+                    parsers: [{ type: 'date', format: 'dd' }],
+                    matchers: [{ type: 'date', since: { days: 2 } }],
+                  },
+                  {},
+                ],
+              },
+            }),
+          ),
+        );
+
+        expect(getOpened()).toEqual([
+          '2026-10',
+          '2026-11',
+          '2026-11/10',
+          '2026-11/11',
+          '2026-11/12',
+        ]);
+      });
+
+      it('should open a folder with no date in its title, even when its parent folder is older than the matcher', async () => {
+        const getOpened = mockMediaSource({
+          [ROOT]: ['device'],
+          [DEVICE]: ['2026-11-01'],
+          [`${DEVICE}/2026-11-01`]: ['Exports'],
+        });
+        const engine = new HAFoldersEngine(templateManager);
+
+        await engine.expandFolder(
+          createHASS(),
+          createDefaultQuery(
+            engine,
+            createFolder({
+              ha: {
+                path: [
+                  { id: ROOT },
+                  {},
+                  { parsers: [{ type: 'date', format: 'yyyy-MM-dd' }] },
+                  { matchers: [{ type: 'date', since: { days: 2 } }] },
+                  {},
+                ],
+              },
+            }),
+          ),
+        );
+
+        expect(getOpened()).toEqual(['2026-11-01', '2026-11-01/Exports']);
+      });
+
+      it('should return a folder that starts before the matcher when its assumed end date is after it', async () => {
+        mockDays(days);
+        const engine = new HAFoldersEngine(templateManager);
+
+        const results = await engine.expandFolder(
+          createHASS(),
+          createDefaultQuery(
+            engine,
+            createFolder({
+              ha: {
+                path: [
+                  { id: ROOT },
+                  {},
+                  {
+                    parsers: [{ type: 'date', format: 'yyyy-MM-dd' }],
+                    matchers: [{ type: 'date', since: { hours: 6 } }],
+                  },
+                ],
+              },
+            }),
+          ),
+        );
+
+        expect(results?.map((item) => item.getTitle())).toEqual(['2026-11-12']);
+      });
     });
 
     it('should not open a folder again for an overlapping time range', async () => {

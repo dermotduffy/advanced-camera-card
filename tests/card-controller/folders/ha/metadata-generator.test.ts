@@ -336,6 +336,39 @@ describe('MetadataGenerator', () => {
         });
       });
 
+      describe('should not depend on the order the start and end time parsers are listed in', () => {
+        const endFirstParsers: Parser[] = [
+          {
+            type: 'enddate',
+            regexp: '- (?<value>\\d{2}:\\d{2}:\\d{2})',
+            format: 'HH:mm:ss',
+          },
+          {
+            type: 'startdate',
+            regexp: '^(?<value>\\S+ \\S+)',
+            format: 'yyyy-MM-dd HH:mm:ss',
+          },
+        ];
+
+        it("should take the end time's day from the media's start time", async () => {
+          expect(
+            await generate('2026-11-25 10:00:00 - 10:05:00.mp4', endFirstParsers),
+          ).toEqual({
+            startTime: new Date(2026, 10, 25, 10, 0, 0),
+            endTime: new Date(2026, 10, 25, 10, 5, 0),
+          });
+        });
+
+        it('should move an end time that is earlier than the start time to the next day', async () => {
+          expect(
+            await generate('2026-11-25 23:58:00 - 00:03:00.mp4', endFirstParsers),
+          ).toEqual({
+            startTime: new Date(2026, 10, 25, 23, 58, 0),
+            endTime: new Date(2026, 10, 26, 0, 3, 0),
+          });
+        });
+      });
+
       it('should not incorporate a parent end time', async () => {
         const parent = createRichBrowseMedia({
           title: '00:00:00 - 23:59:59',
@@ -424,24 +457,6 @@ describe('MetadataGenerator', () => {
           parsers,
         ),
       ).toEqual({ startTime: new Date(2026, 9, 31, 22, 18) });
-    });
-
-    it('should move an end time that is earlier than the start time to the next day, with no parent', () => {
-      const parsers: Parser[] = [
-        { type: 'startdate', regexp: '^[0-9:]{8}', format: 'HH:mm:ss' },
-        { type: 'enddate', regexp: '[0-9:]{8}$', format: 'HH:mm:ss' },
-      ];
-
-      expect(
-        new MetadataGenerator().generateUninherited(
-          createBrowseMedia({ title: '22:18:51 - 00:50:06' }),
-          parsers,
-          new Date(2026, 9, 31),
-        ),
-      ).toEqual({
-        startTime: new Date(2026, 9, 31, 22, 18, 51),
-        endTime: new Date(2026, 10, 1, 0, 50, 6),
-      });
     });
 
     it('should generate no metadata when the parsers cannot understand the title', () => {
