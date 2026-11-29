@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import {
+  getEventClipPlaybackStartTime,
   getEventMediaContentID,
   getEventThumbnailURL,
   getEventTitle,
@@ -298,6 +299,28 @@ describe('getReviewMediaContentID', () => {
         'America/Chicago',
       ),
     ).toBe('media-source://frigate/clientid/recordings/kitchen/2023-04-29/13');
+  });
+});
+
+describe('getEventClipPlaybackStartTime', () => {
+  it('should start five seconds before the event', () => {
+    expect(
+      getEventClipPlaybackStartTime(
+        createFrigateEvent({
+          start_time: new Date('2026-03-14T20:15:00Z').getTime() / 1000,
+        }),
+      ),
+    ).toEqual(new Date('2026-03-14T20:14:55Z'));
+  });
+
+  it('should start on the whole second before the padded start', () => {
+    expect(
+      getEventClipPlaybackStartTime(
+        createFrigateEvent({
+          start_time: new Date('2026-03-14T20:15:00.700Z').getTime() / 1000,
+        }),
+      ),
+    ).toEqual(new Date('2026-03-14T20:14:55Z'));
   });
 });
 

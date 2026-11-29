@@ -11,6 +11,7 @@ import {
 } from '../../view/item';
 import type { FrigateEvent, FrigateRecording, FrigateReview } from './types';
 import {
+  getEventClipPlaybackStartTime,
   getEventMediaContentID,
   getEventThumbnailURL,
   getEventTitle,
@@ -51,6 +52,11 @@ export class FrigateEventViewMedia extends ViewMedia implements EventViewMedia {
 
   public getStartTime(): Date {
     return fromUnixTime(this._event.start_time);
+  }
+  public getPlaybackStartTime(): Date {
+    return this.getMediaType() === ViewMediaType.Clip
+      ? getEventClipPlaybackStartTime(this._event)
+      : this.getStartTime();
   }
   public getEndTime(): Date | null {
     return this._event.end_time ? fromUnixTime(this._event.end_time) : null;
