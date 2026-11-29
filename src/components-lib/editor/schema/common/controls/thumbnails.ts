@@ -56,6 +56,21 @@ export const getThumbnailsSchema = (options?: {
     ]),
   };
 
+  const orderField: HAFormSchema = {
+    name: 'order',
+    label: localize('config.common.controls.thumbnails.order'),
+    selector: createSelectSelector([
+      {
+        value: 'oldest-first',
+        label: localize('config.common.controls.thumbnails.orders.oldest-first'),
+      },
+      {
+        value: 'newest-first',
+        label: localize('config.common.controls.thumbnails.orders.newest-first'),
+      },
+    ]),
+  };
+
   const schema: HAFormSchema[] = [];
   if (options?.includeMode) {
     // Where the thumbnails go and how big they are: both describe the space
@@ -91,10 +106,13 @@ export const getThumbnailsSchema = (options?: {
         sizeField,
       ]),
     );
+    // How the thumbnails are presented: the details on each, their shape and
+    // their order.
+    schema.push(createGrid([thumbnailStyleField, aspectRatioField, orderField]));
   } else {
     schema.push(sizeField);
+    schema.push(createGrid([thumbnailStyleField, aspectRatioField]));
   }
-  schema.push(createGrid([thumbnailStyleField, aspectRatioField]));
   schema.push(
     createGrid([
       {
