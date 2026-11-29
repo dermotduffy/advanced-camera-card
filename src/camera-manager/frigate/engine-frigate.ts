@@ -948,12 +948,15 @@ export class FrigateCameraManagerEngine
     target: Date,
     engineOptions?: EngineOptions,
   ): Promise<number | null> {
-    const mediaStart = media.getStartTime();
+    // A clip plays from its playback start time, which can be earlier than the
+    // media's official start time (e.g. the Frigate integration starts an event
+    // clip 5 seconds before the event).
+    const playbackStart = media.getPlaybackStartTime();
     const mediaEnd = media.getEndTime();
     const cameraID = media.getCameraID();
     const mediaType = media.getMediaType();
 
-    if (!mediaStart || !cameraID) {
+    if (!playbackStart || !cameraID) {
       return null;
     }
 
@@ -963,9 +966,11 @@ export class FrigateCameraManagerEngine
     const isRecordingBased = mediaType === 'recording' || mediaType === 'review';
     const timeZone = hass.config.time_zone;
     const start = isRecordingBased
-      ? startOfHourInTimeZone(mediaStart, timeZone)
-      : mediaStart;
-    const end = isRecordingBased ? endOfHourInTimeZone(mediaStart, timeZone) : mediaEnd;
+      ? startOfHourInTimeZone(playbackStart, timeZone)
+      : playbackStart;
+    const end = isRecordingBased
+      ? endOfHourInTimeZone(playbackStart, timeZone)
+      : mediaEnd;
 
     if (!end || target < start || target > end) {
       return null;
