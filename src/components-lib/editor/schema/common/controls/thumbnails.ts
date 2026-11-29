@@ -10,11 +10,11 @@ import { createNumberSelector, createSelectSelector } from '../selectors';
 
 /**
  * Get the schema for a thumbnails control group.
- * @param options Whether to include the mode field.
+ * @param options Whether to include the carousel fields.
  * @returns The form schema for the group.
  */
 export const getThumbnailsSchema = (options?: {
-  includeMode?: boolean;
+  includeCarouselFields?: boolean;
 }): HAFormExpandableSchema => {
   const sizeField: HAFormSchema = {
     name: 'size',
@@ -72,7 +72,7 @@ export const getThumbnailsSchema = (options?: {
   };
 
   const schema: HAFormSchema[] = [];
-  if (options?.includeMode) {
+  if (options?.includeCarouselFields) {
     // Where the thumbnails go and how big they are: both describe the space
     // they take up.
     schema.push(
