@@ -210,7 +210,6 @@ export class AdvancedCameraCardViews extends LitElement {
             .foldersManager=${this.foldersManager}
             .viewItemManager=${this.viewItemManager}
             .cardWideConfig=${this.cardWideConfig}
-            .conditionStateManager=${this.conditionStateManager}
           >
           </advanced-camera-card-gallery>`
         : ``}

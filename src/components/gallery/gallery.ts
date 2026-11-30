@@ -23,7 +23,6 @@ import {
   navigateUp,
   type FolderNavigationParamaters,
 } from '../../components-lib/navigation.js';
-import type { ConditionStateManagerReadonlyInterface } from '../../condition-trigger/conditions/types.js';
 import type { MediaGalleryConfig } from '../../config/schema/media-gallery.js';
 import type { CardWideConfig } from '../../config/schema/types.js';
 import type { HomeAssistant } from '../../ha/types.js';
@@ -37,7 +36,6 @@ import {
 import { ViewItemClassifier } from '../../view/item-classifier.js';
 import type { ViewFolder, ViewItem } from '../../view/item.js';
 import { UnifiedQueryBuilder } from '../../view/unified-query-builder.js';
-import { UnifiedQueryRunner } from '../../view/unified-query-runner.js';
 import { getBooleanQueryFilter } from '../../view/utils/query-filter.js';
 
 import '../media-filter.js';
@@ -77,9 +75,6 @@ export class AdvancedCameraCardGallery extends LitElement {
 
   @property({ attribute: false })
   public cardWideConfig?: CardWideConfig;
-
-  @property({ attribute: false })
-  public conditionStateManager?: ConditionStateManagerReadonlyInterface;
 
   private _controller = new GalleryController(this);
   private _upFolderItem: ViewFolder | null = null;
@@ -263,47 +258,15 @@ export class AdvancedCameraCardGallery extends LitElement {
               .extendDown=${true}
               @advanced-camera-card:gallery:extend:up=${(
                 ev: CustomEvent<GalleryExtendEvent>,
-              ) =>
-                this._extendGallery(
-                  ev,
-                  'later',
-                  // Avoid use of cache since the user is explicitly looking for
-                  // the freshest possible data.
-                  false,
-                )}
+              ) => this._controller.extend(ev, 'later', this.viewManagerEpoch)}
               @advanced-camera-card:gallery:extend:down=${(
                 ev: CustomEvent<GalleryExtendEvent>,
-              ) => this._extendGallery(ev, 'earlier')}
+              ) => this._controller.extend(ev, 'earlier', this.viewManagerEpoch)}
             >
               ${this._renderUpFolder()} ${this._renderThumbnails()}
             </advanced-camera-card-gallery-core>`}
       </advanced-camera-card-surround-basic>
     `;
-  }
-
-  private async _extendGallery(
-    ev: CustomEvent<GalleryExtendEvent>,
-    direction: 'earlier' | 'later',
-    allowCached = true,
-  ): Promise<void> {
-    if (
-      !this.cameraManager ||
-      !this.foldersManager ||
-      !this.viewManagerEpoch ||
-      !this.conditionStateManager
-    ) {
-      ev.detail.resolve();
-      return;
-    }
-
-    const runner = new UnifiedQueryRunner(
-      this.cameraManager,
-      this.foldersManager,
-      this.conditionStateManager,
-    );
-
-    await this._controller.extend(runner, this.viewManagerEpoch, direction, allowCached);
-    ev.detail.resolve();
   }
 
   static get styles(): CSSResultGroup {

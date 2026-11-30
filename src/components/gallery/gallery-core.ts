@@ -53,7 +53,7 @@ export class AdvancedCameraCardGalleryCore extends LitElement {
       this._showLoaderTop = show;
     },
     (show) => {
-      this._showSentinelBottom = show;
+      this._showLoaderBottom = show;
     },
   );
 
@@ -64,12 +64,12 @@ export class AdvancedCameraCardGalleryCore extends LitElement {
   @state()
   private _showLoaderTop = false;
 
-  // Bottom sentinel: A progress indicator shown in a "cell" (not across) at the
-  // bottom of the gallery. Once visible an attempt is optionally made to extend
-  // the gallery downwards. This is rendered by default (so intersection can be
-  // detected), and hidden during fetches.
+  // Bottom loader: A progress indicator shown across the bottom of the gallery
+  // while content from "earlier" than the current query is fetched. It is
+  // shown inside the bottom sentinel, the element after the grid whose coming
+  // into view starts the fetch.
   @state()
-  private _showSentinelBottom = true;
+  private _showLoaderBottom = false;
 
   protected willUpdate(changedProps: PropertyValues): void {
     if (
@@ -87,26 +87,26 @@ export class AdvancedCameraCardGalleryCore extends LitElement {
   }
 
   protected render(): TemplateResult | void {
-    return html` <div class="grid">
-      ${this.extendUp && this._showLoaderTop
-        ? html`${renderProgressIndicator({
-            cardWideConfig: this.cardWideConfig,
-            classes: {
-              top: true,
-            },
-            size: 'small',
-          })}`
-        : ''}
-      <slot ${ref(this._refSlot)} @slotchange=${() => this._controller.updateContents()}>
-      </slot>
-      ${this.extendDown && this._showSentinelBottom
-        ? html`${renderProgressIndicator({
-            cardWideConfig: this.cardWideConfig,
-            componentRef: this._refSentinelBottom,
-            size: 'small',
-          })}`
-        : ''}
-    </div>`;
+    return html`${this.extendUp && this._showLoaderTop ? this._renderLoader() : ''}
+      <div class="grid">
+        <slot
+          ${ref(this._refSlot)}
+          @slotchange=${() => this._controller.updateContents()}
+        >
+        </slot>
+      </div>
+      ${this.extendDown
+        ? html`<div ${ref(this._refSentinelBottom)}>
+            ${this._showLoaderBottom ? this._renderLoader() : ''}
+          </div>`
+        : ''}`;
+  }
+
+  private _renderLoader(): TemplateResult {
+    return renderProgressIndicator({
+      cardWideConfig: this.cardWideConfig,
+      size: 'small',
+    });
   }
 
   static get styles(): CSSResultGroup {

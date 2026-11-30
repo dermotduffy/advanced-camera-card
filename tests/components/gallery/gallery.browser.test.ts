@@ -2,6 +2,7 @@ import { assert, describe, expect, it } from 'vitest';
 
 import type { FrigateEvent } from '../../../src/camera-manager/frigate/types';
 import type { PartialAdvancedCameraCardConfig } from '../../../src/config/types';
+import { MEDIA_CHUNK_SIZE_DEFAULT } from '../../../src/const';
 import {
   createFrontDoorFolderMedia,
   FRONT_DOOR_FOLDER_CONTENT_ID,
@@ -15,7 +16,9 @@ import {
   EVENT_TIME_OLDER,
   FakeFrigate,
   mountCardWithFrigate,
+  type CardWithFrigate,
 } from '../../browser/fake-frigate';
+import type { FakeHASS, WSCommandHandler } from '../../browser/fake-hass';
 import {
   CLIP_FIXTURE_FILENAME,
   createFixtureURL,
@@ -28,6 +31,7 @@ import {
   createStillImageCardConfig,
   getBlockNotificationText,
   getMediaViewerMediaURLs,
+  getStatusBarItem,
   getThumbnails,
   holdThumbnail,
   waitForThumbnails,
@@ -358,6 +362,205 @@ describe('AdvancedCameraCardGallery', () => {
     // The gallery still renders, so a missing filter is not a missing gallery.
     expect(deepQuery(card.card, 'advanced-camera-card-gallery')).not.toBeNull();
     expect(deepQuery(card.card, 'advanced-camera-card-media-filter')).toBeNull();
+  });
+
+  describe('paging', () => {
+    const PAGE_SIZE = MEDIA_CHUNK_SIZE_DEFAULT;
+    const ISSUE_TITLE = 'Media query failed';
+    const PROGRESS_INDICATOR = 'advanced-camera-card-progress-indicator';
+    const EVENTS_COMMAND = 'frigate/events/get';
+
+    // More events than one page holds, and fewer than two.
+    const EVENT_COUNT = PAGE_SIZE + 10;
+
+    // Events a minute apart, oldest first.
+    const createEvents = (count: number): FrigateEvent[] =>
+      Array.from({ length: count }, (_, index) =>
+        createTestFrigateEvent(`event-${index}`, EVENT_TIME_OLDER + index * 60),
+      );
+
+    const mountGallery = async (
+      events: FrigateEvent[],
+      config?: PartialAdvancedCameraCardConfig,
+    ): Promise<CardWithFrigate> =>
+      await mountCardWithFrigate(events, { view: { default: 'clips' }, ...config });
+
+    type RestoreCallback = () => void;
+
+    const replaceEventQueryHandler = (
+      hass: FakeHASS,
+      createHandler: (answer: WSCommandHandler) => WSCommandHandler,
+    ): RestoreCallback => {
+      const answer = hass.getCommandHandler(EVENTS_COMMAND);
+      assert(answer);
+      hass.registerCommand(EVENTS_COMMAND, createHandler(answer));
+      return () => hass.registerCommand(EVENTS_COMMAND, answer);
+    };
+
+    // Refuse queries for events.
+    const refuseEventQueries = (hass: FakeHASS): RestoreCallback =>
+      replaceEventQueryHandler(hass, () => async () => {
+        throw new Error('Frigate refused the query');
+      });
+
+    // Leave queries for events unanswered.
+    const holdEventQueries = (hass: FakeHASS): RestoreCallback => {
+      let release = (): void => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const restore = replaceEventQueryHandler(hass, (answer) => async (message) => {
+        await held;
+        return await answer(message);
+      });
+      return () => {
+        restore();
+        release();
+      };
+    };
+
+    const getGalleryCore = (card: MountedCard): HTMLElement => {
+      const core = deepQuery<HTMLElement>(
+        card.card,
+        'advanced-camera-card-gallery-core',
+      );
+      assert(core);
+      return core;
+    };
+
+    const scrollToBottom = (card: MountedCard): void => {
+      const core = getGalleryCore(card);
+      core.scrollTop = core.scrollHeight;
+    };
+
+    const scrollUpFromTop = (card: MountedCard): void => {
+      getGalleryCore(card).dispatchEvent(new WheelEvent('wheel', { deltaY: -100 }));
+    };
+
+    const waitForProgressIndicator = async (card: MountedCard): Promise<HTMLElement> =>
+      await card.waitForRender(
+        () => deepQuery<HTMLElement>(getGalleryCore(card), PROGRESS_INDICATOR),
+        'the progress indicator',
+      );
+
+    const waitForNoProgressIndicator = async (card: MountedCard): Promise<void> => {
+      await card.waitForRender(
+        () => (deepQuery(getGalleryCore(card), PROGRESS_INDICATOR) ? null : true),
+        'the progress indicator to go',
+      );
+    };
+
+    const expectStripAcrossGallery = (
+      card: MountedCard,
+      indicator: HTMLElement,
+    ): void => {
+      const core = getGalleryCore(card).getBoundingClientRect();
+      const strip = indicator.getBoundingClientRect();
+      const thumbnail = getThumbnails(card.card)[0].getBoundingClientRect();
+
+      expect(strip.left).toBeCloseTo(core.left, 0);
+      expect(strip.right).toBeCloseTo(core.right, 0);
+      expect(strip.height).toBeGreaterThan(0);
+      expect(strip.height).toBeLessThan(thumbnail.height);
+    };
+
+    it('should load older media when scrolled to the bottom', async () => {
+      const { card } = await mountGallery(createEvents(EVENT_COUNT));
+
+      await waitForThumbnails(card, PAGE_SIZE);
+      scrollToBottom(card);
+      await waitForThumbnails(card, EVENT_COUNT);
+
+      expect(getThumbnails(card.card)).toHaveLength(EVENT_COUNT);
+    });
+
+    it('should load older media while the end of the thumbnails is in view', async () => {
+      const { card } = await mountGallery(createEvents(5), {
+        performance: { features: { media_chunk_size: 2 } },
+      });
+
+      // The card fetches two media at a time, and five thumbnails end above the
+      // bottom of the gallery, so the test never scrolls.
+      await waitForThumbnails(card, 5);
+
+      expect(getThumbnails(card.card)).toHaveLength(5);
+    });
+
+    it('should load newer media when scrolled up from the top', async () => {
+      const events = createEvents(3);
+      const { card, frigate } = await mountGallery(events.slice(0, 2));
+
+      await waitForThumbnails(card, 2);
+      frigate.setEvents(events);
+      scrollUpFromTop(card);
+      await waitForThumbnails(card, 3);
+
+      expect(getThumbnails(card.card)).toHaveLength(3);
+    });
+
+    it('should show a progress indicator below the media while older media loads', async () => {
+      const { card, hass } = await mountGallery(createEvents(EVENT_COUNT));
+      await waitForThumbnails(card, PAGE_SIZE);
+
+      const answerEventQueries = holdEventQueries(hass);
+      scrollToBottom(card);
+      const indicator = await waitForProgressIndicator(card);
+
+      expectStripAcrossGallery(card, indicator);
+      const lastThumbnail = getThumbnails(card.card)[PAGE_SIZE - 1];
+      expect(indicator.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+        lastThumbnail.getBoundingClientRect().bottom,
+      );
+
+      answerEventQueries();
+      await waitForThumbnails(card, EVENT_COUNT);
+      await waitForNoProgressIndicator(card);
+    });
+
+    it('should show a progress indicator above the media while newer media loads', async () => {
+      const events = createEvents(3);
+      const { card, frigate, hass } = await mountGallery(events.slice(0, 2));
+      await waitForThumbnails(card, 2);
+
+      frigate.setEvents(events);
+      const answerEventQueries = holdEventQueries(hass);
+      scrollUpFromTop(card);
+      const indicator = await waitForProgressIndicator(card);
+
+      expectStripAcrossGallery(card, indicator);
+      const firstThumbnail = getThumbnails(card.card)[0];
+      expect(indicator.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+        firstThumbnail.getBoundingClientRect().top,
+      );
+
+      answerEventQueries();
+      await waitForThumbnails(card, 3);
+      await waitForNoProgressIndicator(card);
+    });
+
+    it('should report a failed extension and load it on retry', async () => {
+      const { card, hass } = await mountGallery(createEvents(EVENT_COUNT), {
+        // Without automatic retries, only the user's retry can load the media.
+        view: { default: 'clips', issues: { retry_seconds: 0 } },
+      });
+      await waitForThumbnails(card, PAGE_SIZE);
+
+      const answerEventQueries = refuseEventQueries(hass);
+      scrollToBottom(card);
+
+      // The issue is an icon in the status bar, which opens a notification.
+      await card.clickControl(ISSUE_TITLE);
+      expect(getThumbnails(card.card)).toHaveLength(PAGE_SIZE);
+
+      answerEventQueries();
+      await card.clickControl('Retry');
+
+      await waitForThumbnails(card, EVENT_COUNT);
+      await card.waitForRender(
+        () => (getStatusBarItem(card.card, ISSUE_TITLE) ? null : true),
+        'the issue to clear',
+      );
+    });
   });
 });
 
