@@ -136,6 +136,30 @@ describe('UnifiedQuery', () => {
     });
   });
 
+  describe('getCombinedMediaLimit', () => {
+    it('should return the largest limit of the media queries', () => {
+      const query = new UnifiedQuery([
+        createEventQuery('camera1', { limit: 50 }),
+        createEventQuery('camera2', { limit: 100 }),
+        createFolderQuery('f1'),
+      ]);
+      expect(query.getCombinedMediaLimit()).toBe(100);
+    });
+
+    it('should return null when any media query is unlimited', () => {
+      const query = new UnifiedQuery([
+        createEventQuery('camera1', { limit: 50 }),
+        createEventQuery('camera2'),
+      ]);
+      expect(query.getCombinedMediaLimit()).toBeNull();
+    });
+
+    it('should return null without media queries', () => {
+      const query = new UnifiedQuery([createFolderQuery('folder')]);
+      expect(query.getCombinedMediaLimit()).toBeNull();
+    });
+  });
+
   describe('Camera Operations', () => {
     it('should get all camera IDs', () => {
       const query = new UnifiedQuery();

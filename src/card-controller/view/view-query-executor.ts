@@ -82,11 +82,17 @@ export class ViewQueryExecutor {
       this._api.getConditionStateManager(),
     );
 
-    const extended = await runner.extend(view.query, results, direction, {
-      // A fetch of later media reaches the present, so is made fresh: a cache
-      // filled earlier cannot hold media that has arrived since.
-      allowCached: direction === 'earlier',
-    });
+    const extended = await runner.extend(
+      view.query,
+      results,
+      direction,
+      this._getLimit(),
+      {
+        // A fetch of later media reaches the present, so is made fresh: a cache
+        // filled earlier cannot hold media that has arrived since.
+        allowCached: direction === 'earlier',
+      },
+    );
 
     return extended
       ? [

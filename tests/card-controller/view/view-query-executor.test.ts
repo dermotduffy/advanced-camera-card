@@ -7,6 +7,7 @@ import { applyViewModifiers } from '../../../src/card-controller/view/modifiers'
 import { ViewQueryExecutor } from '../../../src/card-controller/view/view-query-executor';
 import type { AdvancedCameraCardView } from '../../../src/config/schema/common/const';
 import type { PerformanceConfig } from '../../../src/config/schema/performance';
+import { MEDIA_CHUNK_SIZE_DEFAULT } from '../../../src/const';
 import { QuerySource } from '../../../src/query-source';
 import { QueryResults } from '../../../src/view/query-results';
 import { UnifiedQuery } from '../../../src/view/unified-query';
@@ -194,6 +195,9 @@ describe('ViewQueryExecutor', () => {
   });
 
   describe('getExtendedQueryModifiers', () => {
+    const createMedia = (id: string, startTime: string): TestViewMedia =>
+      new TestViewMedia({ id, startTime: new Date(startTime) });
+
     const createViewWithResults = (results: TestViewMedia[]): View =>
       createView({
         view: 'clips',
@@ -231,7 +235,7 @@ describe('ViewQueryExecutor', () => {
 
       expect(
         await new ViewQueryExecutor(api).getExtendedQueryModifiers(
-          createViewWithResults([new TestViewMedia({ id: 'shown' })]),
+          createViewWithResults([createMedia('shown', '2026-11-30T10:00:00')]),
           'earlier',
         ),
       ).toBeNull();
@@ -239,12 +243,12 @@ describe('ViewQueryExecutor', () => {
 
     it('should return modifiers that set the extended query and results', async () => {
       const api = createPopulatedAPI();
-      const shown = new TestViewMedia({ id: 'shown' });
-      const newer = new TestViewMedia({ id: 'newer' });
+      const shown = createMedia('shown', '2026-11-30T10:00:00');
+      const newer = createMedia('newer', '2026-11-30T11:00:00');
       const extendedQuery = createEventQuery('camera');
       vi.mocked(api.getCameraManager().extendMediaQueries).mockResolvedValue({
         queries: [extendedQuery],
-        results: [shown, newer],
+        media: [newer],
       });
       const view = createViewWithResults([shown]);
 
@@ -267,7 +271,8 @@ describe('ViewQueryExecutor', () => {
     ])('should fetch %s media with allowCached %s', async (direction, allowCached) => {
       const api = createPopulatedAPI();
       vi.mocked(api.getCameraManager().extendMediaQueries).mockResolvedValue(null);
-      const results = [new TestViewMedia({ id: 'shown' })];
+      const shown = createMedia('shown', '2026-11-30T10:00:00');
+      const results = [shown];
 
       await new ViewQueryExecutor(api).getExtendedQueryModifiers(
         createViewWithResults(results),
@@ -278,6 +283,8 @@ describe('ViewQueryExecutor', () => {
         expect.anything(),
         results,
         direction,
+        shown.getStartTime(),
+        MEDIA_CHUNK_SIZE_DEFAULT,
         { allowCached },
       );
     });
