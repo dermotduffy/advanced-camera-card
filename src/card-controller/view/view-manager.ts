@@ -3,6 +3,7 @@ import type { ViewContext } from 'view';
 import { log } from '../../utils/debug';
 import { getStreamCameraID } from '../../view/substream';
 import { getViewTargetID } from '../../view/target-id';
+import type { QueryExtendDirection } from '../../view/types';
 import type { View } from '../../view/view';
 import { InitializationAspect } from '../initialization/initialization-manager';
 import type { CardViewAPI } from '../types';
@@ -10,12 +11,20 @@ import { ViewFactory } from './factory';
 import { applyViewModifiers } from './modifiers';
 import type {
   QueryExecutorOptions,
+  QueryRetry,
   ViewFactoryOptions,
   ViewManagerEpoch,
   ViewManagerInterface,
   ViewModifier,
 } from './types';
 import { ViewQueryExecutor } from './view-query-executor';
+
+interface InternalViewFactoryOptions extends ViewFactoryOptions {
+  // Whether this re-runs a query that failed. The error from the failure is
+  // then not cleared before the query runs, so it persists until this attempt
+  // is complete.
+  isRetry?: boolean;
+}
 
 export class ViewManager implements ViewManagerInterface {
   private _view: View | null = null;
@@ -215,7 +224,7 @@ export class ViewManager implements ViewManagerInterface {
       view: View,
       queryExecutorOptions?: QueryExecutorOptions,
     ) => Promise<ViewModifier[] | null>,
-    options?: ViewFactoryOptions,
+    options?: InternalViewFactoryOptions,
   ): Promise<void> {
     if (!this._isAllowedToProposeView()) {
       return;
@@ -249,7 +258,7 @@ export class ViewManager implements ViewManagerInterface {
     // failure it re-triggers below). A retry is the exception: it re-runs the
     // same failing query, so its error must persist until this attempt resolves
     // rather than being cleared here and re-appearing on the next failure.
-    if (options?.intent !== 'retry') {
+    if (!options?.isRetry) {
       this._api.getIssueManager().reset('media_query');
     }
 
@@ -304,7 +313,10 @@ export class ViewManager implements ViewManagerInterface {
         this._markViewAsNotLoadingQuery(view);
         this._setView(view);
       }
-      this._api.getIssueManager().trigger('media_query', { error });
+      this._api.getIssueManager().trigger('media_query', {
+        error,
+        retry: { type: 'new' },
+      });
       return;
     }
 
@@ -341,6 +353,64 @@ export class ViewManager implements ViewManagerInterface {
     // gallery.
     const originView = this._view?.context?.gallery?.originView;
     return originView === newView.view;
+  }
+
+  /**
+   * Add the next media in a direction to the results being shown, keeping those
+   * results. A failure triggers the `media_query` issue, whose retry runs the
+   * same extension again.
+   */
+  public async setViewWithExtendedQuery(direction: QueryExtendDirection): Promise<void> {
+    const view = this._view;
+    const results = view?.queryResults?.getResults();
+    if (!view?.query || !results) {
+      return;
+    }
+
+    // Other results may replace these while the media is fetched (e.g. the user
+    // changes view), in which case neither the fetched media nor a failure to
+    // fetch it should apply.
+    const hasChangedQueryResults = (): boolean =>
+      this._view?.queryResults?.getResults() !== results;
+
+    let modifiers: ViewModifier[] | null;
+    try {
+      modifiers = await this._viewQueryExecutor.getExtendedQueryModifiers(
+        view,
+        direction,
+      );
+    } catch (error) {
+      if (!hasChangedQueryResults()) {
+        this._api.getIssueManager().trigger('media_query', {
+          error,
+          retry: { type: 'extend', direction },
+        });
+      }
+      return;
+    }
+
+    if (hasChangedQueryResults()) {
+      return;
+    }
+
+    this._api.getIssueManager().reset('media_query');
+
+    if (modifiers) {
+      this.setViewWithModifiers(modifiers);
+    }
+  }
+
+  // Run a failed query again, as the `media_query` issue describes it.
+  public async setViewWithRetriedQuery(retry: QueryRetry): Promise<void> {
+    if (retry.type === 'extend') {
+      await this.setViewWithExtendedQuery(retry.direction);
+    } else {
+      await this._setViewThenModifyAsync(
+        this._viewFactory.getViewByParameters.bind(this._viewFactory),
+        this._viewQueryExecutor.getNewQueryModifiers.bind(this._viewQueryExecutor),
+        { isRetry: true },
+      );
+    }
   }
 
   public setViewWithMergedContext(context: ViewContext | null): void {
