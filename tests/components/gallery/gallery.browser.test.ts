@@ -15,6 +15,7 @@ import {
   EVENT_TIME_NEWER,
   EVENT_TIME_OLDER,
   FakeFrigate,
+  getTestFrigateCameraName,
   mountCardWithFrigate,
   type CardWithFrigate,
 } from '../../browser/fake-frigate';
@@ -28,6 +29,7 @@ import { MountedCardFactory, type MountedCard } from '../../browser/mounted-card
 import {
   clickThumbnail,
   createCameraHASS,
+  createStillImageCameraConfig,
   createStillImageCardConfig,
   getBlockNotificationText,
   getMediaViewerMediaURLs,
@@ -463,6 +465,61 @@ describe('AdvancedCameraCardGallery', () => {
       expect(strip.height).toBeGreaterThan(0);
       expect(strip.height).toBeLessThan(thumbnail.height);
     };
+
+    it('should show every event of a busy camera paged beside a quiet one', async () => {
+      const busyCamera = 'camera.busy';
+      const quietCamera = 'camera.quiet';
+
+      const hass = createCameraHASS([
+        createFrigateCameraDescription(busyCamera),
+        createFrigateCameraDescription(quietCamera),
+      ]);
+
+      // The busy camera has an event every minute. The quiet camera's events
+      // are a day apart and older than all of them. Different labels result in
+      // each camera having its own request.
+      const busyEvents = createEvents(PAGE_SIZE * 2 + 10).map((event) => ({
+        ...event,
+        camera: getTestFrigateCameraName(busyCamera),
+        label: 'person',
+      }));
+      const quietEvents = [1, 2, 3].map((days) =>
+        createTestFrigateEvent(`quiet-${days}`, EVENT_TIME_OLDER - days * 86400, {
+          camera: getTestFrigateCameraName(quietCamera),
+          label: 'car',
+        }),
+      );
+      new FakeFrigate(hass).setEvents([...busyEvents, ...quietEvents]);
+
+      const card = await MountedCardFactory.createFromSource(
+        createStillImageCardConfig({
+          cameras: [
+            {
+              ...createStillImageCameraConfig(busyCamera),
+              frigate: { labels: ['person'] },
+              dependencies: { all_cameras: true },
+            },
+            {
+              ...createStillImageCameraConfig(quietCamera),
+              frigate: { labels: ['car'] },
+            },
+          ],
+          view: { default: 'clips' },
+        }),
+        hass,
+      );
+
+      // Each chunk holds the nearest events across both cameras.
+      await waitForThumbnails(card, PAGE_SIZE);
+      scrollToBottom(card);
+      await waitForThumbnails(card, PAGE_SIZE * 2);
+      scrollToBottom(card);
+      await waitForThumbnails(card, busyEvents.length + quietEvents.length);
+
+      expect(getThumbnails(card.card)).toHaveLength(
+        busyEvents.length + quietEvents.length,
+      );
+    });
 
     it('should load older media when scrolled to the bottom', async () => {
       const { card } = await mountGallery(createEvents(EVENT_COUNT));

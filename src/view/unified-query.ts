@@ -51,6 +51,17 @@ export class UnifiedQuery {
     });
   }
 
+  /**
+   * The limit for the combined results of the media queries, or null when there
+   * are none or any of them is unlimited.
+   */
+  public getCombinedMediaLimit(): number | null {
+    const limits = this.getMediaQueries().map((query) => query.limit);
+    return limits.length && limits.every((limit): limit is number => limit !== undefined)
+      ? Math.max(...limits)
+      : null;
+  }
+
   public getFolderQueries(folderID?: string): FolderQuery[] {
     return this._nodes.filter(
       (node): node is FolderQuery =>

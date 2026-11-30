@@ -1,8 +1,14 @@
 import type { CameraManager } from '../camera-manager/manager';
 import type { FoldersManager } from '../card-controller/folders/manager';
-import { sortItems } from '../card-controller/view/sort';
+import {
+  getClosestItems,
+  getFurthestItem,
+  getNewestItems,
+  sortItems,
+} from '../card-controller/view/sort';
 import type { ConditionStateManagerReadonlyInterface } from '../condition-trigger/conditions/types';
-import type { ViewItem } from '../view/item';
+import type { ViewItem, ViewMedia } from '../view/item';
+import { ViewItemClassifier } from '../view/item-classifier';
 import type { QueryExtendDirection } from '../view/types';
 import { UnifiedQuery } from '../view/unified-query';
 
@@ -40,7 +46,14 @@ export class UnifiedQueryRunner {
       const items = await this._cameraManager.executeMediaQueries(mediaQueries, {
         allowCached: options?.allowCached,
       });
-      allItems.push(...(items ?? []));
+
+      // Only camera media is cut to the limit: folders do not currently support
+      // limits.
+      const limit = query.getCombinedMediaLimit();
+
+      allItems.push(
+        ...(limit === null ? items ?? [] : getNewestItems(items ?? [], limit)),
+      );
     }
 
     // Execute folder queries
@@ -77,18 +90,31 @@ export class UnifiedQueryRunner {
   }
 
   /**
-   * Extend a query by fetching additional media in a direction (earlier/later).
+   * Extend a query by the `chunkSize` camera media nearest to `existingResults` in
+   * `direction`.
    */
   public async extend(
     query: UnifiedQuery,
     existingResults: ViewItem[],
     direction: QueryExtendDirection,
+    chunkSize: number,
     options?: QueryRunnerOptions,
   ): Promise<{ query: UnifiedQuery; results: ViewItem[] } | null> {
     const mediaQueries = query.getMediaQueries();
-    const nonExtendableQueries = query.getNonMediaQueries();
 
-    if (mediaQueries.length === 0) {
+    // Folder media is ignored (neither removed nor extended): folders do not
+    // support limits, so their media can be older or newer than all the camera
+    // media in `existingResults`.
+    const furthest = getFurthestItem(
+      existingResults.filter(
+        (item): item is ViewMedia =>
+          ViewItemClassifier.isMedia(item) && !!item.getCameraID(),
+      ),
+      direction,
+    );
+    const furthestTime = furthest?.getStartTime();
+
+    if (!mediaQueries.length || !furthest || !furthestTime) {
       return null;
     }
 
@@ -96,6 +122,8 @@ export class UnifiedQueryRunner {
       mediaQueries,
       existingResults,
       direction,
+      furthestTime,
+      chunkSize,
       { allowCached: options?.allowCached },
     );
 
@@ -103,14 +131,26 @@ export class UnifiedQueryRunner {
       return null;
     }
 
-    const extendedQuery = new UnifiedQuery();
-    for (const mediaQuery of extension.queries) {
-      extendedQuery.addNode(mediaQuery);
-    }
-    for (const node of nonExtendableQueries) {
-      extendedQuery.addNode(node);
+    // Only the `chunkSize` media nearest to `furthest` are added. Each query
+    // stops at its own limit: `chunkSize` is applied here across all of them.
+    const chunk = getClosestItems(extension.media, furthest, direction, chunkSize);
+
+    // New media that is not past `furthest` is all added, as a previous fetch
+    // may have missed it (e.g. several media started in the same second, but
+    // the previous fetch only returned some of them due to its limit).
+    const missed = getClosestItems(
+      extension.media,
+      furthest,
+      direction === 'earlier' ? 'later' : 'earlier',
+    );
+
+    if (!chunk.length && !missed.length) {
+      return null;
     }
 
-    return { query: extendedQuery, results: extension.results };
+    return {
+      query: new UnifiedQuery([...extension.queries, ...query.getNonMediaQueries()]),
+      results: sortItems([...existingResults, ...missed, ...chunk]),
+    };
   }
 }
