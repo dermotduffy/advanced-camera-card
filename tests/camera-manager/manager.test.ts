@@ -1278,7 +1278,7 @@ describe('CameraManager', () => {
       const manager = createCameraManager(api, engine);
       await manager.initializeCamerasFromConfig();
 
-      const query = options.query ?? { ...baseEventQuery, limit: 50 };
+      const query = options.query ?? baseEventQuery;
       engine.getEvents.mockResolvedValue(new Map([[query, baseEventQueryResults]]));
       engine.generateMediaFromEvents.mockReturnValue(options.media ?? []);
 
@@ -1408,7 +1408,7 @@ describe('CameraManager', () => {
       async (direction, _name, range, expected) => {
         const { engine } = await extend({
           direction,
-          query: { ...baseEventQuery, ...range, limit: 50 },
+          query: { ...baseEventQuery, ...range },
         });
 
         expect(engine.getEvents).toHaveBeenCalledWith(
@@ -1420,21 +1420,6 @@ describe('CameraManager', () => {
       },
     );
 
-    it('should grow each query by a chunk', async () => {
-      const { extension } = await extend({ direction: 'earlier' });
-
-      expect(extension?.queries).toEqual([{ ...baseEventQuery, limit: 50 + chunkSize }]);
-    });
-
-    it('should grow a query without a limit to a chunk', async () => {
-      const { extension } = await extend({
-        direction: 'earlier',
-        query: baseEventQuery,
-      });
-
-      expect(extension?.queries).toEqual([{ ...baseEventQuery, limit: chunkSize }]);
-    });
-
     it('should remove fetched media that is already in the existing results', async () => {
       const existing = new TestViewMedia({ id: 'existing', startTime: time });
       const fetched = new TestViewMedia({ id: 'fetched', startTime: time });
@@ -1444,7 +1429,7 @@ describe('CameraManager', () => {
         media: [existing, fetched],
       });
 
-      expect(extension?.media).toEqual([fetched]);
+      expect(extension).toEqual([fetched]);
     });
 
     it('should keep fetched media that has no ID', async () => {
@@ -1455,7 +1440,7 @@ describe('CameraManager', () => {
         media: [fetched],
       });
 
-      expect(extension?.media).toEqual([fetched]);
+      expect(extension).toEqual([fetched]);
     });
 
     it('should return all the fetched media', async () => {
@@ -1465,7 +1450,7 @@ describe('CameraManager', () => {
       ];
       const { extension } = await extend({ direction: 'earlier', media });
 
-      expect(extension?.media).toEqual(sortItems(media));
+      expect(extension).toEqual(sortItems(media));
     });
   });
 

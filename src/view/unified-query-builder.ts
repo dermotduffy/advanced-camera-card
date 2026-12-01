@@ -94,7 +94,7 @@ export class UnifiedQueryBuilder {
     options?: MediaQueryBuildOptions,
   ): UnifiedQuery | null {
     const query = this._addNode(
-      new UnifiedQuery(),
+      new UnifiedQuery([], options?.limit),
       this._buildEventQueryNode(cameraIDs, eventOptions, options),
     );
     return query.hasNodes() ? query : null;
@@ -135,7 +135,7 @@ export class UnifiedQueryBuilder {
     }
 
     const query = this._addNode(
-      new UnifiedQuery(),
+      new UnifiedQuery([], options?.limit),
       this._buildRecordingsQueryNode(cameraIDs, options),
     );
     /* v8 ignore next: see class note on code coverage -- @preserve */
@@ -154,7 +154,7 @@ export class UnifiedQueryBuilder {
     options?: MediaQueryBuildOptions,
   ): UnifiedQuery | null {
     const query = this._addNode(
-      new UnifiedQuery(),
+      new UnifiedQuery([], options?.limit),
       this._buildReviewsQueryNode(cameraIDs, options),
     );
     return query.hasNodes() ? query : null;
@@ -198,7 +198,7 @@ export class UnifiedQueryBuilder {
       type,
       cameraIDs,
       ...this._mergeDefaultsForCameras(cameraIDs, type),
-      ...this._extractCommonOptions(options),
+      ...this._extractTimeRange(options),
       ...this._extractFilterOptions(options),
       ...extraProps,
     };
@@ -219,7 +219,7 @@ export class UnifiedQueryBuilder {
     mediaTypes: Set<ViewMediaType> | null,
     options?: MediaQueryBuildOptions,
   ): UnifiedQuery | null {
-    const query = new UnifiedQuery();
+    const query = new UnifiedQuery([], options?.limit);
 
     // Default to all cameras if none specified
     const effectiveCameraIDs = cameraIDs?.size
@@ -332,7 +332,7 @@ export class UnifiedQueryBuilder {
    * media, and every folder).
    */
   public buildDefaultQuery(options?: MediaQueryBuildOptions): UnifiedQuery | null {
-    const query = new UnifiedQuery();
+    const query = new UnifiedQuery([], options?.limit);
     for (const cameraID of this._cameraManager.getStore().getCameraIDs()) {
       this._addNode(query, this._buildDefaultCameraQueryNodes(cameraID, options));
     }
@@ -350,7 +350,7 @@ export class UnifiedQueryBuilder {
     cameraID: string,
     options?: MediaQueryBuildOptions,
   ): UnifiedQuery | null {
-    const query = new UnifiedQuery();
+    const query = new UnifiedQuery([], options?.limit);
     for (const dependentCameraID of this._cameraManager
       .getStore()
       .getAllDependentCameras(cameraID)) {
@@ -411,7 +411,7 @@ export class UnifiedQueryBuilder {
           .getAllDependentCameras(options.cameraID, neededCapability)
       : this._cameraManager.getStore().getCameraIDsWithCapability(neededCapability);
 
-    const query = new UnifiedQuery();
+    const query = new UnifiedQuery([], options?.limit);
     for (const cameraID of cameraIDs) {
       const cameraSpec = this._resolveMediaTypeSpec(
         cameraID,
@@ -532,17 +532,6 @@ export class UnifiedQueryBuilder {
   // =========================================================================
   // Private Utility Helpers
   // =========================================================================
-
-  private _extractCommonOptions(options?: MediaQueryBuildOptions): {
-    start?: Date;
-    end?: Date;
-    limit?: number;
-  } {
-    return {
-      ...this._extractTimeRange(options),
-      ...(options?.limit !== undefined && { limit: options.limit }),
-    };
-  }
 
   private _extractTimeRange(
     options?: MediaQueryBuildOptions,

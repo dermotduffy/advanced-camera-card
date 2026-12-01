@@ -10,7 +10,7 @@ import type { ConditionStateManagerReadonlyInterface } from '../condition-trigge
 import type { ViewItem, ViewMedia } from '../view/item';
 import { ViewItemClassifier } from '../view/item-classifier';
 import type { QueryExtendDirection } from '../view/types';
-import { UnifiedQuery } from '../view/unified-query';
+import type { UnifiedQuery } from '../view/unified-query';
 
 interface QueryRunnerOptions {
   allowCached?: boolean;
@@ -43,14 +43,15 @@ export class UnifiedQueryRunner {
     // Execute media queries
     const mediaQueries = query.getMediaQueries();
     if (mediaQueries.length > 0) {
-      const items = await this._cameraManager.executeMediaQueries(mediaQueries, {
-        allowCached: options?.allowCached,
-      });
+      const limit = query.getLimit();
+      const items = await this._cameraManager.executeMediaQueries(
+        mediaQueries.map((node) => ({ ...node, ...(limit !== null && { limit }) })),
+        { allowCached: options?.allowCached },
+      );
 
-      // Only camera media is cut to the limit: folders do not currently support
-      // limits.
-      const limit = query.getCombinedMediaLimit();
-
+      // Each media query stops at the limit by itself, so their merged media is
+      // cut to it again. Only camera media is cut: folders do not currently
+      // support limits.
       allItems.push(
         ...(limit === null ? items ?? [] : getNewestItems(items ?? [], limit)),
       );
@@ -118,7 +119,7 @@ export class UnifiedQueryRunner {
       return null;
     }
 
-    const extension = await this._cameraManager.extendMediaQueries(
+    const media = await this._cameraManager.extendMediaQueries(
       mediaQueries,
       existingResults,
       direction,
@@ -127,19 +128,19 @@ export class UnifiedQueryRunner {
       { allowCached: options?.allowCached },
     );
 
-    if (!extension) {
+    if (!media) {
       return null;
     }
 
     // Only the `chunkSize` media nearest to `furthest` are added. Each query
     // stops at its own limit: `chunkSize` is applied here across all of them.
-    const chunk = getClosestItems(extension.media, furthest, direction, chunkSize);
+    const chunk = getClosestItems(media, furthest, direction, chunkSize);
 
     // New media that is not past `furthest` is all added, as a previous fetch
     // may have missed it (e.g. several media started in the same second, but
     // the previous fetch only returned some of them due to its limit).
     const missed = getClosestItems(
-      extension.media,
+      media,
       furthest,
       direction === 'earlier' ? 'later' : 'earlier',
     );
@@ -148,8 +149,9 @@ export class UnifiedQueryRunner {
       return null;
     }
 
+    const limit = query.getLimit();
     return {
-      query: new UnifiedQuery([...extension.queries, ...query.getNonMediaQueries()]),
+      query: limit === null ? query : query.cloneWithLimit(limit + chunkSize),
       results: sortItems([...existingResults, ...missed, ...chunk]),
     };
   }

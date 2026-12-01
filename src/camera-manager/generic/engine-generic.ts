@@ -5,6 +5,7 @@ import type { CameraConfig } from '../../config/schema/cameras';
 import { getEntityTitle } from '../../ha/get-entity-title';
 import type { EntityRegistryManager } from '../../ha/registry/entity/types';
 import type { HomeAssistant } from '../../ha/types';
+import type { Limited } from '../../query-source';
 import type { Endpoint } from '../../types';
 import type { ViewMedia } from '../../view/item';
 import type { ViewItemCapabilities } from '../../view/types';
@@ -107,7 +108,7 @@ export class GenericCameraManagerEngine implements CameraManagerEngine {
   public async getEvents(
     _hass: HomeAssistant,
     _store: CameraManagerReadOnlyConfigStore,
-    _query: EventQuery,
+    _query: Limited<EventQuery>,
     _engineOptions?: EngineOptions,
   ): Promise<EventQueryResultsMap | null> {
     return null;
@@ -116,7 +117,7 @@ export class GenericCameraManagerEngine implements CameraManagerEngine {
   public async getRecordings(
     _hass: HomeAssistant,
     _store: CameraManagerReadOnlyConfigStore,
-    _query: RecordingQuery,
+    _query: Limited<RecordingQuery>,
     _engineOptions?: EngineOptions,
   ): Promise<RecordingQueryResultsMap | null> {
     return null;
@@ -142,7 +143,7 @@ export class GenericCameraManagerEngine implements CameraManagerEngine {
   public async getReviews(
     _hass: HomeAssistant,
     _store: CameraManagerReadOnlyConfigStore,
-    _query: ReviewQuery,
+    _query: Limited<ReviewQuery>,
     _engineOptions?: EngineOptions,
   ): Promise<ReviewQueryResultsMap | null> {
     return null;

@@ -201,7 +201,7 @@ describe('ViewQueryExecutor', () => {
     const createViewWithResults = (results: TestViewMedia[]): View =>
       createView({
         view: 'clips',
-        query: new UnifiedQuery([createEventQuery('camera')]),
+        query: new UnifiedQuery([createEventQuery('camera')], 50),
         queryResults: new QueryResults({ results, selectedIndex: 0 }),
       });
 
@@ -245,11 +245,7 @@ describe('ViewQueryExecutor', () => {
       const api = createPopulatedAPI();
       const shown = createMedia('shown', '2026-11-30T10:00:00');
       const newer = createMedia('newer', '2026-11-30T11:00:00');
-      const extendedQuery = createEventQuery('camera');
-      vi.mocked(api.getCameraManager().extendMediaQueries).mockResolvedValue({
-        queries: [extendedQuery],
-        media: [newer],
-      });
+      vi.mocked(api.getCameraManager().extendMediaQueries).mockResolvedValue([newer]);
       const view = createViewWithResults([shown]);
 
       const modifiers = await new ViewQueryExecutor(api).getExtendedQueryModifiers(
@@ -258,7 +254,8 @@ describe('ViewQueryExecutor', () => {
       );
       applyViewModifiers(view, modifiers);
 
-      expect(view.query?.getMediaQueries()).toEqual([extendedQuery]);
+      expect(view.query?.getMediaQueries()).toEqual([createEventQuery('camera')]);
+      expect(view.query?.getLimit()).toBe(50 + MEDIA_CHUNK_SIZE_DEFAULT);
       expect(view.queryResults?.getResults()).toEqual([shown, newer]);
 
       // The selection stays on the media that was selected, not the newest.
@@ -997,9 +994,7 @@ describe('ViewQueryExecutor', () => {
         applyViewModifiers(view, modifiers);
 
         expect(view.query).toBeInstanceOf(UnifiedQuery);
-        const queries = view.query?.getMediaQueries({ type: QueryType.Event });
-        expect(queries?.length).toBeGreaterThan(0);
-        expect(queries?.[0].limit).toBe(42);
+        expect(view.query?.getLimit()).toBe(42);
       });
 
       it('should use default chunk size when config is missing', async () => {
@@ -1029,9 +1024,7 @@ describe('ViewQueryExecutor', () => {
 
         // Should use default limit (MEDIA_CHUNK_SIZE_DEFAULT = 50)
         expect(view.query).toBeInstanceOf(UnifiedQuery);
-        const queries = view.query?.getMediaQueries({ type: QueryType.Event });
-        expect(queries?.length).toBeGreaterThan(0);
-        expect(queries?.[0].limit).toBe(50);
+        expect(view.query?.getLimit()).toBe(50);
       });
     });
 

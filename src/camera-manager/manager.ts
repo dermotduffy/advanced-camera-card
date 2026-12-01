@@ -11,7 +11,7 @@ import type {
   PTZPanTiltAction,
 } from '../config/schema/actions/custom/ptz.js';
 import type { CameraConfig, Rotation } from '../config/schema/cameras.js';
-import type { QueryOrder } from '../query-source.js';
+import type { Limited, QueryOrder } from '../query-source.js';
 import type { Endpoint } from '../types.js';
 import {
   allPromises,
@@ -127,11 +127,6 @@ export class QueryResultClassifier {
   ): queryResults is ReviewQueryResults {
     return queryResults?.type === QueryResultsType.Review;
   }
-}
-
-interface ExtendedMediaQueryResult<T extends MediaQuery> {
-  queries: T[];
-  media: ViewMedia[];
 }
 
 export class CameraManager {
@@ -518,7 +513,7 @@ export class CameraManager {
   }
 
   public async executeMediaQueries<T extends MediaQuery>(
-    queries: T[],
+    queries: Limited<T>[],
     engineOptions?: EngineOptions,
   ): Promise<ViewMedia[] | null> {
     return this._convertQueryResultsToMedia(
@@ -562,14 +557,14 @@ export class CameraManager {
    * Fetch, for each query, `chunkSize` media from before or after `time`. The
    * results are de-duplicated against `existingResults`.
    */
-  public async extendMediaQueries<T extends MediaQuery>(
-    queries: T[],
+  public async extendMediaQueries(
+    queries: MediaQuery[],
     existingResults: ViewItem[],
     direction: QueryExtendDirection,
     time: Date,
     chunkSize: number,
     engineOptions?: EngineOptions,
-  ): Promise<ExtendedMediaQueryResult<T> | null> {
+  ): Promise<ViewMedia[] | null> {
     const hass = this._api.getHASSManager().getHASS();
     if (!hass) {
       return null;
@@ -607,16 +602,10 @@ export class CameraManager {
       await this._handleQuery(newChunkQueries, engineOptions),
     );
 
-    return {
-      queries: queries.map((query) => ({
-        ...query,
-        limit: (query.limit ?? 0) + chunkSize,
-      })),
-      media: media.filter((item) => {
-        const id = item.getID();
-        return id === null || !existingIDs.has(id);
-      }),
-    };
+    return media.filter((item) => {
+      const id = item.getID();
+      return id === null || !existingIDs.has(id);
+    });
   }
 
   public async getMediaDownloadPath(media: ViewMedia): Promise<Endpoint | null> {

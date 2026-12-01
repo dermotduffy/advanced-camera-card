@@ -13,7 +13,7 @@ import {
 } from './test-utils';
 
 describe('UnifiedQuery', () => {
-  describe('Node Management', () => {
+  describe('node management', () => {
     it('should construct empty', () => {
       const query = new UnifiedQuery();
       expect(query.hasNodes()).toBe(false);
@@ -40,7 +40,7 @@ describe('UnifiedQuery', () => {
     });
   });
 
-  describe('Lookup Methods', () => {
+  describe('lookup methods', () => {
     it('should get queries by folder', () => {
       const query = new UnifiedQuery();
       query.addNode(createEventQuery('front'));
@@ -136,31 +136,57 @@ describe('UnifiedQuery', () => {
     });
   });
 
-  describe('getCombinedMediaLimit', () => {
-    it('should return the largest limit of the media queries', () => {
-      const query = new UnifiedQuery([
-        createEventQuery('camera1', { limit: 50 }),
-        createEventQuery('camera2', { limit: 100 }),
-        createFolderQuery('f1'),
-      ]);
-      expect(query.getCombinedMediaLimit()).toBe(100);
+  describe('limit', () => {
+    it('should have no limit by default', () => {
+      expect(new UnifiedQuery([createEventQuery('front')]).getLimit()).toBeNull();
     });
 
-    it('should return null when any media query is unlimited', () => {
-      const query = new UnifiedQuery([
-        createEventQuery('camera1', { limit: 50 }),
-        createEventQuery('camera2'),
-      ]);
-      expect(query.getCombinedMediaLimit()).toBeNull();
+    it('should construct with a limit', () => {
+      expect(new UnifiedQuery([createEventQuery('front')], 50).getLimit()).toBe(50);
     });
 
-    it('should return null without media queries', () => {
-      const query = new UnifiedQuery([createFolderQuery('folder')]);
-      expect(query.getCombinedMediaLimit()).toBeNull();
+    it('should clone with another limit and copies of the nodes', () => {
+      const query = new UnifiedQuery(
+        [createEventQuery('front'), createFolderQuery('clips')],
+        50,
+      );
+
+      const limited = query.cloneWithLimit(100);
+
+      expect(limited.getLimit()).toBe(100);
+      expect(limited.getNodes()).toEqual(query.getNodes());
+      expect(limited.getNodes()[0]).not.toBe(query.getNodes()[0]);
+      expect(query.getLimit()).toBe(50);
+    });
+
+    it('should clone without a limit', () => {
+      expect(new UnifiedQuery([], 50).cloneWithLimit(null).getLimit()).toBeNull();
     });
   });
 
-  describe('Camera Operations', () => {
+  describe('mapNodes', () => {
+    it('should transform every node and keep the limit', () => {
+      const start = new Date('2026-12-01T00:00:00Z');
+      const query = new UnifiedQuery(
+        [createEventQuery('front'), createFolderQuery('clips')],
+        50,
+      );
+
+      const mapped = query.mapNodes((node) => ({ ...node, start }));
+
+      expect(mapped.getNodes()).toEqual([
+        { ...createEventQuery('front'), start },
+        { ...createFolderQuery('clips'), start },
+      ]);
+      expect(mapped.getLimit()).toBe(50);
+      expect(query.getNodes()).toEqual([
+        createEventQuery('front'),
+        createFolderQuery('clips'),
+      ]);
+    });
+  });
+
+  describe('camera operations', () => {
     it('should get all camera IDs', () => {
       const query = new UnifiedQuery();
       query.addNode(createEventQuery('front'));
@@ -174,7 +200,7 @@ describe('UnifiedQuery', () => {
     });
   });
 
-  describe('Clone', () => {
+  describe('clone', () => {
     it('should create deep clone', () => {
       const query = new UnifiedQuery();
       query.addNode(
@@ -196,6 +222,12 @@ describe('UnifiedQuery', () => {
       assert(isEventQuery(clonedEvent));
       expect(clonedEvent.what?.has('car')).toBe(false);
       expect(clonedEvent.what?.has('person')).toBe(true);
+    });
+
+    it('should keep the limit', () => {
+      expect(new UnifiedQuery([createEventQuery('front')], 50).clone().getLimit()).toBe(
+        50,
+      );
     });
 
     it('should clone path arrays', () => {
@@ -221,7 +253,7 @@ describe('UnifiedQuery', () => {
     });
   });
 
-  describe('Equality', () => {
+  describe('equality', () => {
     it('should return true for equal queries', () => {
       const query1 = new UnifiedQuery();
       query1.addNode(
@@ -261,6 +293,13 @@ describe('UnifiedQuery', () => {
       expect(query1.isEqual(query2)).toBe(false);
     });
 
+    it('should return false for different limits', () => {
+      const query1 = new UnifiedQuery([createEventQuery('front')], 50);
+      const query2 = new UnifiedQuery([createEventQuery('front')], 100);
+
+      expect(query1.isEqual(query2)).toBe(false);
+    });
+
     it('should handle Set comparison correctly', () => {
       const query1 = new UnifiedQuery();
       query1.addNode(
@@ -289,6 +328,13 @@ describe('UnifiedQuery', () => {
       query2.addNode(createEventQuery('front'));
 
       expect(query1.isSupersetOf(query2)).toBe(true);
+    });
+
+    it('should return false for different limits', () => {
+      const query1 = new UnifiedQuery([createEventQuery('front')], 100);
+      const query2 = new UnifiedQuery([createEventQuery('front')], 50);
+
+      expect(query1.isSupersetOf(query2)).toBe(false);
     });
 
     it('should return true when superset contains all nodes', () => {

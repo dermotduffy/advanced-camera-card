@@ -21,7 +21,11 @@ import type { DeviceRegistryManager } from '../../ha/registry/device';
 import type { EntityRegistryManager } from '../../ha/registry/entity/types';
 import type { ResolvedMediaCache } from '../../ha/resolved-media';
 import type { HomeAssistant } from '../../ha/types';
-import { hasUnsupportedFilters, sortAndCutToLimit } from '../../query-source.js';
+import {
+  hasUnsupportedFilters,
+  sortAndCutToLimit,
+  type Limited,
+} from '../../query-source.js';
 import { allPromises } from '../../utils/basic';
 import { formatISODate } from '../../utils/date/iso';
 import { isValidDate } from '../../utils/date/validity';
@@ -249,7 +253,7 @@ export class ReolinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
   public async getEvents(
     hass: HomeAssistant,
     store: CameraManagerReadOnlyConfigStore,
-    query: EventQuery,
+    query: Limited<EventQuery>,
     engineOptions?: EngineOptions,
   ): Promise<EventQueryResultsMap | null> {
     if (hasUnsupportedFilters(query) || query.hasSnapshot) {

@@ -11,6 +11,7 @@ import {
   hasUnsupportedFilters,
   QuerySource,
   sortAndCutToLimit,
+  type Limited,
 } from '../../query-source.js';
 import type { Endpoint } from '../../types';
 import { allPromises, prettifyTitle, runWhenIdleIfSupported } from '../../utils/basic';
@@ -96,7 +97,7 @@ const REVIEW_REQUEST_CACHE_MAX_AGE_SECONDS = 60;
 //
 // See: https://github.com/blakeblackshear/frigate-hass-integration/pull/1185
 //
-const getNativeSort = (query: MediaQuery): { sort?: 'date_asc' } =>
+const getNativeSort = (query: Limited<MediaQuery>): { sort?: 'date_asc' } =>
   query.order === 'oldest-first' ? { sort: 'date_asc' } : {};
 
 export class FrigateQueryResultsClassifier {
@@ -449,7 +450,7 @@ export class FrigateCameraManagerEngine
   public async getEvents(
     hass: HomeAssistant,
     store: CameraManagerReadOnlyConfigStore,
-    query: EventQuery,
+    query: Limited<EventQuery>,
     engineOptions?: EngineOptions,
   ): Promise<EventQueryResultsMap | null> {
     if (
@@ -529,7 +530,7 @@ export class FrigateCameraManagerEngine
   public async getReviews(
     hass: HomeAssistant,
     store: CameraManagerReadOnlyConfigStore,
-    query: ReviewQuery,
+    query: Limited<ReviewQuery>,
     engineOptions?: EngineOptions,
   ): Promise<ReviewQueryResultsMap | null> {
     if (
@@ -625,7 +626,7 @@ export class FrigateCameraManagerEngine
   public async getRecordings(
     hass: HomeAssistant,
     store: CameraManagerReadOnlyConfigStore,
-    query: RecordingQuery,
+    query: Limited<RecordingQuery>,
     engineOptions?: EngineOptions,
   ): Promise<RecordingQueryResultsMap | null> {
     if (hasUnsupportedFilters(query)) {
@@ -635,7 +636,7 @@ export class FrigateCameraManagerEngine
     const output: RecordingQueryResultsMap = new Map();
 
     const processQuery = async (
-      baseQuery: RecordingQuery,
+      baseQuery: Limited<RecordingQuery>,
       cameraID: string,
     ): Promise<void> => {
       const query = { ...baseQuery, cameraIDs: new Set([cameraID]) };
