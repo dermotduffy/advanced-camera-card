@@ -342,6 +342,14 @@ export class HAFoldersEngine implements FoldersEngine {
               ),
             next: (folder) => createConfig(index + 1, folder._metadata?.endTime),
           }),
+        ...(level &&
+          isLastLevel && {
+            // Remove images that are thumbnails of media in this folder. Media
+            // in other folders is not considered, as the walker may never open
+            // the folder that holds it.
+            childrenFilter: (children) =>
+              this._thumbnailMetadataGenerator.removeThumbnailsOfOtherMedia(children),
+          }),
       };
     };
 
@@ -356,13 +364,9 @@ export class HAFoldersEngine implements FoldersEngine {
       },
     );
 
-    // Remove media that exists as thumbnails of *other* media.
-    const results =
-      this._thumbnailMetadataGenerator.removeThumbnailsOfOtherMedia(browseMedia);
-
     // Folders and undated media cannot be placed within a time range, so are
     // not returned when one is specified.
-    const resultsInTimeRange = results.filter(
+    const resultsInTimeRange = browseMedia.filter(
       (media) =>
         (!query.start && !query.end) ||
         (!media.can_expand && isMediaWithinDates(media, query.start, query.end)),

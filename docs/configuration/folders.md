@@ -276,6 +276,8 @@ Multiple `thumbnail` parsers may be specified. Each is applied in turn to media
 that does not yet have a thumbnail, so a later parser acts as a fallback for
 media an earlier one did not match.
 
+An image that serves as the thumbnail of media in the same folder is automatically hidden from inclusion in media views.
+
 > [!NOTE]
 > Folders may be given thumbnails in the same way as media, e.g. a folder named
 > `2026-08-28` is matched with an image named `2026-08-28.jpg` in the same
@@ -292,6 +294,15 @@ media an earlier one did not match.
 > so thumbnails may be kept in an entirely separate directory to the media they
 > depict if desired. That directory must be under a [Home Assistant media
 > directory](https://www.home-assistant.io/more-info/local-media/setup-media/#using-custom-folders). Resulting media must be an image.
+
+> [!IMPORTANT]
+> A thumbnail is only hidden when it is in the same folder as its media. If the
+> card also browses the folder that holds the thumbnails (e.g. a card showing
+> `front-door` with thumbnails in `front-door/thumbnails/`), each thumbnail is
+> also shown as media in its own right when that folder is navigated to. To
+> avoid this, either keep thumbnails somewhere the card does not browse, or exclude
+> them with a [matcher](#matchers) (see [worked
+> example](../examples.md?id=thumbnails-in-a-subfolder-of-the-media)).
 
 ###### Thumbnail examples
 

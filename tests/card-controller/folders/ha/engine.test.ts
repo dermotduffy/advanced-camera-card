@@ -27,7 +27,7 @@ import { getMediaDownloadPath } from '../../../../src/ha/download';
 import { homeAssistantWSRequest } from '../../../../src/ha/ws-request';
 import { QuerySource } from '../../../../src/query-source';
 import type { Endpoint } from '../../../../src/types';
-import { ViewFolder, ViewMedia } from '../../../../src/view/item';
+import { ViewFolder, ViewMedia, type ViewItem } from '../../../../src/view/item';
 import { ViewItemClassifier } from '../../../../src/view/item-classifier';
 import { createBrowseMedia, createFolder, createHASS } from '../../../test-utils';
 import { TestViewMedia } from '../../../view/test-utils';
@@ -588,6 +588,137 @@ describe('HAFoldersEngine', () => {
       assert(item instanceof ViewMedia);
       expect(item.getContentID()).toBe('media-source://id/clip.mp4');
       expect(item.getThumbnail()).toBe('media-source://id/clip.jpg');
+    });
+
+    describe('with a thumbnail from a template', () => {
+      const createClip = (id: string): BrowseMedia =>
+        createBrowseMedia({ media_content_id: id, title: 'clip.mp4' });
+      const createImage = (id: string): BrowseMedia =>
+        createBrowseMedia({
+          media_content_id: id,
+          title: 'clip.jpg',
+          media_class: 'image',
+        });
+      const createDirectory = (id: string, children: BrowseMedia[]): BrowseMedia =>
+        createBrowseMedia({ media_content_id: id, can_expand: true, children });
+
+      const getContentIDs = (items: ViewItem[] | null): (string | null)[] =>
+        (items ?? []).map((item) =>
+          ViewItemClassifier.isMedia(item) ? item.getContentID() : null,
+        );
+
+      it('should not return an image that media in the same folder uses as its thumbnail', async () => {
+        const engine = new HAFoldersEngine(templateManager);
+        const query = createDefaultQuery(
+          engine,
+          createFolder({
+            ha: {
+              path: [
+                { id: 'media-source://id' },
+                {
+                  parsers: [
+                    { type: 'thumbnail', value_template: 'media-source://id/clip.jpg' },
+                  ],
+                },
+              ],
+            },
+          }),
+        );
+
+        vi.mocked(homeAssistantWSRequest).mockResolvedValueOnce(
+          createDirectory('media-source://id', [
+            createClip('media-source://id/clip.mp4'),
+            createImage('media-source://id/clip.jpg'),
+          ]),
+        );
+
+        expect(getContentIDs(await engine.expandFolder(createHASS(), query))).toEqual([
+          'media-source://id/clip.mp4',
+        ]);
+      });
+
+      it('should return an image that media in a different folder uses as its thumbnail', async () => {
+        const engine = new HAFoldersEngine(templateManager);
+        const query = createDefaultQuery(
+          engine,
+          createFolder({
+            ha: {
+              path: [
+                { id: 'media-source://id' },
+                {},
+                {
+                  parsers: [
+                    {
+                      type: 'thumbnail',
+                      value_template: 'media-source://id/thumbs/clip.jpg',
+                    },
+                  ],
+                },
+              ],
+            },
+          }),
+        );
+
+        vi.mocked(homeAssistantWSRequest)
+          .mockResolvedValueOnce(
+            createDirectory('media-source://id', [
+              createDirectory('media-source://id/clips', []),
+              createDirectory('media-source://id/thumbs', []),
+            ]),
+          )
+          .mockResolvedValueOnce(
+            createDirectory('media-source://id/clips', [
+              createClip('media-source://id/clips/clip.mp4'),
+            ]),
+          )
+          .mockResolvedValueOnce(
+            createDirectory('media-source://id/thumbs', [
+              createImage('media-source://id/thumbs/clip.jpg'),
+            ]),
+          );
+
+        const results = await engine.expandFolder(createHASS(), query);
+
+        expect(getContentIDs(results).sort()).toEqual([
+          'media-source://id/clips/clip.mp4',
+          'media-source://id/thumbs/clip.jpg',
+        ]);
+        expect(results?.map((item) => item.getThumbnail())).toEqual([
+          'media-source://id/thumbs/clip.jpg',
+          'media-source://id/thumbs/clip.jpg',
+        ]);
+      });
+
+      it('should return an image when a matcher excludes the media that uses it as its thumbnail', async () => {
+        const engine = new HAFoldersEngine(templateManager);
+        const query = createDefaultQuery(
+          engine,
+          createFolder({
+            ha: {
+              path: [
+                { id: 'media-source://id' },
+                {
+                  matchers: [{ type: 'title', title: 'clip.jpg' }],
+                  parsers: [
+                    { type: 'thumbnail', value_template: 'media-source://id/clip.jpg' },
+                  ],
+                },
+              ],
+            },
+          }),
+        );
+
+        vi.mocked(homeAssistantWSRequest).mockResolvedValueOnce(
+          createDirectory('media-source://id', [
+            createClip('media-source://id/clip.mp4'),
+            createImage('media-source://id/clip.jpg'),
+          ]),
+        );
+
+        expect(getContentIDs(await engine.expandFolder(createHASS(), query))).toEqual([
+          'media-source://id/clip.jpg',
+        ]);
+      });
     });
   });
 

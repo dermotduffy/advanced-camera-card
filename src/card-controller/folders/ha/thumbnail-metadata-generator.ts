@@ -64,15 +64,13 @@ export class ThumbnailMetadataGenerator {
     }
   }
 
-  // Remove the media that other media in the given results uses as its
-  // thumbnail, so that an image is not shown both as a thumbnail and in its own
-  // right.
+  // Remove thumbnails of media in this folder.
   public removeThumbnailsOfOtherMedia(
-    results: RichBrowseMedia<BrowseMediaMetadata>[],
+    siblings: RichBrowseMedia<BrowseMediaMetadata>[],
   ): RichBrowseMedia<BrowseMediaMetadata>[] {
     // The thumbnails media point at, ignoring media that point at themselves.
     const thumbnails = new Set(
-      results.flatMap((item) =>
+      siblings.flatMap((item) =>
         item._metadata?.thumbnailOverride &&
         item._metadata.thumbnailOverride !== item.media_content_id
           ? [item._metadata.thumbnailOverride]
@@ -80,7 +78,7 @@ export class ThumbnailMetadataGenerator {
       ),
     );
 
-    return results.filter((item) => !thumbnails.has(item.media_content_id));
+    return siblings.filter((item) => !thumbnails.has(item.media_content_id));
   }
 
   private _generateFromTemplate(
