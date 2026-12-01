@@ -10,7 +10,11 @@ import type {
 } from '../../types';
 import { hideMediaControlsTemporarily, setControlsOnVideo } from '../../utils/controls';
 import { screenshotVideo } from '../../utils/screenshot';
+import { sleep } from '../../utils/sleep';
 import { FrameStallWatchdog } from './frame-stall-watchdog';
+
+// Delays before retrying a muted play that the browser refused.
+const MUTED_PLAY_RETRY_SECONDS = [0.05, 0.15, 0.4];
 
 export class VideoMediaPlayerController
   implements MediaPlayerController, ReactiveController
@@ -22,6 +26,8 @@ export class VideoMediaPlayerController
   // The frame callback registration: the video it was made on and the handle to
   // cancel it with.
   private _frameCallback: { video: HTMLVideoElement; handle: number } | null = null;
+  // Bumped on every play and pause call, so that pending play retries are dropped.
+  private _playIntent = 0;
   private _stallWatchdog = new FrameStallWatchdog({
     // Playback is expected unless the video is legitimately idle. Seeking /
     // ended is idle. A poster shown with no media loaded is a still-image
@@ -78,6 +84,7 @@ export class VideoMediaPlayerController
 
   public readonly playback: PlaybackControl = {
     play: async (): Promise<void> => {
+      const intent = ++this._playIntent;
       await this._host.updateComplete;
 
       const video = this._getVideoCallback();
@@ -88,22 +95,35 @@ export class VideoMediaPlayerController
       // If the play call fails, and the media is not already muted, mute it
       // first and then try again. This works around some browsers that prevent
       // auto-play unless the video is muted.
-      try {
-        await video.play();
-      } catch (err: unknown) {
-        if ((err as Error).name === 'NotAllowedError' && !this.isMuted()) {
-          await this.mute();
-          try {
-            await video.play();
-            // eslint-disable-next-line @typescript-eslint/no-unused-vars
-          } catch (e) {
-            // Pass.
-          }
+      let refused = await this._isPlayRefused(video);
+      if (refused && !this.isMuted()) {
+        await this.mute();
+        refused = await this._isPlayRefused(video);
+      }
+
+      // Safari can intermittently refuse even a muted play while the media is
+      // still getting ready, so try a few more times.
+      // See: https://github.com/dermotduffy/advanced-camera-card/issues/2577
+      for (const seconds of MUTED_PLAY_RETRY_SECONDS) {
+        if (!refused) {
+          return;
         }
+        await sleep(seconds);
+        if (
+          intent !== this._playIntent ||
+          video !== this._getVideoCallback() ||
+          !video.isConnected ||
+          !video.paused ||
+          !video.muted
+        ) {
+          return;
+        }
+        refused = await this._isPlayRefused(video);
       }
     },
 
     pause: async (): Promise<void> => {
+      this._playIntent++;
       await this._host.updateComplete;
       this._getVideoCallback()?.pause();
     },
@@ -174,6 +194,17 @@ export class VideoMediaPlayerController
 
   public subscribeLiveness(callback: LivenessCallback): UnsubscribeCallback {
     return this._stallWatchdog.subscribe(callback);
+  }
+
+  // Whether the browser's autoplay policy rejected the play. Other failures are
+  // ignored, as retrying would not help.
+  private async _isPlayRefused(video: HTMLVideoElement): Promise<boolean> {
+    try {
+      await video.play();
+      return false;
+    } catch (err: unknown) {
+      return (err as Error).name === 'NotAllowedError';
+    }
   }
 
   // The frame source is `requestVideoFrameCallback`, which is in every current

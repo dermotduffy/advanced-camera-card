@@ -96,19 +96,6 @@ describe('VideoMediaPlayerController', () => {
       expect(video.muted).toBeTruthy();
     });
 
-    it('should not mute if not allowed to play and already unmuted', async () => {
-      const video = mock<HTMLVideoElement>();
-      video.play.mockRejectedValueOnce(new NotAllowedError());
-      video.muted = true;
-
-      const controller = new VideoMediaPlayerController(createLitElement(), () => video);
-
-      await controller.playback.play();
-
-      expect(video.play).toHaveBeenCalledTimes(1);
-      expect(video.muted).toBeTruthy();
-    });
-
     it('should ignore exception if subsequent play call throws', async () => {
       const video = mock<HTMLVideoElement>();
       video.play.mockRejectedValue(new NotAllowedError());
@@ -118,8 +105,143 @@ describe('VideoMediaPlayerController', () => {
 
       await controller.playback.play();
 
-      expect(video.play).toHaveBeenCalledTimes(2);
+      // The unmuted attempt, the muted attempt and then the muted retries.
+      expect(video.play).toHaveBeenCalledTimes(5);
       expect(video.muted).toBeTruthy();
+    });
+
+    it('should not retry a play that failed for another reason', async () => {
+      const video = mock<HTMLVideoElement>();
+      video.play.mockRejectedValue(new Error('AbortError'));
+
+      const controller = new VideoMediaPlayerController(createLitElement(), () => video);
+
+      await controller.playback.play();
+
+      expect(video.play).toHaveBeenCalledTimes(1);
+    });
+
+    describe('when a muted play is refused', () => {
+      beforeEach(() => {
+        vi.useFakeTimers();
+      });
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      const createRefusedVideo = () => {
+        const video = mock<HTMLVideoElement>();
+        video.play.mockRejectedValue(new NotAllowedError());
+        video.muted = true;
+        Object.defineProperty(video, 'paused', { value: true, writable: true });
+        Object.defineProperty(video, 'isConnected', { value: true, writable: true });
+        return video;
+      };
+
+      it('should retry until the play succeeds', async () => {
+        const video = createRefusedVideo();
+        video.play.mockRejectedValueOnce(new NotAllowedError()).mockResolvedValueOnce();
+        const controller = new VideoMediaPlayerController(
+          createLitElement(),
+          () => video,
+        );
+
+        const play = controller.playback.play();
+        await vi.runAllTimersAsync();
+        await play;
+
+        expect(video.play).toHaveBeenCalledTimes(2);
+      });
+
+      it('should give up after a bounded number of retries', async () => {
+        const video = createRefusedVideo();
+        const controller = new VideoMediaPlayerController(
+          createLitElement(),
+          () => video,
+        );
+
+        const play = controller.playback.play();
+        await vi.runAllTimersAsync();
+        await play;
+
+        expect(video.play).toHaveBeenCalledTimes(4);
+      });
+
+      it.each([
+        [
+          'pause is called',
+          async (controller: VideoMediaPlayerController) => {
+            await controller.playback.pause();
+          },
+        ],
+        [
+          'the video starts playing',
+          async (_: VideoMediaPlayerController, video: HTMLVideoElement) => {
+            Object.assign(video, { paused: false });
+          },
+        ],
+        [
+          'the video is unmuted',
+          async (_: VideoMediaPlayerController, video: HTMLVideoElement) => {
+            Object.assign(video, { muted: false });
+          },
+        ],
+        [
+          'the video is disconnected',
+          async (_: VideoMediaPlayerController, video: HTMLVideoElement) => {
+            Object.assign(video, { isConnected: false });
+          },
+        ],
+      ])('should stop retrying when %s', async (_name, interrupt) => {
+        const video = createRefusedVideo();
+        const controller = new VideoMediaPlayerController(
+          createLitElement(),
+          () => video,
+        );
+
+        const play = controller.playback.play();
+        await vi.advanceTimersByTimeAsync(0);
+        await interrupt(controller, video);
+        await vi.runAllTimersAsync();
+        await play;
+
+        expect(video.play).toHaveBeenCalledTimes(1);
+      });
+
+      it('should stop retrying when the video element is replaced', async () => {
+        const video = createRefusedVideo();
+        let current = video;
+        const controller = new VideoMediaPlayerController(
+          createLitElement(),
+          () => current,
+        );
+
+        const play = controller.playback.play();
+        await vi.advanceTimersByTimeAsync(0);
+        current = createRefusedVideo();
+        await vi.runAllTimersAsync();
+        await play;
+
+        expect(video.play).toHaveBeenCalledTimes(1);
+      });
+
+      it('should not stack retries across repeated play calls', async () => {
+        const video = createRefusedVideo();
+        const controller = new VideoMediaPlayerController(
+          createLitElement(),
+          () => video,
+        );
+
+        const first = controller.playback.play();
+        await vi.advanceTimersByTimeAsync(0);
+        const second = controller.playback.play();
+        await vi.runAllTimersAsync();
+        await Promise.all([first, second]);
+
+        // One attempt from the first call, four from the second.
+        expect(video.play).toHaveBeenCalledTimes(5);
+      });
     });
 
     it('should ignore calls without a video', async () => {
