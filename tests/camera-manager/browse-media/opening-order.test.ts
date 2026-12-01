@@ -2,10 +2,10 @@ import { assert, describe, expect, it } from 'vitest';
 
 import { createOpeningOrder } from '../../../src/camera-manager/browse-media/opening-order';
 import { QueryType, type EventQuery } from '../../../src/camera-manager/types';
-import { QuerySource } from '../../../src/query-source';
+import { QuerySource, type Limited } from '../../../src/query-source';
 import { createRichBrowseMedia } from '../../test-utils';
 
-const createQuery = (query?: Partial<EventQuery>): EventQuery => ({
+const createQuery = (query?: Partial<Limited<EventQuery>>): Limited<EventQuery> => ({
   source: QuerySource.Camera,
   type: QueryType.Event,
   cameraIDs: new Set(['camera-1']),

@@ -26,7 +26,11 @@ import {
 import type { BrowseMediaTargetConfig } from '../../ha/browse-media/walker';
 import { isMediaWithinDates } from '../../ha/browse-media/within-dates';
 import type { HomeAssistant } from '../../ha/types';
-import { hasUnsupportedFilters, sortAndCutToLimit } from '../../query-source.js';
+import {
+  hasUnsupportedFilters,
+  sortAndCutToLimit,
+  type Limited,
+} from '../../query-source.js';
 import { allPromises } from '../../utils/basic';
 import { formatISODate } from '../../utils/date/iso';
 import { isValidDate } from '../../utils/date/validity';
@@ -271,7 +275,7 @@ export class MotionEyeCameraManagerEngine extends BrowseMediaCameraManagerEngine
   public async getEvents(
     hass: HomeAssistant,
     store: CameraManagerReadOnlyConfigStore,
-    query: EventQuery,
+    query: Limited<EventQuery>,
     engineOptions?: EngineOptions,
   ): Promise<EventQueryResultsMap | null> {
     if (hasUnsupportedFilters(query)) {

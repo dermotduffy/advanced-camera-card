@@ -53,7 +53,7 @@ describe('BrowseMediaCameraManagerEngine', () => {
       const result = engine.generateDefaultEventQuery(
         mock<CameraManagerReadOnlyConfigStore>(),
         cameraIDs,
-        { limit: 10 },
+        { favorite: true },
       );
 
       expect(result).toEqual([
@@ -61,7 +61,7 @@ describe('BrowseMediaCameraManagerEngine', () => {
           source: QuerySource.Camera,
           type: QueryType.Event,
           cameraIDs: cameraIDs,
-          limit: 10,
+          favorite: true,
         },
       ]);
     });

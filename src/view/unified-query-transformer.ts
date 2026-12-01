@@ -1,13 +1,10 @@
-import { omit } from 'lodash-es';
-
 import { CameraQueryClassifier } from '../camera-manager/manager';
 import { QuerySource } from '../query-source';
-import { UnifiedQuery } from './unified-query';
+import type { UnifiedQuery } from './unified-query';
 
 interface RebuildOptions {
   start?: Date;
   end?: Date;
-  limit?: number;
 }
 
 /**
@@ -17,14 +14,14 @@ interface RebuildOptions {
  */
 export class UnifiedQueryTransformer {
   static stripTimeRangeAndLimit(query: UnifiedQuery): UnifiedQuery {
-    const nodes = query
-      .getNodes()
-      .map((node) =>
-        node.source === QuerySource.Camera
-          ? omit(node, ['start', 'end', 'limit'])
-          : omit(node, ['start', 'end']),
-      );
-    return new UnifiedQuery(nodes);
+    return query
+      .mapNodes((node) => {
+        const stripped = { ...node };
+        delete stripped.start;
+        delete stripped.end;
+        return stripped;
+      })
+      .cloneWithLimit(null);
   }
 
   static rebuildQuery(query: UnifiedQuery, options: RebuildOptions): UnifiedQuery {
@@ -32,24 +29,14 @@ export class UnifiedQueryTransformer {
       ...(options.start && { start: options.start }),
       ...(options.end && { end: options.end }),
     };
-    const nodes = query.getNodes().map((node) => ({
-      ...node,
-      ...timeRange,
-      // Folder queries do not support a limit.
-      ...(node.source === QuerySource.Camera &&
-        options.limit !== undefined && { limit: options.limit }),
-    }));
-    return new UnifiedQuery(nodes);
+    return query.mapNodes((node) => ({ ...node, ...timeRange }));
   }
 
   static convertToClips(query: UnifiedQuery): UnifiedQuery {
-    const nodes = query
-      .getNodes()
-      .map((node) =>
-        node.source === QuerySource.Camera && CameraQueryClassifier.isEventQuery(node)
-          ? { ...node, hasClip: true, hasSnapshot: undefined }
-          : node,
-      );
-    return new UnifiedQuery(nodes);
+    return query.mapNodes((node) =>
+      node.source === QuerySource.Camera && CameraQueryClassifier.isEventQuery(node)
+        ? { ...node, hasClip: true, hasSnapshot: undefined }
+        : node,
+    );
   }
 }

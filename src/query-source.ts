@@ -29,6 +29,9 @@ export interface LimitedDataQuery {
   order: QueryOrder;
 }
 
+// A query as an engine receives it: what, and optionally how much, to fetch.
+export type Limited<T> = T & Partial<LimitedDataQuery>;
+
 /**
  * Filter properties that can be applied to queries.
  * Not all query types support all filters -- engines reject unsupported ones.

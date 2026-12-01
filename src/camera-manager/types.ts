@@ -4,7 +4,6 @@ import type { InternalIcon } from '../config/schema/common/icon';
 import type { ResolvedProxyConfig } from '../config/schema/common/proxy';
 import type {
   BaseQuery,
-  LimitedDataQuery,
   QueryFilters,
   QuerySource,
   TimeBasedDataQuery,
@@ -50,8 +49,7 @@ export interface MediaQuery
   extends BaseQuery,
     CameraQuery,
     QueryFilters,
-    Partial<TimeBasedDataQuery>,
-    Partial<LimitedDataQuery> {
+    Partial<TimeBasedDataQuery> {
   source: QuerySource.Camera;
 }
 

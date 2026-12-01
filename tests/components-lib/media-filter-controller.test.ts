@@ -55,11 +55,12 @@ const createCameraStore = (options?: { capabilities: Capabilities }) => {
   ]);
 };
 
-const getQueryNodes = (viewManager: MockProxy<ViewManager>, n = 0): MediaQuery[] => {
-  const query =
-    viewManager.setViewByParametersWithExistingQuery.mock.calls[n]?.[0]?.params?.query;
-  return query ? query.getMediaQueries() : [];
-};
+const getQuery = (viewManager: MockProxy<ViewManager>, n = 0): UnifiedQuery | null =>
+  viewManager.setViewByParametersWithExistingQuery.mock.calls[n]?.[0]?.params?.query ??
+  null;
+
+const getQueryNodes = (viewManager: MockProxy<ViewManager>, n = 0): MediaQuery[] =>
+  getQuery(viewManager, n)?.getMediaQueries() ?? [];
 
 type TestQueryNode = (
   | Partial<Omit<EventQuery, 'source' | 'cameraIDs'>>
@@ -610,8 +611,8 @@ describe('MediaFilterController', () => {
             favorite: true,
             start: from,
             end: to,
-            limit: 11,
           });
+          expect(getQuery(viewManager)?.getLimit()).toBe(11);
 
           expect(host.requestUpdate).toHaveBeenCalled();
         },
@@ -659,8 +660,8 @@ describe('MediaFilterController', () => {
         favorite: true,
         start: from,
         end: to,
-        limit: 11,
       });
+      expect(getQuery(viewManager)?.getLimit()).toBe(11);
 
       expect(host.requestUpdate).toHaveBeenCalled();
     });

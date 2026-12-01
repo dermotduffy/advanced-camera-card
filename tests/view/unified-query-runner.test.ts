@@ -114,11 +114,14 @@ describe('UnifiedQueryRunner', () => {
           foldersManager,
           mock<ConditionStateManagerReadonlyInterface>(),
         ).execute(
-          new UnifiedQuery([
-            createEventQuery('busy', { limit }),
-            createEventQuery('quiet', { limit }),
-            createFolderQuery('f1'),
-          ]),
+          new UnifiedQuery(
+            [
+              createEventQuery('busy'),
+              createEventQuery('quiet'),
+              createFolderQuery('f1'),
+            ],
+            limit,
+          ),
         );
       };
 
@@ -135,6 +138,29 @@ describe('UnifiedQueryRunner', () => {
           busyNew,
         ]);
       });
+    });
+
+    it.each([
+      ['with the limit', 2, { limit: 2 }],
+      ['without a limit', undefined, {}],
+    ])('should run every media query %s', async (_name, limit, expected) => {
+      const cameraManager = mock<CameraManager>();
+
+      await new UnifiedQueryRunner(
+        cameraManager,
+        mock<FoldersManager>(),
+        mock<ConditionStateManagerReadonlyInterface>(),
+      ).execute(
+        new UnifiedQuery([createEventQuery('busy'), createEventQuery('quiet')], limit),
+      );
+
+      expect(cameraManager.executeMediaQueries).toHaveBeenCalledWith(
+        [
+          { ...createEventQuery('busy'), ...expected },
+          { ...createEventQuery('quiet'), ...expected },
+        ],
+        expect.anything(),
+      );
     });
 
     it('should handle empty query gracefully', async () => {
@@ -255,31 +281,45 @@ describe('UnifiedQueryRunner', () => {
 
     const shown = createMedia('shown', '2026-11-30T10:00:00');
 
-    it('should extend media queries and preserve folder queries', async () => {
+    it('should raise the limit by the chunk size and keep every query', async () => {
       const cameraManager = mock<CameraManager>();
-      const extendedQuery = createEventQuery('camera1', { limit: 100 });
       const older = createMedia('older', '2026-11-30T09:00:00');
-      cameraManager.extendMediaQueries.mockResolvedValue({
-        queries: [extendedQuery],
-        media: [older],
-      });
+      cameraManager.extendMediaQueries.mockResolvedValue([older]);
 
-      const query = new UnifiedQuery([
-        createEventQuery('camera1', { limit: 50 }),
-        createFolderQuery('f1'),
-      ]);
+      const query = new UnifiedQuery(
+        [createEventQuery('camera1'), createFolderQuery('f1')],
+        50,
+      );
       const result = await createRunner(cameraManager).extend(
         query,
         [shown],
         'earlier',
-        50,
+        20,
       );
 
       assert(result);
       expect(result.results).toEqual([older, shown]);
-      expect(result.query.getNodeCount()).toBe(2);
-      expect(result.query.getMediaQueries()).toEqual([extendedQuery]);
-      expect(result.query.getFolderQueries()).toHaveLength(1);
+      expect(result.query.getLimit()).toBe(70);
+      expect(result.query.getNodes()).toEqual(query.getNodes());
+    });
+
+    it('should leave a query without a limit as it is', async () => {
+      const cameraManager = mock<CameraManager>();
+      cameraManager.extendMediaQueries.mockResolvedValue([
+        createMedia('older', '2026-11-30T09:00:00'),
+      ]);
+
+      const query = new UnifiedQuery([createEventQuery('camera1')]);
+      const result = await createRunner(cameraManager).extend(
+        query,
+        [shown],
+        'earlier',
+        20,
+      );
+
+      assert(result);
+      expect(result.query.getLimit()).toBeNull();
+      expect(result.query.getNodes()).toEqual(query.getNodes());
     });
 
     it('should fetch beyond the shown media with the chunk size and cache option', async () => {
@@ -305,10 +345,11 @@ describe('UnifiedQueryRunner', () => {
       const quietBefore = createMedia('quiet-before', '2026-11-30T09:58:30', 'quiet');
       const busyBefore1 = createMedia('busy-before-1', '2026-11-30T09:59:00', 'busy');
       const cameraManager = mock<CameraManager>();
-      cameraManager.extendMediaQueries.mockResolvedValue({
-        queries: [],
-        media: [busyBefore2, quietBefore, busyBefore1],
-      });
+      cameraManager.extendMediaQueries.mockResolvedValue([
+        busyBefore2,
+        quietBefore,
+        busyBefore1,
+      ]);
 
       const result = await createRunner(cameraManager).extend(
         new UnifiedQuery([createEventQuery('busy'), createEventQuery('quiet')]),
@@ -325,10 +366,11 @@ describe('UnifiedQueryRunner', () => {
       const quietAfter = createMedia('quiet-after', '2026-11-30T10:01:30', 'quiet');
       const busyAfter2 = createMedia('busy-after-2', '2026-11-30T10:02:00', 'busy');
       const cameraManager = mock<CameraManager>();
-      cameraManager.extendMediaQueries.mockResolvedValue({
-        queries: [],
-        media: [busyAfter1, quietAfter, busyAfter2],
-      });
+      cameraManager.extendMediaQueries.mockResolvedValue([
+        busyAfter1,
+        quietAfter,
+        busyAfter2,
+      ]);
 
       const result = await createRunner(cameraManager).extend(
         new UnifiedQuery([createEventQuery('busy'), createEventQuery('quiet')]),
@@ -383,15 +425,12 @@ describe('UnifiedQueryRunner', () => {
           '2026-11-30T10:00:00',
         );
         const cameraManager = mock<CameraManager>();
-        cameraManager.extendMediaQueries.mockResolvedValue({
-          queries: [],
-          media: [
-            twin,
-            direction === 'earlier'
-              ? createMedia('older', '2026-11-30T09:00:00')
-              : createMedia('newer', '2026-11-30T11:00:00'),
-          ],
-        });
+        cameraManager.extendMediaQueries.mockResolvedValue([
+          twin,
+          direction === 'earlier'
+            ? createMedia('older', '2026-11-30T09:00:00')
+            : createMedia('newer', '2026-11-30T11:00:00'),
+        ]);
 
         const result = await createRunner(cameraManager).extend(
           new UnifiedQuery([createEventQuery('camera1')]),
@@ -407,7 +446,7 @@ describe('UnifiedQueryRunner', () => {
     it('should add media a previous fetch omitted even with nothing new beyond the results', async () => {
       const twin = createMedia('shown-twin', '2026-11-30T10:00:00');
       const cameraManager = mock<CameraManager>();
-      cameraManager.extendMediaQueries.mockResolvedValue({ queries: [], media: [twin] });
+      cameraManager.extendMediaQueries.mockResolvedValue([twin]);
 
       const result = await createRunner(cameraManager).extend(
         new UnifiedQuery([createEventQuery('camera1')]),
@@ -466,7 +505,7 @@ describe('UnifiedQueryRunner', () => {
 
     it('should return null when nothing beyond the shown media is fetched', async () => {
       const cameraManager = mock<CameraManager>();
-      cameraManager.extendMediaQueries.mockResolvedValue({ queries: [], media: [] });
+      cameraManager.extendMediaQueries.mockResolvedValue([]);
 
       expect(
         await createRunner(cameraManager).extend(

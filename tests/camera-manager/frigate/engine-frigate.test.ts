@@ -465,13 +465,13 @@ describe('FrigateCameraManagerEngine', () => {
       const queries = engine.generateDefaultEventQuery(store, new Set(['camera-1']), {
         start,
         end,
-        limit: 10,
+        favorite: true,
       });
 
       assert(queries);
       expect(queries[0].start).toEqual(start);
       expect(queries[0].end).toEqual(end);
-      expect(queries[0].limit).toBe(10);
+      expect(queries[0].favorite).toBe(true);
     });
 
     it('should batch cameras with shared zones in event query', () => {
