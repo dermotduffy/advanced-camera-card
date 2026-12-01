@@ -1,5 +1,6 @@
 import { orderBy, uniqBy } from 'lodash-es';
 
+import { getStartTimeSortKey } from '../../query-source';
 import type { ViewItem } from '../../view/item';
 import { ViewItemClassifier } from '../../view/item-classifier';
 import type { QueryExtendDirection } from '../../view/types';
@@ -16,7 +17,7 @@ export const sortItems = <T extends ViewItem>(itemArray: T[]): T[] => {
     uniqBy(itemArray, (item) => item.getID() ?? item),
 
     [
-      (item) => item.getStartTime()?.getTime() ?? -Infinity,
+      (item) => getStartTimeSortKey(item.getStartTime()),
       (item) => (ViewItemClassifier.isFolder(item) ? 0 : 1),
       (item) => item.getID() ?? '',
     ],

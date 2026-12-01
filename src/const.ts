@@ -42,3 +42,6 @@ export const HOLD_SECONDS = 0.4;
 // gallery chunks). Smaller values will cause more frequent smaller fetches, but
 // improved rendering performance.
 export const MEDIA_CHUNK_SIZE_DEFAULT = 50;
+
+// The max media items a query returns when it sets no limit.
+export const QUERY_LIMIT_DEFAULT = 10000;

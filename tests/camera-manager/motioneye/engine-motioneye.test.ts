@@ -428,41 +428,48 @@ describe('MotionEyeCameraManagerEngine', () => {
       );
     });
 
-    it('should sort results descending and apply limit', async () => {
-      const walker = mock<BrowseMediaWalker>();
-      const earlyMedia = createRichBrowseMedia({
-        title: 'early.mp4',
-        _metadata: {
-          cameraID: 'camera-1',
-          startTime: new Date('2026-03-14T10:00:00'),
-          endTime: new Date('2026-03-14T10:00:00'),
-        },
-      });
-      const lateMedia = createRichBrowseMedia({
-        title: 'late.mp4',
-        _metadata: {
-          cameraID: 'camera-1',
-          startTime: new Date('2026-03-14T20:00:00'),
-          endTime: new Date('2026-03-14T20:00:00'),
-        },
-      });
-      walker.walk.mockResolvedValueOnce([earlyMedia, lateMedia]);
-      walker.walk.mockResolvedValueOnce([]);
+    it.each([
+      ['newest' as const, undefined, 'newest-first', 'late.mp4'],
+      ['oldest' as const, 'oldest-first' as const, 'oldest-first', 'early.mp4'],
+    ])(
+      'should keep the %s media within the limit',
+      async (_name, order, expectedOrder, title) => {
+        const walker = mock<BrowseMediaWalker>();
+        const earlyMedia = createRichBrowseMedia({
+          title: 'early.mp4',
+          _metadata: {
+            cameraID: 'camera-1',
+            startTime: new Date('2026-03-14T10:00:00'),
+            endTime: new Date('2026-03-14T10:00:00'),
+          },
+        });
+        const lateMedia = createRichBrowseMedia({
+          title: 'late.mp4',
+          _metadata: {
+            cameraID: 'camera-1',
+            startTime: new Date('2026-03-14T20:00:00'),
+            endTime: new Date('2026-03-14T20:00:00'),
+          },
+        });
+        walker.walk.mockResolvedValueOnce([earlyMedia, lateMedia]);
+        walker.walk.mockResolvedValueOnce([]);
 
-      const engine = createEngine({ walker });
-      const store = await createMotionEyeStore(engine);
+        const engine = createEngine({ walker });
+        const store = await createMotionEyeStore(engine);
 
-      const result = await engine.getEvents(
-        createHASS(),
-        store,
-        createDefaultEventQuery({ limit: 1 }),
-      );
+        const result = await engine.getEvents(
+          createHASS(),
+          store,
+          createDefaultEventQuery({ limit: 1, order }),
+        );
 
-      assert(result);
-      const queryResult = [...result.values()][0] as MotionEyeEventQueryResults;
-      expect(queryResult.browseMedia).toHaveLength(1);
-      expect(queryResult.browseMedia[0].title).toBe('late.mp4');
-    });
+        expect(walker.walk.mock.calls[0][3]?.openingOrder?.order).toBe(expectedOrder);
+        assert(result);
+        const queryResult = [...result.values()][0] as MotionEyeEventQueryResults;
+        expect(queryResult.browseMedia).toHaveLength(1);
+        expect(queryResult.browseMedia[0].title).toBe(title);
+      },
+    );
 
     describe('directory configs', () => {
       it('should walk both movies and images by default', async () => {

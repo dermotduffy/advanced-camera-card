@@ -1,7 +1,16 @@
 import { assert, describe, expect, it } from 'vitest';
 
-import { createNewestFirstOpeningOrder } from '../../../src/camera-manager/browse-media/opening-order';
+import { createOpeningOrder } from '../../../src/camera-manager/browse-media/opening-order';
+import { QueryType, type EventQuery } from '../../../src/camera-manager/types';
+import { QuerySource } from '../../../src/query-source';
 import { createRichBrowseMedia } from '../../test-utils';
+
+const createQuery = (query?: Partial<EventQuery>): EventQuery => ({
+  source: QuerySource.Camera,
+  type: QueryType.Event,
+  cameraIDs: new Set(['camera-1']),
+  ...query,
+});
 
 const createMedia = (startTime?: Date, id?: string) =>
   createRichBrowseMedia({
@@ -9,24 +18,33 @@ const createMedia = (startTime?: Date, id?: string) =>
     _metadata: { cameraID: 'camera-1', ...(startTime && { startTime }) },
   });
 
-describe('createNewestFirstOpeningOrder', () => {
+describe('createOpeningOrder', () => {
   it('should return null without a limit', () => {
-    expect(createNewestFirstOpeningOrder()).toBeNull();
+    expect(createOpeningOrder(createQuery())).toBeNull();
   });
 
   it('should open folders newest first by their start time', () => {
-    const openingOrder = createNewestFirstOpeningOrder(10);
+    const openingOrder = createOpeningOrder(createQuery({ limit: 10 }));
     assert(openingOrder);
 
-    expect(openingOrder.direction).toBe('newest-first');
+    expect(openingOrder.order).toBe('newest-first');
     expect(openingOrder.getStartTime(createMedia(new Date('2026-11-28')))).toEqual(
       new Date('2026-11-28'),
     );
     expect(openingOrder.getStartTime(createMedia())).toBeNull();
   });
 
+  it('should open folders oldest first for a query ordered oldest first', () => {
+    const openingOrder = createOpeningOrder(
+      createQuery({ limit: 10, order: 'oldest-first' }),
+    );
+    assert(openingOrder);
+
+    expect(openingOrder.order).toBe('oldest-first');
+  });
+
   it('should stop opening only once `limit` results are countable', () => {
-    const openingOrder = createNewestFirstOpeningOrder(2);
+    const openingOrder = createOpeningOrder(createQuery({ limit: 2 }));
     assert(openingOrder);
 
     const boundary = new Date('2026-11-28T12:00:00');
@@ -44,7 +62,7 @@ describe('createNewestFirstOpeningOrder', () => {
   });
 
   it('should count unique media', () => {
-    const openingOrder = createNewestFirstOpeningOrder(2);
+    const openingOrder = createOpeningOrder(createQuery({ limit: 2 }));
     assert(openingOrder);
 
     const media = createMedia(new Date('2026-11-28T13:00:00'), 'media');

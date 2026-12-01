@@ -1,12 +1,17 @@
 import { add, fromUnixTime } from 'date-fns';
-import { isEqual, orderBy, throttle, uniqWith } from 'lodash-es';
+import { isEqual, throttle, uniqWith } from 'lodash-es';
 
 import type { HASSManagerReadonlyInterface } from '../../card-controller/hass/types';
 import type { CameraConfig } from '../../config/schema/cameras';
+import { QUERY_LIMIT_DEFAULT } from '../../const';
 import { getEntityTitle } from '../../ha/get-entity-title';
 import type { EntityRegistryManager } from '../../ha/registry/entity/types';
 import type { HomeAssistant } from '../../ha/types';
-import { hasUnsupportedFilters, QuerySource } from '../../query-source.js';
+import {
+  hasUnsupportedFilters,
+  QuerySource,
+  sortAndCutToLimit,
+} from '../../query-source.js';
 import type { Endpoint } from '../../types';
 import { allPromises, prettifyTitle, runWhenIdleIfSupported } from '../../utils/basic';
 import type { DateRange } from '../../utils/date/range';
@@ -21,10 +26,7 @@ import { ViewItemClassifier } from '../../view/item-classifier';
 import type { ViewItemCapabilities } from '../../view/types';
 import type { RecordingSegmentsCache } from '../cache';
 import type { Camera } from '../camera';
-import {
-  CAMERA_MANAGER_ENGINE_EVENT_LIMIT_DEFAULT,
-  type CameraManagerEngine,
-} from '../engine';
+import type { CameraManagerEngine } from '../engine';
 import { GenericCameraManagerEngine } from '../generic/engine-generic';
 import type { CameraManagerReadOnlyConfigStore } from '../store';
 import {
@@ -43,6 +45,7 @@ import {
   type MediaMetadataQuery,
   type MediaMetadataQueryResults,
   type MediaMetadataQueryResultsMap,
+  type MediaQuery,
   type PartialEventQuery,
   type PartialRecordingQuery,
   type PartialRecordingSegmentsQuery,
@@ -86,6 +89,15 @@ const EVENT_REQUEST_CACHE_MAX_AGE_SECONDS = 60;
 const RECORDING_SUMMARY_REQUEST_CACHE_MAX_AGE_SECONDS = 60;
 const MEDIA_METADATA_REQUEST_CACHE_AGE_SECONDS = 60;
 const REVIEW_REQUEST_CACHE_MAX_AGE_SECONDS = 60;
+
+// Frigate returns the newest media by default, so only an oldest-first query
+// sends the `sort` parameter. Every other request then still works with a
+// Frigate integration that does not accept the `sort` parameter.
+//
+// See: https://github.com/blakeblackshear/frigate-hass-integration/pull/1185
+//
+const getNativeSort = (query: MediaQuery): { sort?: 'date_asc' } =>
+  query.order === 'oldest-first' ? { sort: 'date_asc' } : {};
 
 export class FrigateQueryResultsClassifier {
   public static isFrigateEventQueryResults(
@@ -484,7 +496,8 @@ export class FrigateCameraManagerEngine
         ...(query.hasClip && { has_clip: query.hasClip }),
         ...(query.hasSnapshot && { has_snapshot: query.hasSnapshot }),
         ...(query.favorite && { favorites: query.favorite }),
-        limit: query?.limit ?? CAMERA_MANAGER_ENGINE_EVENT_LIMIT_DEFAULT,
+        ...getNativeSort(query),
+        limit: query?.limit ?? QUERY_LIMIT_DEFAULT,
       };
 
       const result: FrigateEventQueryResults = {
@@ -582,6 +595,7 @@ export class FrigateCameraManagerEngine
               ...(query.limit && { limit: query.limit }),
               severity: frigateSeverity,
               ...(query.reviewed !== undefined && { reviewed: query.reviewed }),
+              ...getNativeSort(query),
             }),
         );
 
@@ -679,11 +693,11 @@ export class FrigateCameraManagerEngine
       if (query.limit !== undefined) {
         // Frigate does not natively support a way to limit recording searches so
         // this simulates it.
-        recordings = orderBy(
+        recordings = sortAndCutToLimit(
           recordings,
-          (recording: FrigateRecording) => recording.startTime,
-          'desc',
-        ).slice(0, query.limit);
+          (recording) => recording.startTime,
+          query,
+        );
       }
 
       const result: FrigateRecordingQueryResults = {

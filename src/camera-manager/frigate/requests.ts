@@ -123,6 +123,7 @@ export interface NativeFrigateEventQuery {
   has_clip?: boolean;
   has_snapshot?: boolean;
   favorites?: boolean;
+  sort?: 'date_asc';
 }
 
 /**
@@ -192,6 +193,7 @@ export interface NativeFrigateReviewQuery {
   before?: number;
   limit?: number;
   reviewed?: boolean;
+  sort?: 'date_asc';
 }
 
 /**

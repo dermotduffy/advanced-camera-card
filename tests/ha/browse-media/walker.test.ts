@@ -11,9 +11,9 @@ import {
   BrowseMediaWalker,
   type BrowseMediaOpeningOrder,
   type BrowseMediaTargetConfig,
-  type BrowseMediaWalkDirection,
 } from '../../../src/ha/browse-media/walker';
 import { homeAssistantWSRequest } from '../../../src/ha/ws-request';
+import type { QueryOrder } from '../../../src/query-source';
 import { isValidDate } from '../../../src/utils/date/validity';
 import {
   createBrowseMedia,
@@ -52,9 +52,9 @@ const datedConfig: BrowseMediaTargetConfig<DatedMetadata> = {
 
 const createOpeningOrder = (
   needed: number,
-  direction: BrowseMediaWalkDirection = 'newest-first',
+  order: QueryOrder = 'newest-first',
 ): BrowseMediaOpeningOrder<DatedMetadata> => ({
-  direction,
+  order,
   getStartTime: (folder) => folder._metadata?.startTime ?? null,
   canStopOpening: (results, isCountable) =>
     results.filter((media) => isCountable(media._metadata?.startTime ?? null)).length >=
@@ -723,7 +723,7 @@ describe('BrowseMediaWalker', () => {
       ]);
     });
 
-    it.each<[BrowseMediaWalkDirection, string, string, string[]]>([
+    it.each<[QueryOrder, string, string, string[]]>([
       [
         'newest-first',
         '2026-11-27',
@@ -738,7 +738,7 @@ describe('BrowseMediaWalker', () => {
       ],
     ])(
       'should never count results without a start time when walking %s',
-      async (direction, first, second, expectedIDs) => {
+      async (order, first, second, expectedIDs) => {
         const { requested } = mockBrowseMediaTree({
           root: createFolder('root', [
             createFolder('2026-11-26'),
@@ -755,7 +755,7 @@ describe('BrowseMediaWalker', () => {
           createHASS(),
           ['root'],
           datedConfig,
-          { openingOrder: createOpeningOrder(1, direction) },
+          { openingOrder: createOpeningOrder(1, order) },
         );
 
         expect(requested).toEqual(['root', first, second]);

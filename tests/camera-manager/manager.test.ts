@@ -1303,10 +1303,10 @@ describe('CameraManager', () => {
     });
 
     it.each([
-      ['earlier' as const, { end: earlierEnd }],
-      ['later' as const, { start: laterStart }],
+      ['earlier' as const, { end: earlierEnd, order: 'newest-first' }],
+      ['later' as const, { start: laterStart, order: 'oldest-first' }],
     ])(
-      'should fetch %s media including the whole second of the given time',
+      'should fetch the nearest %s media, including the whole second of the given time',
       async (direction, range) => {
         const { engine } = await extend({ direction });
 
@@ -1375,25 +1375,33 @@ describe('CameraManager', () => {
         'earlier' as const,
         'an end after 10:00:01',
         { start: new Date('2026-11-01T00:00:00'), end: new Date('2026-11-21T00:00:00') },
-        { start: new Date('2026-11-01T00:00:00'), end: earlierEnd },
+        {
+          start: new Date('2026-11-01T00:00:00'),
+          end: earlierEnd,
+          order: 'newest-first',
+        },
       ],
       [
         'earlier' as const,
         'an end before 10:00:01',
         { end: new Date('2026-11-20T10:00:00.700') },
-        { end: new Date('2026-11-20T10:00:00.700') },
+        { end: new Date('2026-11-20T10:00:00.700'), order: 'newest-first' },
       ],
       [
         'later' as const,
         'a start before 09:59:59',
         { start: new Date('2026-11-01T00:00:00'), end: new Date('2026-11-21T00:00:00') },
-        { start: laterStart, end: new Date('2026-11-21T00:00:00') },
+        {
+          start: laterStart,
+          end: new Date('2026-11-21T00:00:00'),
+          order: 'oldest-first',
+        },
       ],
       [
         'later' as const,
         'a start after 09:59:59',
         { start: new Date('2026-11-20T09:59:59.500') },
-        { start: new Date('2026-11-20T09:59:59.500') },
+        { start: new Date('2026-11-20T09:59:59.500'), order: 'oldest-first' },
       ],
     ])(
       'should fetch %s media within a query with %s',

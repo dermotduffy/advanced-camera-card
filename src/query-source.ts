@@ -1,3 +1,6 @@
+import { orderBy } from 'lodash-es';
+
+import { QUERY_LIMIT_DEFAULT } from './const';
 import type { Severity } from './severity';
 
 export enum QuerySource {
@@ -15,6 +18,15 @@ export interface BaseQuery {
 export interface TimeBasedDataQuery {
   start: Date;
   end: Date;
+}
+
+export type QueryOrder = 'newest-first' | 'oldest-first';
+
+export interface LimitedDataQuery {
+  limit: number;
+
+  // Whether the limit keeps the media that start newest (the default) or oldest.
+  order: QueryOrder;
 }
 
 /**
@@ -60,3 +72,23 @@ export const hasUnsupportedFilters = (
     (!supported.severity && !!query.severity?.size)
   );
 };
+
+/**
+ * A start time to sort by, where an item without one counts as the oldest.
+ */
+export const getStartTimeSortKey = (startTime: Date | null): number =>
+  startTime?.getTime() ?? -Infinity;
+
+/**
+ * The newest or oldest of `items`, as `query` orders and limits them.
+ */
+export const sortAndCutToLimit = <T>(
+  items: T[],
+  getStartTime: (item: T) => Date | null,
+  query: Partial<LimitedDataQuery>,
+): T[] =>
+  orderBy(
+    items,
+    (item) => getStartTimeSortKey(getStartTime(item)),
+    query.order === 'oldest-first' ? 'asc' : 'desc',
+  ).slice(0, query.limit ?? QUERY_LIMIT_DEFAULT);
