@@ -1,5 +1,5 @@
 import { add, endOfDay, parse, startOfDay } from 'date-fns';
-import { orderBy, uniqBy } from 'lodash-es';
+import { uniqBy } from 'lodash-es';
 
 import type { HASSManagerReadonlyInterface } from '../../card-controller/hass/types';
 import type { CameraConfig } from '../../config/schema/cameras';
@@ -21,15 +21,17 @@ import type { DeviceRegistryManager } from '../../ha/registry/device';
 import type { EntityRegistryManager } from '../../ha/registry/entity/types';
 import type { ResolvedMediaCache } from '../../ha/resolved-media';
 import type { HomeAssistant } from '../../ha/types';
-import { hasUnsupportedFilters } from '../../query-source.js';
+import { hasUnsupportedFilters, sortAndCutToLimit } from '../../query-source.js';
 import { allPromises } from '../../utils/basic';
 import { formatISODate } from '../../utils/date/iso';
 import { isValidDate } from '../../utils/date/validity';
 import type { ViewMedia } from '../../view/item';
 import { BrowseMediaCameraManagerEngine } from '../browse-media/engine-browse-media';
-import { createNewestFirstOpeningOrder } from '../browse-media/opening-order';
+import {
+  createOpeningOrder,
+  getBrowseMediaStartTime,
+} from '../browse-media/opening-order';
 import type { Camera } from '../camera';
-import { CAMERA_MANAGER_ENGINE_EVENT_LIMIT_DEFAULT } from '../engine';
 import type { CameraManagerReadOnlyConfigStore } from '../store';
 import {
   Engine,
@@ -271,8 +273,7 @@ export class ReolinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
         camera instanceof ReolinkCamera
           ? await this._getDayFoldersRoot(hass, camera, engineOptions)
           : null;
-      const limit = perCameraQuery.limit ?? CAMERA_MANAGER_ENGINE_EVENT_LIMIT_DEFAULT;
-      const openingOrder = createNewestFirstOpeningOrder(perCameraQuery.limit);
+      const openingOrder = createOpeningOrder(perCameraQuery);
 
       const media = root
         ? await this._browseMediaWalker.walk(
@@ -293,13 +294,11 @@ export class ReolinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
           )
         : [];
 
-      // A recording that crosses midnight is listed under both days. Sort by
-      // most recent then slice at the query limit.
-      const sortedMedia = orderBy(
+      const sortedMedia = sortAndCutToLimit(
         uniqBy(media, (media) => media.media_content_id),
-        (media: RichBrowseMedia<BrowseMediaMetadata>) => media._metadata?.startTime,
-        'desc',
-      ).slice(0, limit);
+        getBrowseMediaStartTime,
+        perCameraQuery,
+      );
 
       const result: ReolinkEventQueryResults = {
         type: QueryResultsType.Event,

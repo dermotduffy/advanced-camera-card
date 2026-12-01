@@ -668,6 +668,28 @@ describe('ReolinkCameraManagerEngine', () => {
         expect(getTitles(results)).toEqual(['09:00:00 0:00:30', '08:00:00']);
       });
 
+      it('should open the oldest day first and stop once it has `limit` media, when ordered oldest first', async () => {
+        const engine = createPopulatedEngine();
+        const store = await createStoreWithReolinkCamera(engine);
+        const { requested } = mockDays();
+
+        const results = await engine.getEvents(createHASS(), store, {
+          source: QuerySource.Camera,
+          type: QueryType.Event,
+          cameraIDs: new Set(['office']),
+          limit: 2,
+          order: 'oldest-first',
+        });
+
+        expect(requested).toEqual([
+          TEST_CAMERAS.media_content_id,
+          DAYS_ROOT,
+          getDayID(4),
+          getDayID(5),
+        ]);
+        expect(getTitles(results)).toEqual(['21:00:00', '10:00:00']);
+      });
+
       it('should open every day at once without a limit', async () => {
         const engine = createPopulatedEngine();
         const store = await createStoreWithReolinkCamera(engine);

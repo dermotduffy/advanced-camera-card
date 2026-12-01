@@ -10,7 +10,7 @@ import { QuerySource } from '../../query-source.js';
 import type { Endpoint } from '../../types';
 import type { ViewMedia } from '../../view/item';
 import type { ViewItemCapabilities } from '../../view/types';
-import type { CameraManagerEngine } from '../engine';
+import { type CameraManagerEngine } from '../engine';
 import { GenericCameraManagerEngine } from '../generic/engine-generic';
 import type { CameraManagerReadOnlyConfigStore } from '../store';
 import {

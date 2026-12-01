@@ -1,6 +1,7 @@
 import { add } from 'date-fns';
 import { cloneDeep } from 'lodash-es';
 
+import type { QueryOrder } from '../../query-source';
 import { allPromises } from '../../utils/basic';
 import type { HomeAssistant } from '../types';
 import { homeAssistantWSRequest } from '../ws-request';
@@ -44,8 +45,6 @@ export interface BrowseMediaTargetConfig<M = undefined> {
   next?: (child: RichBrowseMedia<M>) => BrowseMediaTargetConfig<M> | null;
 }
 
-export type BrowseMediaWalkDirection = 'newest-first' | 'oldest-first';
-
 // True when media starting at this time can count towards stopping, because
 // no media in the folders that the walker has yet to open can start later
 // (walking newest first) or earlier (walking oldest first). Media without a
@@ -55,11 +54,11 @@ type CountablePredicate = (startTime: Date | null) => boolean;
 // The order in which the walker opens folders, and when it may stop opening
 // them. It neither sorts nor limits the results.
 export interface BrowseMediaOpeningOrder<M> {
-  direction: BrowseMediaWalkDirection;
+  order: QueryOrder;
 
   // The walker groups a folder's child folders by this start time and opens
   // one group at a time: undated folders first, as they may hold media from
-  // any time, then the rest in the walk's direction.
+  // any time, then the rest in the walk's order.
   getStartTime: (folder: RichBrowseMedia<M>) => Date | null;
 
   // The walker may call this between the groups of a folder's child folders.
@@ -197,11 +196,7 @@ export class BrowseMediaWalker {
     for (const [index, group] of groups.entries()) {
       await openFolders(group.folders, getKnownResults());
 
-      const isCountable = this._getCountablePredicate(
-        groups,
-        index,
-        openingOrder.direction,
-      );
+      const isCountable = this._getCountablePredicate(groups, index, openingOrder.order);
       if (isCountable && openingOrder.canStopOpening(getKnownResults(), isCountable)) {
         break;
       }
@@ -230,11 +225,11 @@ export class BrowseMediaWalker {
         dated.set(time, [folder]);
       }
     }
-    // The undated group, then the dated groups listed in the walk's direction.
+    // The undated group, then the dated groups listed in the walk's order.
     return [
       ...(undated.length ? [{ startTime: null, folders: undated }] : []),
       ...[...dated.entries()]
-        .sort(([a], [b]) => (openingOrder.direction === 'newest-first' ? b - a : a - b))
+        .sort(([a], [b]) => (openingOrder.order === 'newest-first' ? b - a : a - b))
         .map(([time, group]) => ({ startTime: new Date(time), folders: group })),
     ];
   }
@@ -245,7 +240,7 @@ export class BrowseMediaWalker {
   private _getCountablePredicate<M>(
     groups: ChildFolderGroup<M>[],
     index: number,
-    direction: BrowseMediaWalkDirection,
+    order: QueryOrder,
   ): CountablePredicate | null {
     // With no group left to open, `canStopOpening` has nothing to stop.
     const nextGroupStart = groups[index + 1]?.startTime;
@@ -255,7 +250,7 @@ export class BrowseMediaWalker {
 
     // Walking oldest first, media in the unopened groups starts at or after the
     // next group's start time, so results before that time count.
-    if (direction === 'oldest-first') {
+    if (order === 'oldest-first') {
       return (startTime) => !!startTime && startTime < nextGroupStart;
     }
 

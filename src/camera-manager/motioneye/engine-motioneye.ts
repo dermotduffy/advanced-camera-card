@@ -11,7 +11,6 @@ import {
   min,
   parse,
 } from 'date-fns';
-import { orderBy } from 'lodash-es';
 
 import type { CameraConfig } from '../../config/schema/cameras';
 import { getViewMediaFromBrowseMediaArray } from '../../ha/browse-media/browse-media-to-view-media';
@@ -27,15 +26,17 @@ import {
 import type { BrowseMediaTargetConfig } from '../../ha/browse-media/walker';
 import { isMediaWithinDates } from '../../ha/browse-media/within-dates';
 import type { HomeAssistant } from '../../ha/types';
-import { hasUnsupportedFilters } from '../../query-source.js';
+import { hasUnsupportedFilters, sortAndCutToLimit } from '../../query-source.js';
 import { allPromises } from '../../utils/basic';
 import { formatISODate } from '../../utils/date/iso';
 import { isValidDate } from '../../utils/date/validity';
 import type { ViewMedia } from '../../view/item';
 import { BrowseMediaCameraManagerEngine } from '../browse-media/engine-browse-media';
-import { createNewestFirstOpeningOrder } from '../browse-media/opening-order';
+import {
+  createOpeningOrder,
+  getBrowseMediaStartTime,
+} from '../browse-media/opening-order';
 import type { Camera } from '../camera';
-import { CAMERA_MANAGER_ENGINE_EVENT_LIMIT_DEFAULT } from '../engine';
 import { EntityCamera } from '../entity-camera';
 import type { CameraManagerReadOnlyConfigStore } from '../store';
 import {
@@ -329,7 +330,7 @@ export class MotionEyeCameraManagerEngine extends BrowseMediaCameraManagerEngine
           !media.can_expand &&
           isMediaWithinDates(media, perCameraQuery.start, perCameraQuery.end),
       };
-      const openingOrder = createNewestFirstOpeningOrder(perCameraQuery.limit);
+      const openingOrder = createOpeningOrder(perCameraQuery);
 
       const media = (
         await allPromises(
@@ -353,12 +354,11 @@ export class MotionEyeCameraManagerEngine extends BrowseMediaCameraManagerEngine
         )
       ).flat();
 
-      // Sort by most recent then slice at the query limit.
-      const sortedMedia = orderBy(
+      const sortedMedia = sortAndCutToLimit(
         media,
-        (media: RichBrowseMedia<BrowseMediaMetadata>) => media._metadata?.startTime,
-        'desc',
-      ).slice(0, perCameraQuery.limit ?? CAMERA_MANAGER_ENGINE_EVENT_LIMIT_DEFAULT);
+        getBrowseMediaStartTime,
+        perCameraQuery,
+      );
 
       const result: MotionEyeEventQueryResults = {
         type: QueryResultsType.Event,

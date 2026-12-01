@@ -436,7 +436,9 @@ describe('AdvancedCameraCardGallery', () => {
     };
 
     const scrollUpFromTop = (card: MountedCard): void => {
-      getGalleryCore(card).dispatchEvent(new WheelEvent('wheel', { deltaY: -100 }));
+      const core = getGalleryCore(card);
+      core.scrollTop = 0;
+      core.dispatchEvent(new WheelEvent('wheel', { deltaY: -100 }));
     };
 
     const waitForProgressIndicator = async (card: MountedCard): Promise<HTMLElement> =>
@@ -553,6 +555,21 @@ describe('AdvancedCameraCardGallery', () => {
       await waitForThumbnails(card, 3);
 
       expect(getThumbnails(card.card)).toHaveLength(3);
+    });
+
+    it('should load every newer event when more than a chunk arrives', async () => {
+      const events = createEvents(PAGE_SIZE + 22);
+      const { card, frigate } = await mountGallery(events.slice(0, 2));
+
+      await waitForThumbnails(card, 2);
+      frigate.setEvents(events);
+      scrollUpFromTop(card);
+      await waitForThumbnails(card, PAGE_SIZE + 2);
+      await waitForNoProgressIndicator(card);
+      scrollUpFromTop(card);
+      await waitForThumbnails(card, events.length);
+
+      expect(getThumbnails(card.card)).toHaveLength(events.length);
     });
 
     it('should show a progress indicator below the media while older media loads', async () => {

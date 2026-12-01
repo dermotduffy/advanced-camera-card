@@ -11,6 +11,7 @@ import type {
   PTZPanTiltAction,
 } from '../config/schema/actions/custom/ptz.js';
 import type { CameraConfig, Rotation } from '../config/schema/cameras.js';
+import type { QueryOrder } from '../query-source.js';
 import type { Endpoint } from '../types.js';
 import {
   allPromises,
@@ -588,6 +589,9 @@ export class CameraManager {
       (item) => ViewItemClassifier.isMedia(item) && item.overlaps(bound),
     ).length;
 
+    // The media nearest `time` is the newest before it, or the oldest after it.
+    const order: QueryOrder = direction === 'earlier' ? 'newest-first' : 'oldest-first';
+
     const newChunkQueries = queries.map((query) => ({
       ...query,
       ...(bound.end && { end: query.end ? min([query.end, bound.end]) : bound.end }),
@@ -595,6 +599,7 @@ export class CameraManager {
         start: query.start ? max([query.start, bound.start]) : bound.start,
       }),
       limit: chunkSize + existingInRange,
+      order,
     }));
 
     const existingIDs = new Set(existingResults.map((item) => item.getID()));

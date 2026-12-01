@@ -29,8 +29,6 @@ import type {
   ReviewQueryResultsMap,
 } from './types';
 
-export const CAMERA_MANAGER_ENGINE_EVENT_LIMIT_DEFAULT = 10000;
-
 export interface CameraManagerEngine {
   getEngineType(): Engine;
 
