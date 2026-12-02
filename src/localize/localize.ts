@@ -58,6 +58,9 @@ export const loadLanguages = async (hass: HomeAssistant): Promise<void> => {
     languages[lang] = await import('./languages/ca.json');
   } else if (lang === 'de') {
     languages[lang] = await import('./languages/de.json');
+  } else if (lang === 'es' || lang === 'es_419') {
+    // Latin American Spanish (es-419) currently has no translation of its own.
+    languages[lang] = await import('./languages/es.json');
   } else if (lang === 'fr') {
     languages[lang] = await import('./languages/fr.json');
   } else if (lang === 'hu') {
