@@ -450,7 +450,7 @@ describe('StreamLivenessController', () => {
       expect(issueResolves).toEqual([]);
     });
 
-    it('should not announce recovery for a stream that was reset away', async () => {
+    it('should not resolve an issue for a stream that was reset away', async () => {
       const { controller, issueResolves, fireMediaPlayerLiveness } =
         await setupWithLiveStream();
       fireMediaPlayerLiveness(true);
@@ -482,7 +482,7 @@ describe('StreamLivenessController', () => {
       issueResolves.length = 0;
       issueTriggers.length = 0;
 
-      // Resetting clears them in turn. If any detector announced part-way
+      // Resetting clears them in turn. If any detector reported part-way
       // through, the cleared provider error would leave the stale `live`
       // unopposed and the card would report a recovery that never happened.
       controller.reset();

@@ -1,4 +1,5 @@
-import { vi } from 'vitest';
+import { ReactiveElement } from 'lit';
+import { assert, vi } from 'vitest';
 
 import type { ZoomSettingsObserved } from '../../src/components-lib/zoom/types';
 import type {
@@ -19,7 +20,8 @@ import { Timer } from '../../src/utils/timer';
 import { clickElement, deepQuery, deepQueryAll, holdElement } from './dom';
 import { FakeHASS, type FakeEntityOptions } from './fake-hass';
 import { createFixtureURL, SNAPSHOT_FIXTURE_FILENAME } from './fixtures';
-import type { MountedCard } from './mounted-card';
+import { defineHAElementStubs } from './ha-element-stubs';
+import type { EventLedger, MountedCard } from './mounted-card';
 
 export const CAMERA_ENTITY = 'camera.office';
 export const CAMERA_NAME = 'office';
@@ -144,7 +146,7 @@ export const RESIZE_LOOP_CONSOLE_ERROR = /ResizeObserver loop completed/;
 
 /**
  * An automation that reports every time the card finishes initializing. A card
- * announces nothing else when it is ready to be acted on, and it initializes
+ * signals nothing else when it is ready to be acted on, and it initializes
  * again each time it returns to the page or Home Assistant comes back, so a
  * test that acts on a card too early sees nothing happen.
  */
@@ -153,7 +155,7 @@ export const createInitializedAutomation = (): RawAdvancedCameraCardConfig => ({
   actions: [createLogAction(CARD_INITIALIZED_MESSAGE.source)],
 });
 
-export const isMediaLoadedInfoEventDetail = (
+const isMediaLoadedInfoEventDetail = (
   detail: unknown,
 ): detail is MediaLoadedInfoEventDetail =>
   !!detail &&
@@ -161,6 +163,39 @@ export const isMediaLoadedInfoEventDetail = (
   'info' in detail &&
   'signal' in detail &&
   detail.signal instanceof AbortSignal;
+
+/**
+ * The loaded media an event ledger has recorded, in order.
+ */
+export const getMediaLoadedDetails = (
+  events: EventLedger,
+): MediaLoadedInfoEventDetail[] =>
+  events
+    .getEntries('advanced-camera-card:media:loaded')
+    .map((entry) => entry.detail)
+    .filter(isMediaLoadedInfoEventDetail);
+
+/**
+ * Wait for an element to be defined, then mount it. `setup` runs before the
+ * element is connected.
+ */
+export const waitThenMountElement = async <K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  setup?: (element: HTMLElementTagNameMap[K]) => void,
+): Promise<HTMLElementTagNameMap[K]> => {
+  // An element that subclasses a Home Assistant element is defined only once
+  // the Home Assistant element exists.
+  defineHAElementStubs();
+  await customElements.whenDefined(tag);
+
+  const element = document.createElement(tag);
+  setup?.(element);
+  document.body.append(element);
+
+  assert(element instanceof ReactiveElement);
+  await element.updateComplete;
+  return element;
+};
 
 export const isZoomSettingsObserved = (
   detail: unknown,

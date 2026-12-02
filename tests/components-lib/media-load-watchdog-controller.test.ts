@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import type {
   IssueResolveEventData,
@@ -8,13 +8,19 @@ import {
   MEDIA_LOADING_TIMEOUT_SECONDS,
   MediaLoadWatchdogController,
 } from '../../src/components-lib/media-load-watchdog-controller';
-import { createLitElement, createMediaLoadedInfo } from '../test-utils';
+import {
+  changeDocumentVisibility,
+  createDocumentVisibility,
+  createLitElement,
+  createMediaLoadedInfo,
+} from '../test-utils';
 
 const TIMEOUT_MS = MEDIA_LOADING_TIMEOUT_SECONDS * 1000;
 
 const createHarness = (options?: {
   targetID?: string | null;
   loadExpected?: boolean;
+  documentVisible?: boolean;
 }) => {
   const host = createLitElement();
   let targetID = options?.targetID === undefined ? 'camera-1' : options.targetID;
@@ -31,15 +37,22 @@ const createHarness = (options?: {
     resolveRequests.push((ev as CustomEvent<IssueResolveEventData>).detail);
   });
 
-  const controller = new MediaLoadWatchdogController(host, {
-    getTargetID: () => targetID,
-    isLoadExpected: () => loadExpected,
-    getAttemptID: () => attemptID,
-  });
+  const documentVisibility = createDocumentVisibility(options?.documentVisible);
+
+  const controller = new MediaLoadWatchdogController(
+    host,
+    {
+      getTargetID: () => targetID,
+      isLoadExpected: () => loadExpected,
+      getAttemptID: () => attemptID,
+    },
+    documentVisibility,
+  );
 
   return {
     host,
     controller,
+    documentVisibility,
     triggerRequests,
     resolveRequests,
     setTargetID: (value: string | null): void => {
@@ -51,6 +64,8 @@ const createHarness = (options?: {
     retryMedia: (): void => {
       attemptID++;
     },
+    setDocumentVisible: (visible: boolean): Promise<void> =>
+      changeDocumentVisibility(documentVisibility, visible),
     connect: (): void => controller.hostConnected(),
     disconnect: (): void => controller.hostDisconnected(),
     update: (): void => controller.hostUpdated(),
@@ -386,6 +401,89 @@ describe('MediaLoadWatchdogController', () => {
       vi.advanceTimersByTime(TIMEOUT_MS);
 
       expect(harness.triggerRequests).toEqual([]);
+    });
+  });
+
+  describe('a hidden document', () => {
+    it('should not wait while the document is hidden', () => {
+      const harness = createHarness({ documentVisible: false });
+      harness.connect();
+
+      vi.advanceTimersByTime(TIMEOUT_MS);
+
+      expect(harness.triggerRequests).toEqual([]);
+    });
+
+    it('should stop waiting when the document is hidden', async () => {
+      const harness = createHarness();
+      harness.connect();
+
+      vi.advanceTimersByTime(TIMEOUT_MS - 1);
+      await harness.setDocumentVisible(false);
+      vi.advanceTimersByTime(TIMEOUT_MS);
+
+      expect(harness.triggerRequests).toEqual([]);
+    });
+
+    it('should give a fresh window when the document is newly visible', async () => {
+      const harness = createHarness({ documentVisible: false });
+      harness.connect();
+
+      vi.advanceTimersByTime(TIMEOUT_MS);
+      await harness.setDocumentVisible(true);
+
+      vi.advanceTimersByTime(TIMEOUT_MS - 1);
+      expect(harness.triggerRequests).toEqual([]);
+
+      vi.advanceTimersByTime(1);
+      expect(harness.triggerRequests).toHaveLength(1);
+    });
+
+    it('should wait for media lost while hidden once the document is newly visible', async () => {
+      const harness = createHarness();
+      harness.connect();
+
+      const abort = harness.mediaLoaded('camera-1');
+      await harness.setDocumentVisible(false);
+      abort.abort();
+
+      vi.advanceTimersByTime(TIMEOUT_MS);
+      expect(harness.triggerRequests).toEqual([]);
+
+      await harness.setDocumentVisible(true);
+      vi.advanceTimersByTime(TIMEOUT_MS);
+
+      expect(harness.triggerRequests).toEqual([
+        { key: 'media_unavailable', targetID: 'camera-1', reason: 'not_loading' },
+      ]);
+    });
+
+    it('should use the shared document visibility by default', () => {
+      const host = createLitElement();
+      const trigger = vi.fn();
+      host.addEventListener('advanced-camera-card:issue:trigger', trigger);
+
+      const controller = new MediaLoadWatchdogController(host, {
+        getTargetID: () => 'camera-1',
+        isLoadExpected: () => true,
+      });
+      controller.hostConnected();
+      onTestFinished(() => controller.hostDisconnected());
+
+      vi.advanceTimersByTime(TIMEOUT_MS);
+
+      expect(trigger).toHaveBeenCalledTimes(1);
+    });
+
+    it('should unsubscribe from document visibility when disconnected', () => {
+      const harness = createHarness();
+      const unsubscribe = vi.fn();
+      harness.documentVisibility.subscribe.mockReturnValue(unsubscribe);
+
+      harness.connect();
+      harness.disconnect();
+
+      expect(unsubscribe).toHaveBeenCalled();
     });
   });
 

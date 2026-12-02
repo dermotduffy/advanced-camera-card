@@ -130,10 +130,10 @@ void customElements.whenDefined('ha-hls-player').then(() => {
 
       super.updated(changedProps);
 
-      // Announce each transition into fatal failure. The error is cleared
-      // whenever the stream is restarted, so a player can fail more than once
-      // and every failure must be reported. Non-fatal errors are recoverable
-      // and are only logged (see render()).
+      // Dispatch a live error on each transition into fatal failure. The error
+      // is cleared whenever the stream is restarted, so a player can fail more
+      // than once and every failure must be reported. Non-fatal errors are
+      // recoverable and are only logged (see render()).
       const errored = !!this._error && this._errorIsFatal;
       if (errored && !this._lastErrored) {
         dispatchLiveErrorEvent(this, { description: this._error });
@@ -177,10 +177,9 @@ void customElements.whenDefined('ha-hls-player').then(() => {
     }
 
     protected _cleanUp(): void {
-      // The frontend also cleans up to restart the stream on the same element
-      // (e.g. when the page is shown again), which reloads media equal to what
-      // was announced. Retire it first, so that load is announced again (and
-      // auto-plays).
+      // Home Assistant also calls this to restart a stream on the same <video>:
+      // clearing first lets the last frame still be read, and lets the new
+      // stream be reported as loaded.
       this._mediaLoadedInfoSourceController.clear();
       super._cleanUp();
     }

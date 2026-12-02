@@ -186,8 +186,8 @@ export class AdvancedCameraCardGo2RTCExperimental
     super.disconnectedCallback();
   }
 
-  // Drop the session and everything it was playing on. The session reports the
-  // loss of any media it announced through mediaUnloadedCallback.
+  // Drop the session and everything it was playing on. The session reports,
+  // through mediaUnloadedCallback, the loss of any media it reported as loaded.
   private _destroyMedia(): void {
     // Retire the media before the session clears the surfaces (see
     // `MediaLoadedInfoSourceController.clear()`).
