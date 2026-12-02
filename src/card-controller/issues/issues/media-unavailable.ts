@@ -38,7 +38,7 @@ declare module 'issue' {
   interface IssueResolveContext {
     // Either a resolve scoped to (at most) one named kind of failure, or the
     // statement that the target's media has loaded, which resolves whichever
-    // failures have `resetOnLoad`. Only real media is ever announced as loaded:
+    // failures have `resetOnLoad`. Only real media is ever reported as loaded:
     // the card's substitute pictures (a loading or stock image) are not, so
     // they can never make this statement.
     media_unavailable: { targetID: string } & (
@@ -139,7 +139,7 @@ export const MEDIA_UNAVAILABLE_REASONS: Record<
     localizationKey: 'issues.media_unavailable.reasons.unsupported',
     icon: 'mdi:video-off-outline',
 
-    // Substitute pictures are never announced as loaded media, so a load means
+    // Substitute pictures are never reported as loaded media, so a load means
     // the requested media was delivered in some supported way after all.
     resetOnLoad: true,
     rebuildGraceSeconds: 0,

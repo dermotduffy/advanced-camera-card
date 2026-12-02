@@ -182,9 +182,9 @@ const getControlName = (element: Element): string | null => {
 };
 
 /**
- * Records the card events named at construction.
+ * Records the events named at construction that reach the target.
  */
-class EventLedger {
+export class EventLedger {
   private _entries: EventEntry[] = [];
   private _target: EventTarget;
   private _types: string[];

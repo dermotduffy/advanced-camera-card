@@ -35,8 +35,7 @@ type TargetedMediaLoadedInfo = MediaLoadedInfo & { targetID: string };
  *
  * Reconnect path: Lit may reuse the host across disconnect/reconnect. We
  * re-dispatch from `_lastSet` on `hostConnected` so the registration survives
- * without needing the underlying media to re-fire a load (e.g., HaHlsPlayer
- * keeps the same `<video>`).
+ * without needing the underlying media to re-fire a load.
  *
  * That replay assumes the media outlived the detach. A host that instead
  * destroys its media -- whenever it does so, on disconnect or otherwise -- must
@@ -137,10 +136,10 @@ export class MediaLoadedInfoSourceController implements ReactiveController {
     this._dispatchLoad(validated);
   }
 
-  // The host is about to destroy the media this source announced. Retires the
-  // registration through the same signal a disconnect uses, and forgets the
-  // load so nothing is replayed on a later reconnect: the host must `set` again
-  // when it has loaded media.
+  // The host is about to destroy the media this source reported as loaded.
+  // Retires the registration through the same signal a disconnect uses, and
+  // forgets the load so nothing is replayed on a later reconnect: the host must
+  // `set` again when it has loaded media.
   //
   // A host retires its media -- with this, or by disconnecting -- before it
   // destroys the media, so listeners on the signal can still read its last

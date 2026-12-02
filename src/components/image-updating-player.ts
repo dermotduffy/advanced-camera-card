@@ -137,8 +137,8 @@ export class AdvancedCameraCardImageUpdatingPlayer
 
   // Whether the <img> currently holds the stock image swapped in by
   // `_forceSafeImage` rather than the intended media. The safe image load must
-  // not be announced as real media arriving, which may otherwise report a
-  // broken camera as healthy. Cleared on the next render, which restores the
+  // not be reported as loaded media, which may otherwise make a broken camera
+  // look healthy. Cleared on the next render, which restores the
   // real source.
   private _showingSafeImage = false;
 
