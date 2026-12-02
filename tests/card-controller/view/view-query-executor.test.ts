@@ -201,7 +201,7 @@ describe('ViewQueryExecutor', () => {
     const createViewWithResults = (results: TestViewMedia[]): View =>
       createView({
         view: 'clips',
-        query: new UnifiedQuery([createEventQuery('camera')], 50),
+        query: new UnifiedQuery({ nodes: [createEventQuery('camera')], limit: 50 }),
         queryResults: new QueryResults({ results, selectedIndex: 0 }),
       });
 
@@ -1092,8 +1092,8 @@ describe('ViewQueryExecutor', () => {
           applyViewModifiers(view, modifiers);
 
           expect(view.query).toBeInstanceOf(UnifiedQuery);
-          const queries = view.query?.getFolderQueries();
-          expect(queries?.length).toBeGreaterThan(0);
+          expect(view.query?.getFolderQueries().length).toBeGreaterThan(0);
+          expect(view.query?.getLimit()).toBe(MEDIA_CHUNK_SIZE_DEFAULT);
         },
       );
 

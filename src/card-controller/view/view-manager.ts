@@ -10,7 +10,6 @@ import type { CardViewAPI } from '../types';
 import { ViewFactory } from './factory';
 import { applyViewModifiers } from './modifiers';
 import type {
-  QueryExecutorOptions,
   QueryRetry,
   ViewFactoryOptions,
   ViewManagerEpoch,
@@ -71,6 +70,10 @@ export class ViewManager implements ViewManagerInterface {
     }
   }
 
+  public getDefaultQueryLimit(): number {
+    return this._viewQueryExecutor.getDefaultQueryLimit();
+  }
+
   // Whether a default view will be built at all. A view-creation request made
   // while this is false is silently ignored.
   public canSetViewDefault(): boolean {
@@ -92,7 +95,7 @@ export class ViewManager implements ViewManagerInterface {
   setViewDefaultWithNewQuery = async (options?: ViewFactoryOptions): Promise<void> =>
     await this._setViewThenModifyAsync(
       this._viewFactory.getViewDefault.bind(this._viewFactory),
-      this._viewQueryExecutor.getNewQueryModifiers.bind(this._viewQueryExecutor),
+      'new',
       options,
     );
 
@@ -101,7 +104,7 @@ export class ViewManager implements ViewManagerInterface {
   ): Promise<void> =>
     await this._setViewThenModifyAsync(
       this._viewFactory.getViewByParameters.bind(this._viewFactory),
-      this._viewQueryExecutor.getNewQueryModifiers.bind(this._viewQueryExecutor),
+      'new',
       options,
     );
 
@@ -116,7 +119,7 @@ export class ViewManager implements ViewManagerInterface {
     const explicitQuery = options?.params?.query;
     await this._setViewThenModifyAsync(
       this._viewFactory.getViewByParameters.bind(this._viewFactory),
-      this._viewQueryExecutor.getExistingQueryModifiers.bind(this._viewQueryExecutor),
+      'existing',
       {
         ...options,
         params: {
@@ -220,10 +223,7 @@ export class ViewManager implements ViewManagerInterface {
 
   private async _setViewThenModifyAsync(
     viewFactoryFunc: (options?: ViewFactoryOptions) => View | null,
-    viewModifiersFunc: (
-      view: View,
-      queryExecutorOptions?: QueryExecutorOptions,
-    ) => Promise<ViewModifier[] | null>,
+    queryType: 'new' | 'existing',
     options?: InternalViewFactoryOptions,
   ): Promise<void> {
     if (!this._isAllowedToProposeView()) {
@@ -281,10 +281,16 @@ export class ViewManager implements ViewManagerInterface {
     let viewModifiers: ViewModifier[] | null = null;
     let error: Error | null = null;
     try {
-      viewModifiers = await viewModifiersFunc(
-        initialView,
-        options?.queryExecutorOptions,
-      );
+      viewModifiers =
+        queryType === 'existing'
+          ? await this._viewQueryExecutor.getExistingQueryModifiers(
+              initialView,
+              options?.queryExecutorOptions,
+            )
+          : await this._viewQueryExecutor.getNewQueryModifiers(
+              initialView,
+              options?.queryExecutorOptions,
+            );
     } catch (e) {
       error = e as Error;
     }
@@ -315,7 +321,7 @@ export class ViewManager implements ViewManagerInterface {
       }
       this._api.getIssueManager().trigger('media_query', {
         error,
-        retry: { type: 'new' },
+        retry: { type: queryType, queryExecutorOptions: options?.queryExecutorOptions },
       });
       return;
     }
@@ -404,11 +410,21 @@ export class ViewManager implements ViewManagerInterface {
   public async setViewWithRetriedQuery(retry: QueryRetry): Promise<void> {
     if (retry.type === 'extend') {
       await this.setViewWithExtendedQuery(retry.direction);
+    } else if (retry.type === 'existing') {
+      await this._setViewThenModifyAsync(
+        this._viewFactory.getViewByParameters.bind(this._viewFactory),
+        'existing',
+        {
+          isRetry: true,
+          params: { query: this._view?.query ?? null },
+          queryExecutorOptions: retry.queryExecutorOptions,
+        },
+      );
     } else {
       await this._setViewThenModifyAsync(
         this._viewFactory.getViewByParameters.bind(this._viewFactory),
-        this._viewQueryExecutor.getNewQueryModifiers.bind(this._viewQueryExecutor),
-        { isRetry: true },
+        'new',
+        { isRetry: true, queryExecutorOptions: retry.queryExecutorOptions },
       );
     }
   }

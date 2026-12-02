@@ -5,6 +5,7 @@ import {
   type FolderType,
 } from '../../config/schema/folders';
 import type { HomeAssistant } from '../../ha/types';
+import type { Limited } from '../../query-source';
 import type { Endpoint } from '../../types';
 import type { ViewFolder, ViewItem, ViewMedia } from '../../view/item';
 import type { ViewItemCapabilities } from '../../view/types';
@@ -31,7 +32,7 @@ export class FoldersExecutor {
 
   public async expandFolder(
     hass: HomeAssistant,
-    query: FolderQuery,
+    query: Limited<FolderQuery>,
     conditionState?: ConditionState,
     engineOptions?: EngineOptions,
   ): Promise<ViewItem[] | null> {

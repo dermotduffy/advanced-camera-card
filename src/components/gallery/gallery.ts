@@ -236,7 +236,6 @@ export class AdvancedCameraCardGallery extends LitElement {
               .cameraManager=${this.cameraManager}
               .foldersManager=${this.foldersManager}
               .viewManagerEpoch=${this.viewManagerEpoch}
-              .cardWideConfig=${this.cardWideConfig}
               slot=${filterMode}
             >
             </advanced-camera-card-media-filter>`

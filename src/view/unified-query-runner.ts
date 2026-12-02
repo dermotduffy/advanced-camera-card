@@ -40,38 +40,37 @@ export class UnifiedQueryRunner {
     options?: QueryRunnerOptions,
   ): Promise<ViewItem[]> {
     const allItems: ViewItem[] = [];
+    const limit = query.getLimit();
+    const limitOption = limit === null ? {} : { limit };
 
     // Execute media queries
     const mediaQueries = query.getMediaQueries();
     if (mediaQueries.length > 0) {
-      const limit = query.getLimit();
       const items = await this._cameraManager.executeMediaQueries(
-        mediaQueries.map((node) => ({ ...node, ...(limit !== null && { limit }) })),
+        mediaQueries.map((node) => ({ ...node, ...limitOption })),
         { allowCached: options?.allowCached },
       );
-
-      // Each media query stops at the limit by itself, so their merged media is
-      // cut to it again. Only camera media is cut: folders do not currently
-      // support limits.
-      allItems.push(
-        ...(limit === null
-          ? items ?? []
-          : sortByKeyWithLimit(items ?? [], getViewItemSortKey, { limit })),
-      );
+      allItems.push(...(items ?? []));
     }
 
     // Execute folder queries
     const folderQueries = query.getFolderQueries();
     for (const folderQuery of folderQueries) {
       const items = await this._foldersManager.expandFolder(
-        folderQuery,
+        { ...folderQuery, ...limitOption },
         this._conditionStateManager.getState(),
         { allowCached: options?.allowCached },
       );
       allItems.push(...(items ?? []));
     }
 
-    return sortItems(allItems);
+    // Each query stops at the limit by itself: the limit is re-applied here
+    // across the full merged set.
+    return sortItems(
+      limit === null
+        ? allItems
+        : sortByKeyWithLimit(allItems, getViewItemSortKey, { limit }),
+    );
   }
 
   public areResultsFresh(resultsTimestamp: Date, query: UnifiedQuery): boolean {

@@ -200,6 +200,15 @@ it('should reset view', () => {
   expect(manager.hasView()).toBeFalsy();
 });
 
+it('should get the default query limit from the query executor', () => {
+  const viewQueryExecutor = mock<ViewQueryExecutor>();
+  viewQueryExecutor.getDefaultQueryLimit.mockReturnValue(42);
+
+  const manager = new ViewManager(createCardAPI(), { viewQueryExecutor });
+
+  expect(manager.getDefaultQueryLimit()).toBe(42);
+});
+
 describe('should not set view without cameras being initialized', () => {
   it('should ignore requests to set generic view without cameras being initialized', () => {
     const factory = mock<ViewFactory>();
@@ -673,6 +682,48 @@ describe('should handle exceptions', () => {
       retry: { type: 'new' },
     });
   });
+
+  it('should keep the options of a new query for a retry when it fails', async () => {
+    const error = new Error();
+    const viewFactory = mock<ViewFactory>();
+    viewFactory.getViewByParameters.mockReturnValue(createView());
+    const viewQueryExecutor = mock<ViewQueryExecutor>();
+    viewQueryExecutor.getNewQueryModifiers.mockRejectedValue(error);
+
+    const api = createInitializedCardAPI();
+    const manager = new ViewManager(api, { viewFactory, viewQueryExecutor });
+    const queryExecutorOptions = { folder: 'folder' };
+
+    await manager.setViewByParametersWithNewQuery({ queryExecutorOptions });
+
+    expect(api.getIssueManager().trigger).toHaveBeenCalledWith('media_query', {
+      error,
+      retry: { type: 'new', queryExecutorOptions },
+    });
+  });
+
+  it('should keep the options of an existing query for a retry when it fails', async () => {
+    const error = new Error();
+    const viewFactory = mock<ViewFactory>();
+    viewFactory.getViewByParameters.mockReturnValue(createView());
+    const viewQueryExecutor = mock<ViewQueryExecutor>();
+    viewQueryExecutor.getExistingQueryModifiers.mockRejectedValue(error);
+
+    const api = createInitializedCardAPI();
+    const manager = new ViewManager(api, { viewFactory, viewQueryExecutor });
+    const query = new UnifiedQuery({ nodes: [createEventQuery('camera.office')] });
+    const queryExecutorOptions = { selectResult: { id: 'id' } };
+
+    await manager.setViewByParametersWithExistingQuery({
+      params: { query },
+      queryExecutorOptions,
+    });
+
+    expect(api.getIssueManager().trigger).toHaveBeenCalledWith('media_query', {
+      error,
+      retry: { type: 'existing', queryExecutorOptions },
+    });
+  });
 });
 
 describe('should extend the query', () => {
@@ -878,6 +929,79 @@ describe('should retry a failed query', () => {
       error,
       retry: { type: 'new' },
     });
+  });
+
+  it('should run a new query again with same executor options', async () => {
+    const view = createView();
+    const viewFactory = mock<ViewFactory>();
+    viewFactory.getViewByParameters.mockReturnValue(view);
+    const viewQueryExecutor = mock<ViewQueryExecutor>();
+    viewQueryExecutor.getNewQueryModifiers.mockResolvedValue([]);
+
+    const manager = new ViewManager(createInitializedCardAPI(), {
+      viewFactory,
+      viewQueryExecutor,
+    });
+    const queryExecutorOptions = { folder: 'folder' };
+
+    await manager.setViewWithRetriedQuery({ type: 'new', queryExecutorOptions });
+
+    expect(viewQueryExecutor.getNewQueryModifiers).toHaveBeenCalledWith(
+      view,
+      queryExecutorOptions,
+    );
+  });
+
+  it('should run an existing query again with same executor options', async () => {
+    const error = new Error();
+    const query = new UnifiedQuery({ nodes: [createEventQuery('camera.office')] });
+    const view = createView({ query });
+    const viewFactory = mock<ViewFactory>();
+    viewFactory.getViewByParameters.mockReturnValue(view);
+    const viewQueryExecutor = mock<ViewQueryExecutor>();
+    viewQueryExecutor.getExistingQueryModifiers.mockRejectedValue(error);
+
+    const api = createInitializedCardAPI();
+    const manager = new ViewManager(api, { viewFactory, viewQueryExecutor });
+    manager.setViewByParameters();
+    vi.mocked(api.getIssueManager().reset).mockClear();
+
+    const queryExecutorOptions = { selectResult: { id: 'id' } };
+    const retry = { type: 'existing' as const, queryExecutorOptions };
+
+    await manager.setViewWithRetriedQuery(retry);
+
+    expect(viewFactory.getViewByParameters).toHaveBeenLastCalledWith(
+      expect.objectContaining({ params: expect.objectContaining({ query }) }),
+    );
+    expect(viewQueryExecutor.getExistingQueryModifiers).toHaveBeenCalledWith(
+      view,
+      queryExecutorOptions,
+    );
+    expect(viewQueryExecutor.getNewQueryModifiers).not.toHaveBeenCalled();
+    expect(api.getIssueManager().reset).not.toHaveBeenCalledWith('media_query');
+    expect(api.getIssueManager().trigger).toHaveBeenCalledWith('media_query', {
+      error,
+      retry,
+    });
+  });
+
+  it('should run no query for an existing query retry without a view', async () => {
+    const viewFactory = mock<ViewFactory>();
+    viewFactory.getViewByParameters.mockReturnValue(createView());
+    const viewQueryExecutor = mock<ViewQueryExecutor>();
+    viewQueryExecutor.getExistingQueryModifiers.mockResolvedValue(null);
+
+    const manager = new ViewManager(createInitializedCardAPI(), {
+      viewFactory,
+      viewQueryExecutor,
+    });
+
+    await manager.setViewWithRetriedQuery({ type: 'existing' });
+
+    expect(viewFactory.getViewByParameters).toHaveBeenCalledWith(
+      expect.objectContaining({ params: expect.objectContaining({ query: null }) }),
+    );
   });
 });
 
@@ -1263,7 +1387,7 @@ describe('should apply async view modifications', () => {
       const startView = createView({
         view: startViewName,
         camera: 'camera',
-        query: new UnifiedQuery([createEventQuery('c1')]),
+        query: new UnifiedQuery({ nodes: [createEventQuery('c1')] }),
         queryResults: new QueryResults(),
         context: originView ? { gallery: { originView } } : undefined,
       });

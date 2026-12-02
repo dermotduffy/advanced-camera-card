@@ -15,6 +15,7 @@ import {
 import type { CameraConfig } from '../../config/schema/cameras';
 import { getViewMediaFromBrowseMediaArray } from '../../ha/browse-media/browse-media-to-view-media';
 import { getBrowseMediaSortKey } from '../../ha/browse-media/item';
+import { createOpeningOrder } from '../../ha/browse-media/opening-order';
 import {
   BROWSE_MEDIA_CACHE_SECONDS,
   BrowseMediaCache,
@@ -37,7 +38,6 @@ import { formatISODate } from '../../utils/date/iso';
 import { isValidDate } from '../../utils/date/validity';
 import type { ViewMedia } from '../../view/item';
 import { BrowseMediaCameraManagerEngine } from '../browse-media/engine-browse-media';
-import { createOpeningOrder } from '../browse-media/opening-order';
 import type { Camera } from '../camera';
 import { EntityCamera } from '../entity-camera';
 import type { CameraManagerReadOnlyConfigStore } from '../store';

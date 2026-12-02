@@ -47,6 +47,11 @@ describe('HAFoldersEngine', () => {
     return query;
   };
 
+  const getContentIDs = (items: ViewItem[] | null): (string | null)[] =>
+    (items ?? []).map((item) =>
+      ViewItemClassifier.isMedia(item) ? item.getContentID() : null,
+    );
+
   afterEach(() => {
     // Reset rather than clear, as tests queue browse responses with
     // mockResolvedValueOnce and a test that matches nothing leaves some
@@ -602,11 +607,6 @@ describe('HAFoldersEngine', () => {
       const createDirectory = (id: string, children: BrowseMedia[]): BrowseMedia =>
         createBrowseMedia({ media_content_id: id, can_expand: true, children });
 
-      const getContentIDs = (items: ViewItem[] | null): (string | null)[] =>
-        (items ?? []).map((item) =>
-          ViewItemClassifier.isMedia(item) ? item.getContentID() : null,
-        );
-
       it('should not return an image that media in the same folder uses as its thumbnail', async () => {
         const engine = new HAFoldersEngine(templateManager);
         const query = createDefaultQuery(
@@ -722,7 +722,7 @@ describe('HAFoldersEngine', () => {
     });
   });
 
-  describe('with a time range', () => {
+  describe('with dated folders', () => {
     const ROOT = 'media-source://recorder';
     const DEVICE = `${ROOT}/device`;
 
@@ -1296,7 +1296,176 @@ describe('HAFoldersEngine', () => {
 
       expect(
         results?.map((item) => ViewItemClassifier.isMedia(item) && item.getContentID()),
-      ).toEqual([`${day}/10:55:00 - 11:05:00`, `${day}/11:30:00.mp4`]);
+      ).toEqual([`${day}/11:30:00.mp4`, `${day}/10:55:00 - 11:05:00`]);
+    });
+
+    describe('with a limit', () => {
+      it('should open only the newest folders needed to reach the limit', async () => {
+        const getOpened = mockDays(days);
+        const engine = new HAFoldersEngine(templateManager);
+
+        const results = await engine.expandFolder(createHASS(), {
+          ...createDefaultQuery(engine, createRecorderFolder()),
+          limit: 2,
+        });
+
+        expect(getOpened()).toEqual(['2026-11-11', '2026-11-12']);
+        expect(getContentIDs(results)).toEqual([
+          `${DEVICE}/2026-11-12/recording`,
+          `${DEVICE}/2026-11-11/recording`,
+        ]);
+      });
+
+      it('should open only the oldest folders needed for an oldest-first query', async () => {
+        const getOpened = mockDays(days);
+        const engine = new HAFoldersEngine(templateManager);
+
+        const results = await engine.expandFolder(createHASS(), {
+          ...createDefaultQuery(engine, createRecorderFolder()),
+          limit: 2,
+          order: 'oldest-first',
+        });
+
+        expect(getOpened()).toEqual(['2026-09-12', '2026-09-13']);
+        expect(getContentIDs(results)).toEqual([
+          `${DEVICE}/2026-09-12/recording`,
+          `${DEVICE}/2026-09-13/recording`,
+        ]);
+      });
+
+      it('should return no more than the limit from a single folder', async () => {
+        const day = `${DEVICE}/2026-11-12`;
+        const directories: Record<string, BrowseMedia[]> = {
+          [ROOT]: [createDirectory(DEVICE)],
+          [DEVICE]: [createDirectory(day)],
+          [day]: ['08:00:00', '10:00:00', '09:00:00'].map((title) =>
+            createBrowseMedia({ media_content_id: `${day}/${title}`, title }),
+          ),
+        };
+        vi.mocked(homeAssistantWSRequest).mockImplementation(
+          async (_hass, _schema, request) => {
+            const id = String(request.media_content_id);
+            return createDirectory(id, directories[id]);
+          },
+        );
+        const engine = new HAFoldersEngine(templateManager);
+
+        const results = await engine.expandFolder(createHASS(), {
+          ...createDefaultQuery(engine, createRecorderFolder()),
+          limit: 2,
+        });
+
+        expect(getContentIDs(results)).toEqual([`${day}/10:00:00`, `${day}/09:00:00`]);
+      });
+
+      it('should open a folder without a date even when dated folders reach the limit', async () => {
+        const getOpened = mockDays(['2026-11-11', '2026-11-12', 'Favorites']);
+        const engine = new HAFoldersEngine(templateManager);
+
+        await engine.expandFolder(createHASS(), {
+          ...createDefaultQuery(engine, createRecorderFolder()),
+          limit: 1,
+        });
+
+        expect(getOpened()).toEqual(['2026-11-12', 'Favorites']);
+      });
+
+      it('should open a folder with no date in its title first, even inside a dated folder', async () => {
+        const getOpened = mockMediaSource({
+          [DEVICE]: ['2026-11-01'],
+          [`${DEVICE}/2026-11-01`]: ['10', '11', '12', 'Favorites'],
+        });
+        const engine = new HAFoldersEngine(templateManager);
+
+        await engine.expandFolder(createHASS(), {
+          ...createDefaultQuery(
+            engine,
+            createFolder({
+              ha: {
+                path: [
+                  { id: DEVICE },
+                  { parsers: [{ type: 'date', format: 'yyyy-MM-dd' }] },
+                  { parsers: [{ type: 'date', regexp: '^[0-9]+$', format: 'HH' }] },
+                  {},
+                ],
+              },
+            }),
+          ),
+          limit: 1,
+        });
+
+        expect(getOpened()).toEqual([
+          '2026-11-01',
+          '2026-11-01/12',
+          '2026-11-01/Favorites',
+        ]);
+      });
+
+      it('should not count media outside the time range towards the limit', async () => {
+        const getOpened = mockDays(days);
+        const engine = new HAFoldersEngine(templateManager);
+
+        // The recording in `2026-11-10` starts at 22:18:51, after the time
+        // range, so the walker must also open `2026-11-09`.
+        const results = await engine.expandFolder(createHASS(), {
+          ...createDefaultQuery(engine, createRecorderFolder()),
+          start: new Date('2026-11-10T00:00:00'),
+          end: new Date('2026-11-10T12:00:00'),
+          limit: 1,
+        });
+
+        expect(getOpened()).toEqual(['2026-11-09', '2026-11-10']);
+        expect(getContentIDs(results)).toEqual([`${DEVICE}/2026-11-09/recording`]);
+      });
+
+      it('should not count a thumbnail of other media towards the limit', async () => {
+        const createDay = (day: string): BrowseMedia =>
+          createDirectory(`${ROOT}/${day}`, [
+            createBrowseMedia({
+              media_content_id: `${ROOT}/${day}/clip.mp4`,
+              title: 'clip.mp4',
+            }),
+            createBrowseMedia({
+              media_content_id: `${ROOT}/${day}/clip.jpg`,
+              title: 'clip.jpg',
+              media_class: 'image',
+            }),
+          ]);
+        const directories: Record<string, BrowseMedia> = {
+          [ROOT]: createDirectory(ROOT, [
+            createDirectory(`${ROOT}/2026-11-11`),
+            createDirectory(`${ROOT}/2026-11-12`),
+          ]),
+          [`${ROOT}/2026-11-11`]: createDay('2026-11-11'),
+          [`${ROOT}/2026-11-12`]: createDay('2026-11-12'),
+        };
+        vi.mocked(homeAssistantWSRequest).mockImplementation(
+          async (_hass, _schema, request) =>
+            directories[String(request.media_content_id)],
+        );
+        const engine = new HAFoldersEngine(templateManager);
+
+        const results = await engine.expandFolder(createHASS(), {
+          ...createDefaultQuery(
+            engine,
+            createFolder({
+              ha: {
+                path: [
+                  { id: ROOT },
+                  { parsers: [{ type: 'date', format: 'yyyy-MM-dd' }] },
+                  { parsers: [{ type: 'thumbnail' }] },
+                ],
+              },
+            }),
+          ),
+          limit: 2,
+        });
+
+        expect(getContentIDs(results)).toEqual([
+          `${ROOT}/2026-11-12/clip.mp4`,
+          `${ROOT}/2026-11-11/clip.mp4`,
+        ]);
+      });
     });
   });
 
@@ -1519,8 +1688,8 @@ describe('HAFoldersEngine', () => {
         );
 
         expect(results?.map((item) => item.getID())).toEqual([
-          `${GARAGE}/2026-08-28`,
           `${GARAGE}/2026-08-28.jpg`,
+          `${GARAGE}/2026-08-28`,
         ]);
       });
 
