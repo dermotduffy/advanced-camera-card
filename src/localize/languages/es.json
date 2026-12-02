@@ -1,7 +1,7 @@
 {
   "actions": {
     "abort": "Acción cancelada",
-    "confirmation": "¿Seguro que quieres realizar esta acción?"
+    "confirmation": "Confirma esta acción"
   },
   "common": {
     "advanced_camera_card": "Advanced Camera Card",
@@ -24,7 +24,7 @@
     },
     "severity": "Gravedad",
     "today": "Hoy",
-    "up": "Subir",
+    "up": "Carpeta superior",
     "yesterday": "Ayer"
   },
   "config": {
@@ -203,7 +203,7 @@
       },
       "title": "Título (detectado automáticamente)",
       "triggers": {
-        "doorbell": "Activar al detectar automáticamente entidades de evento de timbre",
+        "doorbell": "Activar con las entidades de evento de timbre detectadas automáticamente",
         "editor_label": "Activaciones",
         "entities": "Activar desde otras entidades",
         "events": {
@@ -218,8 +218,8 @@
           "events": "Todos los eventos",
           "snapshots": "Eventos con instantáneas nuevas"
         },
-        "motion": "Activar al detectar automáticamente el sensor de movimiento",
-        "occupancy": "Activar al detectar automáticamente el sensor de ocupación",
+        "motion": "Activar con el sensor de movimiento detectado automáticamente",
+        "occupancy": "Activar con el sensor de ocupación detectado automáticamente",
         "reviews": {
           "description": "Activar al actualizarse la descripción",
           "editor_label": "Activaciones por revisiones"
@@ -510,7 +510,7 @@
       },
       "draggable": "Arrastrable",
       "lazy_load": "Las cámaras en directo se cargan bajo demanda",
-      "lazy_unload": "Descargar las cámaras en directo para ahorrar datos/batería",
+      "lazy_unload": "Las cámaras en directo se cierran cuando dejan de verse",
       "microphone": {
         "always_connected": "Mantener siempre el micrófono conectado",
         "audio_processing": {
