@@ -242,6 +242,16 @@ describe('loadLanguages', () => {
     expect(localize('actions.abort')).toBe('Acción cancelada');
   });
 
+  it('should use Spanish translations for Latin American Spanish', async () => {
+    const { loadLanguages, localize } = await importFresh();
+    const hass = mock<HomeAssistant>();
+    hass.language = 'es-419';
+
+    await loadLanguages(hass);
+
+    expect(localize('actions.abort')).toBe('Acción cancelada');
+  });
+
   it('should fall back to English for unsupported language', async () => {
     const { loadLanguages, localize } = await importFresh();
     const hass = mock<HomeAssistant>();
