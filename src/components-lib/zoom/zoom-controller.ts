@@ -30,6 +30,7 @@ import {
   ZOOM_DEFAULT_SCALE,
   ZOOM_PRECISION,
   type PartialZoomSettings,
+  type ZoomSettingsBase,
   type ZoomSettingsObserved,
 } from './types';
 
@@ -91,6 +92,17 @@ export class ZoomController {
 
   private _defaultSettings: PartialZoomSettings | null;
   private _settings: PartialZoomSettings | null;
+
+  // Where to start when nothing is requested: the zoom the target was last
+  // seen at before a remount (see `setStartSettings`). Ahead of the default,
+  // dropped by any request or a new default.
+  private _startSettings: ZoomSettingsBase | null = null;
+
+  // Whether that start still waits for a size to be applied at. Until then
+  // Panzoom reports its own scale (e.g. 1 while hidden), which is not where the
+  // user left the target: kept out of the view context, so that another remount
+  // meanwhile still starts from the start.
+  private _startPending = false;
 
   // These values should be suitably less than the value of STEP_DELAY_SECONDS
   // in the ptz_digital action, in order to ensure smooth movements of the
@@ -242,6 +254,9 @@ export class ZoomController {
       ...(config && converted && { startY: converted.y }),
       ...(config && converted && { startScale }),
     });
+    if (this._hasSize()) {
+      this._startPending = false;
+    }
 
     const registerListeners = (
       events: string[],
@@ -297,12 +312,19 @@ export class ZoomController {
 
   public setDefaultSettings(config: PartialZoomSettings | null): void {
     this._defaultSettings = config;
+    this._startSettings = null;
+    this._startPending = false;
     this._clearUserAdjustment();
     this._debouncedUpdater();
   }
 
   public setSettings(config: PartialZoomSettings | null): void {
     this._settings = config;
+
+    // Any request supersedes the start: also an empty one, which returns to
+    // the default (a double tap, the `ptz_home` button or the `h` key).
+    this._startSettings = null;
+    this._startPending = false;
     this._clearUserAdjustment();
     this._debouncedUpdater();
   }
@@ -310,6 +332,20 @@ export class ZoomController {
   public setDimensionsConfig(dimensionsConfig: CameraDimensionsConfig | null): void {
     this._dimensionsConfig = dimensionsConfig;
     this._updatePictureAspectRatio();
+  }
+
+  /**
+   * Start from the zoom the target was last seen at (unless that was its
+   * default) while nothing is requested: any request or new default drops it.
+   * Called before activation, which applies it, so that a rebuilt view does
+   * not show the default first.
+   */
+  public setStartSettings(observed: ZoomSettingsObserved | null): void {
+    this._startSettings =
+      observed && !observed.isDefault
+        ? { zoom: observed.zoom, pan: { ...observed.pan } }
+        : null;
+    this._startPending = !!this._startSettings;
   }
 
   public isActivated(): boolean {
@@ -343,6 +379,7 @@ export class ZoomController {
     // Panzoom sets originalEvent only for a change that a gesture drove.
     if (pz.originalEvent) {
       this._userAdjusted = true;
+      this._startPending = false;
 
       // A gesture cannot move the picture along an axis without room, so the
       // user's earlier pan on that axis is kept.
@@ -354,6 +391,10 @@ export class ZoomController {
           y: arefloatsApproximatelyEqual(minMax.minY, 0) ? previous.y : converted.y,
         };
       }
+    }
+
+    if (this._startPending) {
+      return;
     }
 
     const observed: ZoomSettingsObserved = {
@@ -394,7 +435,9 @@ export class ZoomController {
   }
 
   private _getConfigToUse(): PartialZoomSettings | null {
-    return isZoomEmpty(this._settings) ? this._defaultSettings : this._settings;
+    return isZoomEmpty(this._settings)
+      ? this._startSettings ?? this._defaultSettings
+      : this._settings;
   }
 
   private _clearUserAdjustment(): void {
@@ -433,6 +476,7 @@ export class ZoomController {
     if (!this._hasSize()) {
       return;
     }
+    this._startPending = false;
 
     const config = this._getConfigToUse();
     const desiredScale = config?.zoom ?? ZOOM_DEFAULT_SCALE;

@@ -1786,4 +1786,179 @@ describe('ZoomController', () => {
       });
     });
   });
+
+  describe('should start from the last observed zoom', () => {
+    const OBSERVED = {
+      zoom: 3,
+      pan: { x: 20, y: 70 },
+      isDefault: false,
+      unzoomed: false,
+    };
+
+    const create = (
+      setup?: (controller: ZoomController) => void,
+    ): { element: HTMLElement; panzoom: PanzoomObject; controller: ZoomController } => {
+      const element = createAttachedElement();
+      setElementToDefaultCardSize(element);
+      const panzoom = createMockPanZoom();
+      vi.mocked(Panzoom).mockReturnValueOnce(panzoom);
+      const controller = new ZoomController(element);
+      setup?.(controller);
+      controller.activate();
+      return { element, panzoom, controller };
+    };
+
+    it('when nothing is requested', () => {
+      const { element } = create((controller) => controller.setStartSettings(OBSERVED));
+
+      expect(Panzoom).toHaveBeenLastCalledWith(
+        element,
+        expect.objectContaining({ startScale: 3 }),
+      );
+    });
+
+    it('but not when that was the default', () => {
+      const { element } = create((controller) =>
+        controller.setStartSettings({ ...OBSERVED, isDefault: true }),
+      );
+
+      expect(Panzoom).toHaveBeenLastCalledWith(
+        element,
+        expect.not.objectContaining({ startScale: expect.anything() }),
+      );
+    });
+
+    it('but not without one', () => {
+      const { element } = create((controller) => controller.setStartSettings(null));
+
+      expect(Panzoom).toHaveBeenLastCalledWith(
+        element,
+        expect.not.objectContaining({ startScale: expect.anything() }),
+      );
+    });
+
+    it('but start from a requested zoom over it', () => {
+      const { element } = create((controller) => {
+        controller.setStartSettings(OBSERVED);
+        controller.setSettings({ zoom: 5 });
+      });
+
+      expect(Panzoom).toHaveBeenLastCalledWith(
+        element,
+        expect.objectContaining({ startScale: 5 }),
+      );
+    });
+
+    it.each([
+      [
+        'an empty request (a return to the default)',
+        (c: ZoomController) => c.setSettings({}),
+      ],
+      ['a new default', (c: ZoomController) => c.setDefaultSettings({ zoom: 2 })],
+    ])('and drop it on %s', (_name: string, change: (c: ZoomController) => void) => {
+      const { panzoom, controller } = create((c) => c.setStartSettings(OBSERVED));
+      vi.mocked(panzoom.getScale).mockReturnValue(3);
+
+      change(controller);
+
+      // The update goes to the default (1 or 2), not back to the start zoom.
+      expect(panzoom.zoom).not.toHaveBeenCalledWith(3, expect.anything());
+      expect(panzoom.zoom).toHaveBeenCalled();
+    });
+  });
+
+  describe('should not report the zoom before the start applies', () => {
+    const OBSERVED = {
+      zoom: 3,
+      pan: { x: 20, y: 20 },
+      isDefault: false,
+      unzoomed: false,
+    };
+
+    // A Panzoom change, driven by a gesture or not.
+    const change = (element: HTMLElement, scale: number, gesture = false): void => {
+      element.dispatchEvent(
+        new CustomEvent('panzoomchange', {
+          detail: {
+            x: 0,
+            y: 0,
+            scale,
+            isSVG: false,
+            ...(gesture && { originalEvent: new Event('pointermove') }),
+          },
+        }),
+      );
+    };
+
+    // Activated with or without a size (e.g. while hidden, when Panzoom starts
+    // at its own scale 1, and reports it), starting from the observed zoom.
+    const create = (
+      sized: boolean,
+    ): {
+      element: HTMLElement;
+      panzoom: PanzoomObject;
+      controller: ZoomController;
+      changeFunc: Mock;
+    } => {
+      const element = createAttachedElement();
+      if (sized) {
+        setElementToDefaultCardSize(element);
+      }
+      const panzoom = createMockPanZoom();
+      vi.mocked(Panzoom).mockReturnValueOnce(panzoom);
+      const controller = new ZoomController(element);
+      controller.setStartSettings(OBSERVED);
+      controller.activate();
+      const changeFunc = vi.fn();
+      element.addEventListener('advanced-camera-card:zoom:change', changeFunc);
+      return { element, panzoom, controller, changeFunc };
+    };
+
+    it('while it waits for a size', () => {
+      const { element, changeFunc } = create(false);
+
+      change(element, 1);
+
+      expect(changeFunc).not.toHaveBeenCalled();
+    });
+
+    it('but report it once the first resize applied the start', () => {
+      const { element, panzoom, changeFunc } = create(false);
+      change(element, 1);
+
+      setElementToDefaultCardSize(element);
+      triggerResizeObserver();
+      expect(panzoom.zoom).toHaveBeenCalledWith(3, { animate: false });
+      change(element, 3);
+
+      expect(changeFunc).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['a gesture', (_c: ZoomController, e: HTMLElement) => change(e, 1, true)],
+      ['a request', (c: ZoomController) => c.setSettings({})],
+      ['a new default', (c: ZoomController) => c.setDefaultSettings(null)],
+    ])(
+      'but report it after %s before the start applies',
+      (
+        _name: string,
+        act: (controller: ZoomController, element: HTMLElement) => void,
+      ) => {
+        const { element, controller, changeFunc } = create(false);
+
+        act(controller, element);
+        change(element, 1);
+
+        expect(changeFunc).toHaveBeenCalled();
+      },
+    );
+
+    it('but report it once the start applied at activation', () => {
+      const { element, changeFunc } = create(true);
+
+      change(element, 3);
+
+      expect(changeFunc).toHaveBeenCalledTimes(1);
+    });
+  });
 });
