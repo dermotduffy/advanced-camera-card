@@ -1765,7 +1765,7 @@ describe('ZoomController', () => {
       expect(panzoom.pan).toHaveBeenLastCalledWith(102.75, 0, { animate: false });
       const calls = vi.mocked(panzoom.pan).mock.calls.length;
 
-      // The same dimensions will c0hange nothing.
+      // The same dimensions will change nothing.
       dispatchMediaLoaded(element, { width: 1600, height: 900 });
       expect(panzoom.pan).toHaveBeenCalledTimes(calls);
     });
