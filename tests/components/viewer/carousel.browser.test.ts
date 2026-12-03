@@ -1,4 +1,4 @@
-import { assert, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { afterEach, assert, describe, expect, it, vi } from 'vitest';
 
 import { MEDIA_LOADING_TIMEOUT_SECONDS } from '../../../src/components-lib/media-load-watchdog-controller';
 import type { PartialAdvancedCameraCardConfig } from '../../../src/config/types';
@@ -66,6 +66,10 @@ const mountViewer = async (
 useTestMedia();
 
 describe('AdvancedCameraCardViewerCarousel', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('should play the clip that was opened', async () => {
     const card = await mountViewer();
 
@@ -299,9 +303,6 @@ describe('AdvancedCameraCardViewerCarousel', () => {
 
   it('should report media that cannot be loaded', async () => {
     vi.useFakeTimers();
-    onTestFinished(() => {
-      vi.useRealTimers();
-    });
 
     const { card, frigate } = await mountCardWithFrigate(EVENTS, {
       view: { default: 'clips' },
@@ -328,9 +329,6 @@ describe('AdvancedCameraCardViewerCarousel', () => {
 
   it('should build a new player for a failed clip when the retry control is used', async () => {
     vi.useFakeTimers();
-    onTestFinished(() => {
-      vi.useRealTimers();
-    });
 
     const { card, frigate } = await mountCardWithFrigate(EVENTS, {
       // Automatic retries switched off, so the control below is the only one.
