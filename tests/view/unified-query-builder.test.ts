@@ -510,6 +510,21 @@ describe('UnifiedQueryBuilder', () => {
       expect(foldersManager.getFolder).toHaveBeenCalledWith('folder1');
     });
 
+    it('should limit the query', () => {
+      const { cameraManager, foldersManager } = createMocks();
+      const folder = createFolder({ id: 'folder1', title: 'Test' });
+
+      foldersManager.getFolder.mockReturnValue(folder);
+      foldersManager.getDefaultQueryParameters.mockReturnValue(
+        createFolderQueryParams(folder, [{}]),
+      );
+
+      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const query = builder.buildDefaultFolderQuery('folder1', { limit: 50 });
+
+      expect(query?.getLimit()).toBe(50);
+    });
+
     it('should return empty query when folder not found', () => {
       const { cameraManager, foldersManager } = createMocks();
       foldersManager.getFolder.mockReturnValue(null);
@@ -541,6 +556,17 @@ describe('UnifiedQueryBuilder', () => {
       const query = builder.buildFolderQuery(node);
 
       expect(query.getNodes()).toEqual([node]);
+      expect(query.getLimit()).toBeNull();
+    });
+
+    it('should limit the query', () => {
+      const { cameraManager, foldersManager } = createMocks();
+      const folder = createFolder({ id: 'folder1', title: 'Test' });
+      const node = createFolderQueryParams(folder, [{}]);
+
+      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+
+      expect(builder.buildFolderQuery(node, 50).getLimit()).toBe(50);
     });
   });
 

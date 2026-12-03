@@ -22,7 +22,6 @@ import {
 import type { FoldersManager } from '../card-controller/folders/manager';
 import type { ViewManagerInterface } from '../card-controller/view/types';
 import type { SelectOption, SelectValues } from '../components/select';
-import type { CardWideConfig } from '../config/schema/types';
 import { localize } from '../localize/localize';
 import { SEVERITIES, type Severity } from '../severity';
 import type { ViewMediaType } from '../types';
@@ -196,7 +195,6 @@ export class MediaFilterController {
   public async valueChangeHandler(
     cameraManager: CameraManager,
     foldersManager: FoldersManager,
-    cardWideConfig: CardWideConfig,
     values: {
       camera?: SelectValues;
       mediaTypes?: SelectValues;
@@ -235,7 +233,6 @@ export class MediaFilterController {
     const what = getArrayValueAsSet(values.what);
     const tags = getArrayValueAsSet(values.tags);
     const severity = getArrayValueAsSet<Severity>(values.severity);
-    const limit = cardWideConfig.performance?.features.media_chunk_size;
 
     const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
     const query = builder.buildFilterQuery(
@@ -244,7 +241,7 @@ export class MediaFilterController {
       {
         ...(when?.start && { start: when.start }),
         ...(when?.end && { end: when.end }),
-        ...(limit && { limit }),
+        limit: this._viewManager?.getDefaultQueryLimit(),
         ...(favorite !== null && { favorite }),
         ...(reviewed !== null && { reviewed }),
         ...(tags && { tags }),

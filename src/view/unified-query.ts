@@ -9,15 +9,20 @@ import type { ViewMediaType } from '../types.js';
 
 export type QueryNode = MediaQuery | FolderQuery;
 
+interface UnifiedQueryOptions {
+  nodes?: QueryNode[];
+  limit?: number | null;
+}
+
 export class UnifiedQuery {
   private _nodes: QueryNode[];
 
   // The most items the query returns, or null for no limit.
   private _limit: number | null;
 
-  constructor(nodes?: QueryNode[], limit?: number | null) {
-    this._nodes = nodes ? [...nodes] : [];
-    this._limit = limit ?? null;
+  constructor(options?: UnifiedQueryOptions) {
+    this._nodes = options?.nodes ? [...options.nodes] : [];
+    this._limit = options?.limit ?? null;
   }
 
   public getLimit(): number | null {
@@ -25,7 +30,7 @@ export class UnifiedQuery {
   }
 
   public mapNodes(transform: (node: QueryNode) => QueryNode): UnifiedQuery {
-    return new UnifiedQuery(this._nodes.map(transform), this._limit);
+    return new UnifiedQuery({ nodes: this._nodes.map(transform), limit: this._limit });
   }
 
   public addNode(node: QueryNode): this {
@@ -113,7 +118,7 @@ export class UnifiedQuery {
   }
 
   public cloneWithLimit(limit: number | null): UnifiedQuery {
-    return new UnifiedQuery(cloneDeep(this._nodes), limit);
+    return new UnifiedQuery({ nodes: cloneDeep(this._nodes), limit });
   }
 
   public isEqual(that: UnifiedQuery): boolean {

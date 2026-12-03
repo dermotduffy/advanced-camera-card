@@ -4,6 +4,7 @@ import type { ResolvedMediaCache } from '../../ha/resolved-media';
 import type { HomeAssistant } from '../../ha/types';
 import type {
   BaseQuery,
+  Limited,
   QueryFilters,
   QuerySource,
   TimeBasedDataQuery,
@@ -61,7 +62,7 @@ export interface FoldersEngine {
 
   expandFolder(
     hass: HomeAssistant,
-    query: FolderQuery,
+    query: Limited<FolderQuery>,
     conditionState?: ConditionState,
     engineOptions?: EngineOptions,
   ): Promise<ViewItem[] | null>;

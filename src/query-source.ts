@@ -27,6 +27,10 @@ export interface LimitedDataQuery {
 
   // Whether the limit keeps the media that start newest (the default) or oldest.
   order: QueryOrder;
+
+  // An engine returns only the results that come after this key in `order`
+  // (e.g. the key of the last result on the previous page).
+  cursor: SortKey;
 }
 
 // A query as an engine receives it: what, and optionally how much, to fetch.
@@ -105,6 +109,39 @@ export const sortByKey = <T>(items: T[], getSortKey: (item: T) => SortKey): T[] 
       ({ key }) => key.id ?? '',
     ],
   ).map(({ item }) => item);
+
+/**
+ * Keep the items that come after `cursor` in `order`.
+ */
+export const getItemsPastCursor = <T>(
+  items: T[],
+  getSortKey: (item: T) => SortKey,
+  cursor: SortKey,
+  order: QueryOrder,
+): T[] => {
+  const entries = items
+    .map((item) => ({ key: getSortKey(item), item }))
+    // Drop the item that the cursor was taken from: it does not come after the
+    // cursor (by definition), and `sortByKey` would drop one of the two as they
+    // share an ID.
+    .filter(({ key }) => cursor.id === null || key.id !== cursor.id);
+
+  // Sort the cursor itself (not the item) in with the items to find where it
+  // falls: the cursor is taken from a result of an earlier fetch, which `items`
+  // often lacks (e.g. in a gallery of cameras and folders, a camera clip may be
+  // the cursor for the next page of a folder, and as each source is fetched
+  // separately, the clip is not in `items`).
+  const cursorEntry = { key: cursor };
+  const sorted = sortByKey([...entries, cursorEntry], (entry) => entry.key);
+  const cursorIndex = sorted.indexOf(cursorEntry);
+  const past = new Set(
+    order === 'oldest-first'
+      ? sorted.slice(cursorIndex + 1)
+      : sorted.slice(0, cursorIndex),
+  );
+
+  return entries.filter((entry) => past.has(entry)).map(({ item }) => item);
+};
 
 /**
  * The newest or oldest of `items`, as `query` orders and limits them.

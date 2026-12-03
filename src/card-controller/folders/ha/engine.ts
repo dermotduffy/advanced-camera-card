@@ -12,7 +12,12 @@ import {
   type Parser,
 } from '../../../config/schema/folders';
 import { getViewItemsFromBrowseMediaArray } from '../../../ha/browse-media/browse-media-to-view-media';
-import { BrowseMediaViewFolder } from '../../../ha/browse-media/item';
+import { filterFoldersByCursor } from '../../../ha/browse-media/cursor-filter';
+import {
+  BrowseMediaViewFolder,
+  getBrowseMediaSortKey,
+} from '../../../ha/browse-media/item';
+import { createOpeningOrder } from '../../../ha/browse-media/opening-order';
 import {
   BROWSE_MEDIA_CACHE_SECONDS,
   BrowseMediaCache,
@@ -28,7 +33,12 @@ import { isMediaWithinDates } from '../../../ha/browse-media/within-dates';
 import { getMediaDownloadPath } from '../../../ha/download';
 import { HA_MEDIA_SOURCE_ROOT } from '../../../ha/media-source';
 import type { HomeAssistant } from '../../../ha/types';
-import { QuerySource } from '../../../query-source.js';
+import {
+  getItemsPastCursor,
+  QuerySource,
+  sortByKeyWithLimit,
+  type Limited,
+} from '../../../query-source.js';
 import type { Endpoint } from '../../../types';
 import type { ViewFolder, ViewItem, ViewMedia } from '../../../view/item';
 import { ViewItemClassifier } from '../../../view/item-classifier';
@@ -265,7 +275,7 @@ export class HAFoldersEngine implements FoldersEngine {
 
   public async expandFolder(
     hass: HomeAssistant,
-    query: FolderQuery,
+    query: Limited<FolderQuery>,
     conditionState?: ConditionState,
     engineOptions?: EngineOptions,
   ): Promise<ViewItem[] | null> {
@@ -283,6 +293,25 @@ export class HAFoldersEngine implements FoldersEngine {
       levels.flatMap((level) => level.parsers ?? []),
     );
 
+    // A folder with no date in its own title still has its parent's date in its
+    // metadata. Ordered by that date, the walk could stop before opening the
+    // undated folder and miss media newer than others it returns. So folders
+    // are ordered by the start time in their *own* title, kept in this map.
+    const folderStartTimes = new Map<
+      RichBrowseMedia<BrowseMediaMetadata>,
+      Date | null
+    >();
+
+    const getFolderStartTime = (
+      folder: RichBrowseMedia<BrowseMediaMetadata>,
+    ): Date | null => folderStartTimes.get(folder) ?? null;
+    const getFolderEndTime = (
+      folder: RichBrowseMedia<BrowseMediaMetadata>,
+    ): Date | null => folder._metadata?.endTime ?? null;
+
+    const order = query.order ?? 'newest-first';
+    const cursor = query.cursor;
+
     // The config for opening a folder whose children are at `levels[index]`. A
     // query path that ends with a folder has no level below that folder, so
     // the walker returns all of its children. `parentEnd` is the end time of
@@ -294,27 +323,26 @@ export class HAFoldersEngine implements FoldersEngine {
       const level: WalkLevel | null = levels[index] ?? null;
       const isLastLevel = index >= levels.length - 1;
 
-      // A date inherited from the parent is when the parent starts, not
-      // necessarily when this folder's contents start, so a folder dates only
-      // from its own title.
-      const getFolderStartTime = (
-        folder: RichBrowseMedia<BrowseMediaMetadata>,
-      ): Date | null => this._getUninheritedStartTime(folder, level?.parsers);
-
       return {
         metadataGenerator: (media, parent) =>
           this._metadataGenerator.generate(media, level?.parsers, parent),
         childrenMetadataUpdater: (children) => {
           this._thumbnailMetadataGenerator.generate(hass, children, level?.parsers);
 
+          const folders = children.filter((child) => child.can_expand);
+          for (const folder of folders) {
+            folderStartTimes.set(
+              folder,
+              this._getUninheritedStartTime(folder, level?.parsers),
+            );
+          }
+
           // A folder ends when the next folder beside it starts.
-          getFolderEndTimes(
-            children.filter((child) => child.can_expand),
-            getFolderStartTime,
-            parentEnd,
-          ).forEach((endTime, folder) => {
-            folder._metadata = { ...folder._metadata, endTime: endTime ?? undefined };
-          });
+          getFolderEndTimes(folders, getFolderStartTime, parentEnd).forEach(
+            (endTime, folder) => {
+              folder._metadata = { ...folder._metadata, endTime: endTime ?? undefined };
+            },
+          );
         },
 
         ...(level && {
@@ -329,22 +357,55 @@ export class HAFoldersEngine implements FoldersEngine {
         }),
         ...(level &&
           !isLastLevel && {
-            // Skip opening folders that cannot hold media in the desired time
-            // range. A folder without a date in its own title is always opened
-            // to fetch its contents and directly check their dates. The last level is never
-            // walked, so is filtered below instead.
-            childrenFilter: (folders) =>
-              filterFoldersByTimeRange(
+            // Open only the folders that may hold media in the desired time range
+            // and after the cursor. A folder without a date in its own title is
+            // always opened to fetch its contents and directly check their
+            // dates.
+            childrenFilter: (folders) => {
+              const inRange = filterFoldersByTimeRange(
                 folders,
                 query,
                 getFolderStartTime,
-                (folder) => folder._metadata?.endTime ?? null,
-              ),
+                getFolderEndTime,
+              );
+              return cursor
+                ? filterFoldersByCursor(
+                    inRange,
+                    cursor,
+                    order,
+                    getFolderStartTime,
+                    getFolderEndTime,
+                  )
+                : inRange;
+            },
             next: (folder) => createConfig(index + 1, folder._metadata?.endTime),
           }),
+        // The children of the last level are filtered here, so that the walker
+        // counts only what is returned.
+        ...(isLastLevel && {
+          childrenFilter: (children) => {
+            // Remove images that are thumbnails of media in this folder. Media
+            // in other folders is not considered, as the walker may never open
+            // the folder that holds it.
+            const validResults = this._thumbnailMetadataGenerator
+              .removeThumbnailsOfOtherMedia(children)
+              // Folders and undated media cannot be placed within a time range,
+              // so are not returned when one is specified.
+              .filter(
+                (media) =>
+                  (!query.start && !query.end) ||
+                  (!media.can_expand &&
+                    isMediaWithinDates(media, query.start, query.end)),
+              );
+            return cursor
+              ? getItemsPastCursor(validResults, getBrowseMediaSortKey, cursor, order)
+              : validResults;
+          },
+        }),
       };
     };
 
+    const openingOrder = createOpeningOrder(query, getFolderStartTime);
     const browseMedia = await this._browseMediaManager.walk<BrowseMediaMetadata>(
       hass,
       [start],
@@ -353,25 +414,17 @@ export class HAFoldersEngine implements FoldersEngine {
       {
         cache: this._cache,
         allowCached: engineOptions?.allowCached,
+        ...(openingOrder && { openingOrder }),
       },
     );
 
-    // Remove media that exists as thumbnails of *other* media.
-    const results =
-      this._thumbnailMetadataGenerator.removeThumbnailsOfOtherMedia(browseMedia);
-
-    // Folders and undated media cannot be placed within a time range, so are
-    // not returned when one is specified.
-    const resultsInTimeRange = results.filter(
-      (media) =>
-        (!query.start && !query.end) ||
-        (!media.can_expand && isMediaWithinDates(media, query.start, query.end)),
+    return getViewItemsFromBrowseMediaArray(
+      sortByKeyWithLimit(browseMedia, getBrowseMediaSortKey, query),
+      {
+        folder: query.folder,
+        path: query.path,
+      },
     );
-
-    return getViewItemsFromBrowseMediaArray(resultsInTimeRange, {
-      folder: query.folder,
-      path: query.path,
-    });
   }
 
   // Get the start time the parsers find in the folder, without inheriting

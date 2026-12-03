@@ -110,7 +110,10 @@ const createHarness = async (options?: {
   });
   vi.mocked(cameraManager.executeMediaQueries).mockResolvedValue([]);
 
-  const query = new UnifiedQuery([createReviewQuery(CAMERA_ID)], options?.limit);
+  const query = new UnifiedQuery({
+    nodes: [createReviewQuery(CAMERA_ID)],
+    limit: options?.limit,
+  });
 
   const controller = new TimelineController(new TimelineControllerTestHost());
   controller.setHass(createHASS());

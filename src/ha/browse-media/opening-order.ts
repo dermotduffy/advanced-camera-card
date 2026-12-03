@@ -1,8 +1,7 @@
-import { getBrowseMediaSortKey } from '../../ha/browse-media/item';
-import type { BrowseMediaMetadata, RichBrowseMedia } from '../../ha/browse-media/types';
-import type { BrowseMediaOpeningOrder } from '../../ha/browse-media/walker';
-import type { Limited } from '../../query-source';
-import type { MediaQuery } from '../types';
+import type { LimitedDataQuery } from '../../query-source';
+import { getBrowseMediaSortKey } from './item';
+import type { BrowseMediaMetadata, RichBrowseMedia } from './types';
+import type { BrowseMediaOpeningOrder } from './walker';
 
 const getBrowseMediaStartTime = (
   media: RichBrowseMedia<BrowseMediaMetadata>,
@@ -12,14 +11,15 @@ const getBrowseMediaStartTime = (
 // is no need to order the opening of folders -- they will just all be opened in
 // parallel.
 export const createOpeningOrder = (
-  query: Limited<MediaQuery>,
+  query: Partial<LimitedDataQuery>,
+  getFolderStartTime?: (folder: RichBrowseMedia<BrowseMediaMetadata>) => Date | null,
 ): BrowseMediaOpeningOrder<BrowseMediaMetadata> | null => {
   const limit = query.limit;
   return limit === undefined
     ? null
     : {
         order: query.order ?? 'newest-first',
-        getStartTime: getBrowseMediaStartTime,
+        getStartTime: getFolderStartTime ?? getBrowseMediaStartTime,
 
         canStopOpening: (results, isCountable) =>
           new Set(

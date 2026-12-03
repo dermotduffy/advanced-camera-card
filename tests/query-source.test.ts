@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  getItemsPastCursor,
   hasUnsupportedFilters,
   sortByKey,
   sortByKeyWithLimit,
@@ -186,6 +187,76 @@ describe('sortByKey', () => {
       ]);
     });
   });
+});
+
+describe('getItemsPastCursor', () => {
+  const cursor = getSortKey(MIDDLE);
+
+  it.each([
+    ['newest-first' as const, ['undated', 'oldest']],
+    ['oldest-first' as const, ['newest']],
+  ])('should keep the items after the cursor, %s', (order, expected) => {
+    expect(
+      getNames(
+        getItemsPastCursor([NEWEST, UNDATED, MIDDLE, OLDEST], getSortKey, cursor, order),
+      ),
+    ).toEqual(expected);
+  });
+
+  it.each([
+    ['newest-first' as const, ['a']],
+    ['oldest-first' as const, ['c']],
+  ])(
+    'should keep items that start at the time of the cursor and come after it by ID, %s',
+    (order, expected) => {
+      const a: Item = { name: 'a', startTime: TIME };
+      const c: Item = { name: 'c', startTime: TIME };
+
+      expect(
+        getNames(getItemsPastCursor([c, a], getSortKey, { ...cursor, id: 'b' }, order)),
+      ).toEqual(expected);
+    },
+  );
+
+  it('should not keep an item with the ID of the cursor', () => {
+    const moved: Item = { name: 'moved', startTime: NEWEST.startTime, id: 'middle' };
+
+    expect(
+      getNames(getItemsPastCursor([moved], getSortKey, cursor, 'oldest-first')),
+    ).toEqual([]);
+  });
+
+  it('should keep an item without an ID after a cursor without an ID', () => {
+    const newer: Item = { name: 'newer', startTime: NEWEST.startTime, id: null };
+
+    expect(
+      getNames(
+        getItemsPastCursor([newer], getSortKey, { ...cursor, id: null }, 'oldest-first'),
+      ),
+    ).toEqual(['newer']);
+  });
+
+  it.each([
+    ['newest-first' as const, ['a-undated']],
+    ['oldest-first' as const, ['oldest', 'c-undated']],
+  ])(
+    'should keep the items after a cursor without a start time, %s',
+    (order, expected) => {
+      const a: Item = { name: 'a-undated', startTime: null };
+      const c: Item = { name: 'c-undated', startTime: null };
+
+      expect(
+        getNames(
+          getItemsPastCursor(
+            [OLDEST, c, a],
+            getSortKey,
+            { startTime: null, isFolder: false, id: 'b-undated' },
+            order,
+          ),
+        ),
+      ).toEqual(expected);
+    },
+  );
 });
 
 describe('sortByKeyWithLimit', () => {

@@ -1,7 +1,7 @@
 import { assert, describe, expect, it } from 'vitest';
 
-import { createOpeningOrder } from '../../../src/camera-manager/browse-media/opening-order';
 import { QueryType, type EventQuery } from '../../../src/camera-manager/types';
+import { createOpeningOrder } from '../../../src/ha/browse-media/opening-order';
 import { QuerySource, type Limited } from '../../../src/query-source';
 import { createRichBrowseMedia } from '../../test-utils';
 
@@ -32,6 +32,18 @@ describe('createOpeningOrder', () => {
       new Date('2026-11-28'),
     );
     expect(openingOrder.getStartTime(createMedia())).toBeNull();
+  });
+
+  it('should date folders with the given start time getter', () => {
+    const openingOrder = createOpeningOrder(
+      createQuery({ limit: 10 }),
+      () => new Date('2026-11-01'),
+    );
+    assert(openingOrder);
+
+    expect(openingOrder.getStartTime(createMedia(new Date('2026-11-28')))).toEqual(
+      new Date('2026-11-01'),
+    );
   });
 
   it('should open folders oldest first for a query ordered oldest first', () => {
