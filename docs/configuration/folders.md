@@ -393,10 +393,19 @@ far back the timeline can show.
 Folders themselves (as distinct from the media within them), and media without
 any date, cannot be placed on the timeline, and are omitted.
 
+The [gallery](./media-gallery.md) loads media a page at a time (see
+[`media_chunk_size`](./performance.md)). Dated folders (folders whose titles are
+parsed as dates by the [`date` parser](#parser-date-startdate)) are opened
+newest first until there is a page's worth of media, and loading more opens
+folders as needed. Folders without a parsed date are always opened to find dated
+media within them. Folders and media without any date are shown after all dated
+media.
+
 > [!IMPORTANT]
-> For media to be shown on the timeline, ensure each folder's title (together
-> with the titles of the folders above it) give the date its media starts from,
-> and that no single media item lasts longer than 24 hours.
+> For media to be shown on the timeline, and in dated order in the gallery, ensure
+> each folder's title (together with the titles of the folders above it) give
+> the date its media starts from, and that no single media item lasts longer
+> than 24 hours.
 
 If your folders don't fit these assumptions and you can't change them (e.g.
 using an integration with a fixed structure), you can stop the card reading
