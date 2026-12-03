@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { assert, describe, expect, it, onTestFinished } from 'vitest';
 
 import { dispatchActionExecutionRequest } from '../../src/card-controller/actions/utils/execution-request';
 import type { ZoomSettingsObserved } from '../../src/components-lib/zoom/types';
@@ -18,7 +18,11 @@ import {
   mountCardWithFrigate,
 } from '../browser/fake-frigate';
 import { createFixtureURL, SNAPSHOT_FIXTURE_FILENAME } from '../browser/fixtures';
-import { MountedCardFactory, type MountedCard } from '../browser/mounted-card';
+import {
+  MountedCardFactory,
+  type MountedCard,
+  type MountOptions,
+} from '../browser/mounted-card';
 import {
   CAMERA_ENTITY,
   clickThumbnail,
@@ -26,6 +30,7 @@ import {
   createStillImageCameraConfig,
   createStillImageCardConfig,
   isZoomSettingsObserved,
+  RESIZE_LOOP_CONSOLE_ERROR,
   waitForThumbnails,
 } from '../browser/test-utils';
 
@@ -40,6 +45,7 @@ const CONFIGURED_LAYOUT = { zoom: 2.6, pan: { x: 0, y: 45 } };
 const mount = async (
   layout?: MediaLayoutConfig,
   overrides?: PartialAdvancedCameraCardConfig,
+  options?: MountOptions,
 ): Promise<MountedCard> =>
   await MountedCardFactory.createFromSource(
     createStillImageCardConfig({
@@ -49,7 +55,7 @@ const mount = async (
       ...overrides,
     }),
     createGenericCameraHASS(),
-    { ledgerEvents: [ZOOM_HOME_EVENT] },
+    { ledgerEvents: [ZOOM_HOME_EVENT], ...options },
   );
 
 // The zoom reports the card has made since the first `after` of them.
@@ -385,4 +391,142 @@ describe('AdvancedCameraCardZoomer picture limits', () => {
       await waitForTranslateY(card, zoomer, zoomer.offsetHeight / 4);
     },
   );
+});
+
+describe('AdvancedCameraCardZoomer fullscreen', () => {
+  // How far the zoomer is panned, as a fraction of its width (x) and of its
+  // height (y). A pan that follows a resize has the same fractions at every
+  // size.
+  interface PanFraction {
+    x: number;
+    y: number;
+  }
+
+  const getPanFraction = (zoomer: HTMLElement): PanFraction | null => {
+    // The computed transform is the one the browser draws. During a transition
+    // it differs from the transform in the zoomer's `style`.
+    const transform = getComputedStyle(zoomer).transform;
+    if (transform === 'none' || !zoomer.offsetWidth || !zoomer.offsetHeight) {
+      return null;
+    }
+    const matrix = new DOMMatrix(transform);
+    return {
+      x: matrix.e / matrix.a / zoomer.offsetWidth,
+      y: matrix.f / matrix.a / zoomer.offsetHeight,
+    };
+  };
+
+  // Enters and leaves fullscreen. Returns the zoomer's pan at each resize the
+  // browser reported, read before the browser painted the new size.
+  const getPanFractionsThroughFullscreen = async (
+    card: MountedCard,
+    zoomer: HTMLElement,
+  ): Promise<(PanFraction | null)[]> => {
+    const width = zoomer.offsetWidth;
+    const widths: number[] = [];
+    const panFractions: (PanFraction | null)[] = [];
+
+    // The browser calls ResizeObservers in the order they were created. The
+    // zoomer's own observer already exists, so it handles each resize before
+    // this one reads the pan.
+    const observer = new ResizeObserver(() => {
+      widths.push(zoomer.offsetWidth);
+      panFractions.push(getPanFraction(zoomer));
+    });
+    observer.observe(zoomer);
+    onTestFinished(async () => {
+      observer.disconnect();
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      }
+    });
+
+    await card.clickControl('Fullscreen');
+    await card.waitForRender(
+      () => widths.find((reported) => reported > width) ?? null,
+      'a wider zoomer in fullscreen',
+    );
+
+    await document.exitFullscreen();
+    await card.waitForRender(
+      () => (widths.at(-1) === width ? true : null),
+      'the zoomer back at its width',
+    );
+
+    return panFractions;
+  };
+
+  const expectPanFractions = (
+    panFractions: (PanFraction | null)[],
+    expected: PanFraction,
+  ): void => {
+    expect(panFractions.length).toBeGreaterThanOrEqual(2);
+    for (const panFraction of panFractions) {
+      expect(panFraction?.x).toBeCloseTo(expected.x, 2);
+      expect(panFraction?.y).toBeCloseTo(expected.y, 2);
+    }
+  };
+
+  const FULLSCREEN_MENU: PartialAdvancedCameraCardConfig = {
+    menu: { style: 'outside' },
+  };
+
+  it('should maintain a configured pan throughout changing to fullscreen', async () => {
+    const card = await mount(
+      { fit: 'cover', zoom: 2, pan: { x: 0, y: 0 } },
+      FULLSCREEN_MENU,
+    );
+    const zoomer = await card.waitForSelector<HTMLElement>(
+      'advanced-camera-card-zoomer',
+    );
+
+    // At zoom 2 the picture is twice the zoomer's size, so showing its top left
+    // takes a pan of a quarter of the zoomer's width and height.
+    const topLeft: PanFraction = { x: 0.25, y: 0.25 };
+    await card.waitForRender(
+      () =>
+        Math.abs((getPanFraction(zoomer)?.x ?? 0) - topLeft.x) < 0.001 ? true : null,
+      'the configured pan',
+    );
+
+    expectPanFractions(await getPanFractionsThroughFullscreen(card, zoomer), topLeft);
+  });
+
+  it("should maintain the user's pan throughout changing to fullscreen", async () => {
+    const card = await mount({ fit: 'cover' }, FULLSCREEN_MENU, {
+      // In WebKit, the ResizeObserver this test adds to the zoomer makes the
+      // browser log this error during fullscreen.
+      toleratedConsoleErrors: [RESIZE_LOOP_CONSOLE_ERROR],
+    });
+    const zoomer = await card.waitForSelector<HTMLElement>(
+      'advanced-camera-card-zoomer',
+    );
+    await waitForZoomReport(card, 0, isZoom(1), 'zoom 1');
+    await card.events.waitForFirst('advanced-camera-card:media:loaded');
+
+    // The wheel zooms in on a point near the top left, which pans the picture.
+    // A zoom on the center would leave a pan of 0, which is 0 at every size.
+    const before = card.events.getEntries(ZOOM_CHANGE_EVENT).length;
+    const rect = zoomer.getBoundingClientRect();
+    zoomer.dispatchEvent(
+      new WheelEvent('wheel', {
+        bubbles: true,
+        ctrlKey: true,
+        deltaY: -100,
+        clientX: rect.left + rect.width / 8,
+        clientY: rect.top + rect.height / 8,
+      }),
+    );
+    await waitForZoomReport(card, before, (report) => report.zoom > 1, 'a wheel zoom');
+
+    const panFraction = getPanFraction(zoomer);
+    assert(panFraction);
+    expect(panFraction.x).toBeGreaterThan(0.01);
+    expect(panFraction.y).toBeGreaterThan(0.01);
+
+    expectPanFractions(
+      await getPanFractionsThroughFullscreen(card, zoomer),
+      panFraction,
+    );
+  });
 });
