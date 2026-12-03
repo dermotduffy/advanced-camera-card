@@ -51,6 +51,29 @@ const reportIfNeverHappens = (
 };
 
 /**
+ * Resolves in a task of its own, which the browser starts only once any
+ * rendering update in progress has finished.
+ *
+ * A wait met inside a `ResizeObserver` callback resumes the test on that
+ * callback's microtasks, partway through the browser's rendering update. A
+ * test ending there would destroy its card while the browser is still
+ * delivering resizes to it. WebKit then reports a `ResizeObserver loop` error
+ * at its next rendering update: in whichever test comes next.
+ *
+ * A message rather than a timer, since a timer may be one the test has faked.
+ *
+ * See: https://github.com/dermotduffy/advanced-camera-card/issues/2939
+ */
+const waitForNextTask = async (): Promise<void> => {
+  const channel = new MessageChannel();
+  await new Promise<void>((resolve) => {
+    channel.port1.onmessage = () => resolve();
+    channel.port2.postMessage(null);
+  });
+  channel.port1.close();
+};
+
+/**
  * Wait for something the card draws.
  *
  * A `MutationObserver` reports a change when it happens and has no clock of its
@@ -465,7 +488,10 @@ export class MountedCard {
     this._expectedConsoleErrors = options?.expectedConsoleErrors ?? [];
     this._toleratedConsoleErrors = options?.toleratedConsoleErrors ?? [];
 
-    onTestFinished(() => this._onTestFinished());
+    onTestFinished(async () => {
+      await waitForNextTask();
+      this._onTestFinished();
+    });
   }
 
   /**
