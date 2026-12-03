@@ -1,11 +1,12 @@
 import type { SetupWorker } from 'msw/browser';
 
-// Mock Service Worker's worker with a claim added. Every page must start the
-// worker from this same script: starting it from another replaces the worker
-// all the pages share, which has been seen to leave `worker.start()` waiting
-// forever.
+// The worker script the tests start: Mock Service Worker's own, plus a
+// `CLAIM_CLIENTS` message that makes the worker take control of the open pages.
+// See `tests/browser/public/mock-service-worker.js` for why.
 //
-// See tests/browser/public/mock-service-worker.js .
+// Every page must start the worker from this same script: starting it from
+// another replaces the worker all the pages share, which has been seen to leave
+// `worker.start()` waiting forever.
 const WORKER_URL = '/mock-service-worker.js';
 
 /**

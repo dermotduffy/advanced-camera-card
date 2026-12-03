@@ -207,9 +207,9 @@ export const useTestMedia = (): void => {
     await startMockServiceWorker(worker);
     inUse = true;
 
-    // Check that this page's requests do reach the worker. Without it, a camera
-    // meant to recover, stall or go quiet would simply fail instead, and the
-    // tests would time out far from the cause.
+    // Check that this page's requests do reach the worker. Without this
+    // check, a camera meant to recover, stall or go quiet would simply fail
+    // instead, and the tests would time out far from the cause.
     const probe = createFailingMediaURL();
     await fetch(probe);
     if (getTestMediaRequestCount(probe) !== 1) {
