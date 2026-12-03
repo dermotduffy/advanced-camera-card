@@ -203,9 +203,29 @@ const worker = setupWorker(
  */
 export const useTestMedia = (): void => {
   beforeAll(async () => {
-    // Everything the page loads for itself -- modules, styles, the fixture
-    // above -- is left alone.
-    await worker.start({ onUnhandledRequest: 'bypass', quiet: true });
+    await worker.start({
+      // Everything the page loads for itself -- modules, styles, the fixture
+      // above -- is left alone.
+      onUnhandledRequest: 'bypass',
+      quiet: true,
+
+      // A worker script URL unique to this page, so that each test file
+      // installs a new worker rather than reusing the one an earlier file
+      // installed. Firefox does not send a page's requests to a worker that was
+      // already running when the page loaded, even though the page reports that
+      // worker as its controller. A newly installed worker takes control of
+      // every page open at that moment, this one included.
+      serviceWorker: { url: `/mockServiceWorker.js?page=${crypto.randomUUID()}` },
+    });
     inUse = true;
+
+    // Check that this page's requests do reach the worker. Without it, a camera
+    // meant to recover, stall or go quiet would simply fail instead, and the
+    // tests would time out far from the cause.
+    const probe = createFailingMediaURL();
+    await fetch(probe);
+    if (getTestMediaRequestCount(probe) !== 1) {
+      throw new Error("The test media worker is not receiving this page's requests.");
+    }
   });
 };
