@@ -41,5 +41,7 @@ describe('MountedCard teardown', () => {
   it('should mount the next card without a console error', async () => {
     const card = await mount();
     await card.events.waitForFirst('advanced-camera-card:media:loaded');
+
+    // `MountedCard` fails any test whose card logs an unexpected console error.
   });
 });

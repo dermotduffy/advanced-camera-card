@@ -467,13 +467,19 @@ export class MountedCard {
     this._toleratedConsoleErrors = options?.toleratedConsoleErrors ?? [];
 
     onTestFinished(async () => {
-      // A wait met inside a `ResizeObserver` callback resumes the test partway
-      // through the browser's rendering update. Destroying the card there
-      // leaves WebKit to report a `ResizeObserver loop` error in whichever test
-      // comes next. A timer callback runs only once that update has finished,
-      // so a test that fakes timers must restore them in `afterEach` (which
-      // runs before this), not in an `onTestFinished` registered before the
-      // card (which runs after).
+      // Wait for the browser to finish any rendering update in progress (the
+      // step in which it lays out the page and runs `ResizeObserver`
+      // callbacks) before destroying the card. A test can end partway through
+      // one, e.g. when the last thing it waited for was a response to a
+      // resize. Destroying the card then makes WebKit report a `ResizeObserver
+      // loop` error later, in whichever test runs next.
+      //
+      // `flushPromises` waits on a timer, which the browser runs only after
+      // the update. A faked timer never runs, so a test that fakes timers must
+      // restore them in `afterEach` (which runs before this), not in an
+      // `onTestFinished` registered before the card was mounted (which runs
+      // after this).
+      //
       // See: https://github.com/dermotduffy/advanced-camera-card/issues/2939
       await flushPromises();
       this._onTestFinished();
