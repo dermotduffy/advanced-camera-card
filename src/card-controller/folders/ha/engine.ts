@@ -12,6 +12,7 @@ import {
   type Parser,
 } from '../../../config/schema/folders';
 import { getViewItemsFromBrowseMediaArray } from '../../../ha/browse-media/browse-media-to-view-media';
+import { filterFoldersByCursor } from '../../../ha/browse-media/cursor-filter';
 import {
   BrowseMediaViewFolder,
   getBrowseMediaSortKey,
@@ -32,7 +33,12 @@ import { isMediaWithinDates } from '../../../ha/browse-media/within-dates';
 import { getMediaDownloadPath } from '../../../ha/download';
 import { HA_MEDIA_SOURCE_ROOT } from '../../../ha/media-source';
 import type { HomeAssistant } from '../../../ha/types';
-import { QuerySource, sortByKeyWithLimit, type Limited } from '../../../query-source.js';
+import {
+  getItemsPastCursor,
+  QuerySource,
+  sortByKeyWithLimit,
+  type Limited,
+} from '../../../query-source.js';
 import type { Endpoint } from '../../../types';
 import type { ViewFolder, ViewItem, ViewMedia } from '../../../view/item';
 import { ViewItemClassifier } from '../../../view/item-classifier';
@@ -299,6 +305,12 @@ export class HAFoldersEngine implements FoldersEngine {
     const getFolderStartTime = (
       folder: RichBrowseMedia<BrowseMediaMetadata>,
     ): Date | null => folderStartTimes.get(folder) ?? null;
+    const getFolderEndTime = (
+      folder: RichBrowseMedia<BrowseMediaMetadata>,
+    ): Date | null => folder._metadata?.endTime ?? null;
+
+    const order = query.order ?? 'newest-first';
+    const cursor = query.cursor;
 
     // The config for opening a folder whose children are at `levels[index]`. A
     // query path that ends with a folder has no level below that folder, so
@@ -345,26 +357,37 @@ export class HAFoldersEngine implements FoldersEngine {
         }),
         ...(level &&
           !isLastLevel && {
-            // Skip opening folders that cannot hold media in the desired time
-            // range. A folder without a date in its own title is always opened
-            // to fetch its contents and directly check their dates.
-            childrenFilter: (folders) =>
-              filterFoldersByTimeRange(
+            // Open only the folders that may hold media in the desired time range
+            // and after the cursor. A folder without a date in its own title is
+            // always opened to fetch its contents and directly check their
+            // dates.
+            childrenFilter: (folders) => {
+              const inRange = filterFoldersByTimeRange(
                 folders,
                 query,
                 getFolderStartTime,
-                (folder) => folder._metadata?.endTime ?? null,
-              ),
+                getFolderEndTime,
+              );
+              return cursor
+                ? filterFoldersByCursor(
+                    inRange,
+                    cursor,
+                    order,
+                    getFolderStartTime,
+                    getFolderEndTime,
+                  )
+                : inRange;
+            },
             next: (folder) => createConfig(index + 1, folder._metadata?.endTime),
           }),
         // The children of the last level are filtered here, so that the walker
         // counts only what is returned.
         ...(isLastLevel && {
-          childrenFilter: (children) =>
+          childrenFilter: (children) => {
             // Remove images that are thumbnails of media in this folder. Media
             // in other folders is not considered, as the walker may never open
             // the folder that holds it.
-            this._thumbnailMetadataGenerator
+            const validResults = this._thumbnailMetadataGenerator
               .removeThumbnailsOfOtherMedia(children)
               // Folders and undated media cannot be placed within a time range,
               // so are not returned when one is specified.
@@ -373,7 +396,11 @@ export class HAFoldersEngine implements FoldersEngine {
                   (!query.start && !query.end) ||
                   (!media.can_expand &&
                     isMediaWithinDates(media, query.start, query.end)),
-              ),
+              );
+            return cursor
+              ? getItemsPastCursor(validResults, getBrowseMediaSortKey, cursor, order)
+              : validResults;
+          },
         }),
       };
     };

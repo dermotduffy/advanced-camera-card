@@ -25,7 +25,7 @@ import {
 } from '../../../../src/ha/browse-media/types';
 import { getMediaDownloadPath } from '../../../../src/ha/download';
 import { homeAssistantWSRequest } from '../../../../src/ha/ws-request';
-import { QuerySource } from '../../../../src/query-source';
+import { QuerySource, type SortKey } from '../../../../src/query-source';
 import type { Endpoint } from '../../../../src/types';
 import { ViewFolder, ViewMedia, type ViewItem } from '../../../../src/view/item';
 import { ViewItemClassifier } from '../../../../src/view/item-classifier';
@@ -1416,6 +1416,63 @@ describe('HAFoldersEngine', () => {
 
         expect(getOpened()).toEqual(['2026-11-09', '2026-11-10']);
         expect(getContentIDs(results)).toEqual([`${DEVICE}/2026-11-09/recording`]);
+      });
+
+      describe('with a cursor', () => {
+        const getRecordingKey = (day: string): SortKey => ({
+          startTime: new Date(`${day}T22:18:51`),
+          isFolder: false,
+          id: `${DEVICE}/${day}/recording`,
+        });
+
+        it('should open only the folders needed for media older than the cursor', async () => {
+          const getOpened = mockDays(days);
+          const engine = new HAFoldersEngine(templateManager);
+
+          const results = await engine.expandFolder(createHASS(), {
+            ...createDefaultQuery(engine, createRecorderFolder()),
+            limit: 2,
+            cursor: getRecordingKey('2026-11-11'),
+          });
+
+          expect(getOpened()).toEqual(['2026-11-09', '2026-11-10', '2026-11-11']);
+          expect(getContentIDs(results)).toEqual([
+            `${DEVICE}/2026-11-10/recording`,
+            `${DEVICE}/2026-11-09/recording`,
+          ]);
+        });
+
+        it('should open only the folders needed for media newer than the cursor', async () => {
+          const getOpened = mockDays(days);
+          const engine = new HAFoldersEngine(templateManager);
+
+          const results = await engine.expandFolder(createHASS(), {
+            ...createDefaultQuery(engine, createRecorderFolder()),
+            limit: 2,
+            order: 'oldest-first',
+            cursor: getRecordingKey('2026-09-13'),
+          });
+
+          expect(getOpened()).toEqual(['2026-09-13', '2026-09-14', '2026-09-15']);
+          expect(getContentIDs(results)).toEqual([
+            `${DEVICE}/2026-09-14/recording`,
+            `${DEVICE}/2026-09-15/recording`,
+          ]);
+        });
+
+        it('should open only folders without a date for media older than a cursor without a start time', async () => {
+          const getOpened = mockDays(['2026-11-11', '2026-11-12', 'Favorites']);
+          const engine = new HAFoldersEngine(templateManager);
+
+          const results = await engine.expandFolder(createHASS(), {
+            ...createDefaultQuery(engine, createRecorderFolder()),
+            limit: 2,
+            cursor: { startTime: null, isFolder: false, id: 'cursor' },
+          });
+
+          expect(getOpened()).toEqual(['Favorites']);
+          expect(results).toEqual([]);
+        });
       });
 
       it('should not count a thumbnail of other media towards the limit', async () => {
