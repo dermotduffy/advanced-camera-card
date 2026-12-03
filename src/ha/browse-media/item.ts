@@ -2,6 +2,7 @@ import { format } from 'date-fns';
 
 import type { FolderPathLevel } from '../../card-controller/folders/types';
 import type { FolderConfig } from '../../config/schema/folders';
+import type { SortKey } from '../../query-source';
 import { formatDateTime } from '../../utils/date/localized';
 import {
   ViewFolder,
@@ -43,6 +44,32 @@ const getIcon = (mediaClass: string): string | null => {
   return mediaClassBrowserSettings[mediaClass]?.icon ?? null;
 };
 
+/**
+ * Files from one camera that start in the same second get the same ID, so that
+ * they show as one event (e.g. the movie and image of one motionEye event).
+ */
+const getViewMediaID = (
+  browseMedia: RichBrowseMedia<BrowseMediaMetadata | undefined>,
+  cameraID: string | null,
+): string =>
+  browseMedia._metadata?.startTime && cameraID
+    ? `${cameraID}/${format(browseMedia._metadata.startTime, 'yyyy-MM-dd HH:mm:ss')}`
+    : browseMedia.media_content_id;
+
+/**
+ * Media takes its view media's ID, so that engines drop the same duplicates as
+ * the view.
+ */
+export const getBrowseMediaSortKey = (
+  browseMedia: RichBrowseMedia<BrowseMediaMetadata>,
+): SortKey & { id: string } => ({
+  startTime: browseMedia._metadata?.startTime ?? null,
+  isFolder: browseMedia.can_expand,
+  id: browseMedia.can_expand
+    ? browseMedia.media_content_id
+    : getViewMediaID(browseMedia, browseMedia._metadata?.cameraID ?? null),
+});
+
 export class BrowseMediaEventViewMedia extends ViewMedia implements EventViewMedia {
   private _browseMedia: RichBrowseMedia<BrowseMediaMetadata | undefined>;
   private _id: string;
@@ -60,15 +87,7 @@ export class BrowseMediaEventViewMedia extends ViewMedia implements EventViewMed
     this._browseMedia = browseMedia;
     this._icon = getIcon(browseMedia.media_class);
 
-    // Generate a custom ID that uses the start time (to allow multiple
-    // BrowseMedia objects (e.g. images and movies) to be de-duplicated).
-    this._id =
-      browseMedia._metadata?.startTime && this._cameraID
-        ? `${this._cameraID}/${format(
-            browseMedia._metadata.startTime,
-            'yyyy-MM-dd HH:mm:ss',
-          )}`
-        : browseMedia.media_content_id;
+    this._id = getViewMediaID(browseMedia, this._cameraID);
   }
 
   public getStartTime(): Date | null {

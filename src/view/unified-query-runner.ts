@@ -3,10 +3,11 @@ import type { FoldersManager } from '../card-controller/folders/manager';
 import {
   getClosestItems,
   getFurthestItem,
-  getNewestItems,
+  getViewItemSortKey,
   sortItems,
 } from '../card-controller/view/sort';
 import type { ConditionStateManagerReadonlyInterface } from '../condition-trigger/conditions/types';
+import { sortByKeyWithLimit } from '../query-source';
 import type { ViewItem, ViewMedia } from '../view/item';
 import { ViewItemClassifier } from '../view/item-classifier';
 import type { QueryExtendDirection } from '../view/types';
@@ -53,7 +54,9 @@ export class UnifiedQueryRunner {
       // cut to it again. Only camera media is cut: folders do not currently
       // support limits.
       allItems.push(
-        ...(limit === null ? items ?? [] : getNewestItems(items ?? [], limit)),
+        ...(limit === null
+          ? items ?? []
+          : sortByKeyWithLimit(items ?? [], getViewItemSortKey, { limit })),
       );
     }
 

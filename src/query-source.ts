@@ -1,4 +1,4 @@
-import { orderBy } from 'lodash-es';
+import { orderBy, uniqBy } from 'lodash-es';
 
 import { QUERY_LIMIT_DEFAULT } from './const';
 import type { Severity } from './severity';
@@ -77,21 +77,46 @@ export const hasUnsupportedFilters = (
 };
 
 /**
- * A start time to sort by, where an item without one counts as the oldest.
+ * What a result is sorted by: start time, then folders before media, then ID.
+ * A query's `limit` keeps the newest or oldest results in this order, and the
+ * view layer lists items in the same order.
  */
-export const getStartTimeSortKey = (startTime: Date | null): number =>
-  startTime?.getTime() ?? -Infinity;
+export interface SortKey {
+  // A result without a start time counts as the oldest.
+  startTime: Date | null;
+  isFolder: boolean;
+
+  // Results with the same ID are duplicates, but results without an ID are not.
+  id: string | null;
+}
+
+/**
+ * Sort items oldest first, keeping only the first of items with the same ID.
+ */
+export const sortByKey = <T>(items: T[], getSortKey: (item: T) => SortKey): T[] =>
+  orderBy(
+    uniqBy(
+      items.map((item) => ({ item, key: getSortKey(item) })),
+      ({ item, key }) => key.id ?? item,
+    ),
+    [
+      ({ key }) => key.startTime?.getTime() ?? -Infinity,
+      ({ key }) => (key.isFolder ? 0 : 1),
+      ({ key }) => key.id ?? '',
+    ],
+  ).map(({ item }) => item);
 
 /**
  * The newest or oldest of `items`, as `query` orders and limits them.
  */
-export const sortAndCutToLimit = <T>(
+export const sortByKeyWithLimit = <T>(
   items: T[],
-  getStartTime: (item: T) => Date | null,
+  getSortKey: (item: T) => SortKey,
   query: Partial<LimitedDataQuery>,
-): T[] =>
-  orderBy(
-    items,
-    (item) => getStartTimeSortKey(getStartTime(item)),
-    query.order === 'oldest-first' ? 'asc' : 'desc',
-  ).slice(0, query.limit ?? QUERY_LIMIT_DEFAULT);
+): T[] => {
+  const sorted = sortByKey(items, getSortKey);
+  return (query.order === 'oldest-first' ? sorted : sorted.reverse()).slice(
+    0,
+    query.limit ?? QUERY_LIMIT_DEFAULT,
+  );
+};
