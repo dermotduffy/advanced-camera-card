@@ -298,6 +298,11 @@
             "none": "Nincs",
             "right": "Jobb oldali fiók"
           },
+          "order": "Sorrend",
+          "orders": {
+            "newest-first": "Legújabb elöl",
+            "oldest-first": "Legrégebbi elöl"
+          },
           "show_download_control": "Letöltési gomb megjelenítése",
           "show_favorite_control": "Kedvencnek jelölő gomb megjelenítése",
           "show_info_control": "Információs gomb megjelenítése",

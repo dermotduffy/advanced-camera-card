@@ -15,6 +15,6 @@ export const getTimelineSectionForms = (): EditorForm[] => [
   },
   {
     basePath: ['timeline', 'controls'],
-    schema: [getThumbnailsSchema({ includeMode: true })],
+    schema: [getThumbnailsSchema({ includeCarouselFields: true })],
   },
 ];

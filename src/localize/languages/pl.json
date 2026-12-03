@@ -236,6 +236,11 @@
             "none": "Brak miniatur",
             "right": "Miniatury w szufladzie po prawej"
           },
+          "order": "Kolejność",
+          "orders": {
+            "newest-first": "Najnowsze najpierw",
+            "oldest-first": "Najstarsze najpierw"
+          },
           "show_download_control": "Pokaż przycisk pobierania na miniaturach",
           "show_favorite_control": "Pokaż przycisk ulubionych na miniaturach",
           "show_timeline_control": "Pokaż przycisk osi czasu na miniaturach",

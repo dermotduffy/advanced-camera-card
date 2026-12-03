@@ -120,6 +120,13 @@
             "top-right": "Oben rechts"
           }
         },
+        "thumbnails": {
+          "order": "Reihenfolge",
+          "orders": {
+            "newest-first": "Neueste zuerst",
+            "oldest-first": "Älteste zuerst"
+          }
+        },
         "timeline": {
           "pan_mode": "Standard Pan Modus",
           "pan_modes": {

@@ -298,6 +298,11 @@
             "none": "Нема",
             "right": "Десна фиока"
           },
+          "order": "Редослед",
+          "orders": {
+            "newest-first": "Најновије прво",
+            "oldest-first": "Најстарије прво"
+          },
           "show_download_control": "Прикажи контролу за преузимање",
           "show_favorite_control": "Прикажи контролу за омиљено",
           "show_info_control": "Прикажи контролу за информације",

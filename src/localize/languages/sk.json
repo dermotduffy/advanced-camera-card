@@ -295,6 +295,11 @@
             "none": "Žiadny",
             "right": "Panel vpravo"
           },
+          "order": "Poradie",
+          "orders": {
+            "newest-first": "Najnovšie ako prvé",
+            "oldest-first": "Najstaršie ako prvé"
+          },
           "show_download_control": "Zobraziť ovládanie sťahovania",
           "show_favorite_control": "Zobraziť ovládanie obľúbených",
           "show_info_control": "Zobraziť ovládanie informácií",
