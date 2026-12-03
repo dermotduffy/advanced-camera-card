@@ -1,4 +1,5 @@
 import Panzoom, {
+  type CurrentValues,
   type PanzoomEventDetail,
   type PanzoomObject,
 } from '@dermotduffy/panzoom';
@@ -79,10 +80,6 @@ export class ZoomController {
   // Unset at scale 1, where there is nothing to pan.
   private _userPan: Point | null = null;
 
-  // Counts the configured pans queued for the next frame, so that a later one,
-  // or a resize that pans at once, makes an earlier one stale.
-  private _configPanRequest = 0;
-
   // The width/height ratio of the loaded media, and the signal that retires it.
   private _mediaAspectRatio: number | null = null;
   private _mediaSignal: AbortSignal | null = null;
@@ -105,26 +102,24 @@ export class ZoomController {
   // A resize, or a new picture shape, changes the size that pan percentages
   // are measured against, so the pan is re-derived at the new size (from the
   // card's percentages or the user's depending on who moved last).
-  private _updateForNewSize(options?: { resize?: boolean }): void {
+  private _updateForNewSize(): void {
     const panzoom = this._panzoom;
     if (!panzoom) {
       return;
     }
 
     if (this._userAdjusted) {
-      this._updateBasedOnUserPan(panzoom, options);
+      this._updateBasedOnUserPan(panzoom);
     } else {
-      this._updateBasedOnConfig(options);
+      this._updateBasedOnConfig({ animate: false });
     }
   }
 
-  private _debouncedResizeUpdater = throttle(
-    () => this._updateForNewSize({ resize: true }),
-    50,
-  );
-  private _debouncedPictureUpdater = throttle(() => this._updateForNewSize(), 50);
-
-  private _resizeObserver = new ResizeObserver(this._debouncedResizeUpdater);
+  // The browser calls a ResizeObserver after it lays out a new size and before
+  // it paints it, so a pan re-derived in the callback is painted with that
+  // size. A throttle would delay some calls until after the paint, which shows
+  // the picture at the new size with the pan for the old size.
+  private _resizeObserver = new ResizeObserver(() => this._updateForNewSize());
 
   private _events = isHoverableDevice()
     ? {
@@ -246,6 +241,10 @@ export class ZoomController {
       // Panzoom's default of `none` would stop the dashboard scrolling, see:
       // https://github.com/dermotduffy/advanced-camera-card/issues/1181
       touchAction: UNZOOMED_TOUCH_ACTION,
+
+      // Panzoom and `_flushPanzoomTransform` both write the transform through
+      // `_writeTransform`, so its format is defined once.
+      setTransform: (_element, values) => this._writeTransform(values),
 
       // Set the initial pan/zoom values to avoid an initial unzoomed view.
       ...(config && converted && { startX: converted.x }),
@@ -415,10 +414,7 @@ export class ZoomController {
   // Re-derives the user's pan for the current element size, at the scale they
   // chose (panzoom's scale does not depend on the element size, so that is left
   // untouched).
-  private _updateBasedOnUserPan(
-    panzoom: PanzoomObject,
-    options?: { resize?: boolean },
-  ): void {
+  private _updateBasedOnUserPan(panzoom: PanzoomObject): void {
     if (!this._userPan) {
       return;
     }
@@ -433,25 +429,23 @@ export class ZoomController {
     }
 
     panzoom.pan(converted.x, converted.y, { animate: false });
-    if (options?.resize) {
-      this._writeTransformNow(panzoom);
-    }
+    this._flushPanzoomTransform(panzoom);
   }
 
-  // Panzoom writes each change on the next animation frame. After a resize that
-  // frame would show the new size at the old pan (e.g. a zoomed picture jumps
-  // when leaving fullscreen), so the resize path also writes the transform at
-  // once, as Panzoom writes it.
-  private _writeTransformNow(panzoom: PanzoomObject): void {
-    const pan = panzoom.getPan();
-    panzoom.setStyle('transition', 'none');
-    panzoom.setStyle(
-      'transform',
-      `scale(${panzoom.getScale()}) translate(${pan.x}px, ${pan.y}px)`,
-    );
+  private _writeTransform({ x, y, scale }: CurrentValues): void {
+    this._element.style.transform = `scale(${scale}) translate(${x}px, ${y}px)`;
   }
 
-  private _updateBasedOnConfig(options?: { resize?: boolean }): void {
+  // Panzoom writes a change on its next animation frame, after the browser has
+  // painted a new size with the old zoom and pan (e.g. a zoomed picture jumps
+  // when leaving fullscreen). The controller flushes that write into the frame
+  // that paints the new size.
+  private _flushPanzoomTransform(panzoom: PanzoomObject): void {
+    this._element.style.transition = 'none';
+    this._writeTransform({ ...panzoom.getPan(), scale: panzoom.getScale() });
+  }
+
+  private _updateBasedOnConfig(options?: { animate?: boolean }): void {
     const panzoom = this._panzoom;
     if (!panzoom) {
       return;
@@ -465,18 +459,7 @@ export class ZoomController {
 
     const config = this._getConfigToUse();
     const desiredScale = config?.zoom ?? ZOOM_DEFAULT_SCALE;
-
-    // Transform won't exist (will be null) if the desired scale has no zoom
-    // (i.e. is 1), in which case there is nothing to pan and dead center is
-    // correct.
-    const converted = this._convertPercentToXYPan(
-      config?.pan?.x ?? ZOOM_DEFAULT_PAN_X,
-      config?.pan?.y ?? ZOOM_DEFAULT_PAN_Y,
-      desiredScale,
-    );
-
-    const x = converted?.x ?? 0;
-    const y = converted?.y ?? 0;
+    const { x, y } = this._getConfigPan(config);
 
     // Verify there is a material change in the pan/zoom settings before acting.
     if (
@@ -491,46 +474,56 @@ export class ZoomController {
       return;
     }
 
-    // A resize at an unchanged scale only re-derives the pan for the new size:
-    // apply it in this frame and without animation, so the picture does not
-    // first show at the old pan and then slide into place.
-    if (
-      options?.resize &&
-      arefloatsApproximatelyEqual(panzoom.getScale(), desiredScale, ZOOM_PRECISION)
-    ) {
-      // A pan still queued for the old size would slide the picture back.
-      this._configPanRequest++;
-      panzoom.pan(x, y, { animate: false });
-      this._contain(panzoom);
-      this._writeTransformNow(panzoom);
-      return;
-    }
-
     panzoom.zoom(desiredScale, {
       // Zoom is stepped, not animated. If it is animated, there is interaction
       // between the zoom and the pan below, and the pan would need to be
       // delayed until after the zoom is complete.
       animate: false,
     });
+
+    if (!(options?.animate ?? true)) {
+      // Panzoom applies its start pan from a timer, which may not have run yet
+      // and would undo the pan below. Setting the start pan to this same pan
+      // makes that timer change nothing.
+      panzoom.setOptions({ startX: x, startY: y });
+      panzoom.pan(x, y, { animate: false });
+      this._flushPanzoomTransform(panzoom);
+      return;
+    }
+
     this._contain(panzoom);
 
     // The controller requests the pan a frame later so that the zoom steps
     // rather than animates: Panzoom writes each change on the next animation
     // frame, and the browser animates a zoom written in the same frame as an
     // animated pan.
-    const request = ++this._configPanRequest;
     window.requestAnimationFrame(() => {
-      // Protect against deactivation, and against a resize that has already
-      // panned for the new size.
-      if (this._panzoom !== panzoom || request !== this._configPanRequest) {
+      // Protect against deactivation.
+      if (this._panzoom !== panzoom) {
         return;
       }
 
-      panzoom.pan(x, y, {
+      const pan = this._getConfigPan(config);
+      panzoom.pan(pan.x, pan.y, {
         animate: true,
         duration: 100,
       });
     });
+  }
+
+  // The pan of a configured zoom in Panzoom's pixels, at the element's current
+  // size and picture shape.
+  private _getConfigPan(config: PartialZoomSettings | null): Point {
+    const converted = this._convertPercentToXYPan(
+      config?.pan?.x ?? ZOOM_DEFAULT_PAN_X,
+      config?.pan?.y ?? ZOOM_DEFAULT_PAN_Y,
+      config?.zoom ?? ZOOM_DEFAULT_SCALE,
+    );
+
+    // Transform won't exist (will be null) if the desired scale has no zoom
+    // (i.e. is 1), in which case there is nothing to pan and dead center is
+    // correct.
+    return converted ?? { x: 0, y: 0 };
   }
 
   /**
@@ -577,7 +570,7 @@ export class ZoomController {
       return;
     }
     this._pictureAspectRatio = ratio;
-    this._debouncedPictureUpdater();
+    this._updateForNewSize();
   }
 
   // The picture's size at scale 1, contained within the element.
