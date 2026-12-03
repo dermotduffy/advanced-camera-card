@@ -1,32 +1,16 @@
-import { orderBy, uniqBy } from 'lodash-es';
-
-import { getStartTimeSortKey } from '../../query-source';
+import { sortByKey, type SortKey } from '../../query-source';
 import type { ViewItem } from '../../view/item';
 import { ViewItemClassifier } from '../../view/item-classifier';
 import type { QueryExtendDirection } from '../../view/types';
 
-/**
- * Sort items oldest first by when they start. An item without a start sorts as
- * the oldest. When the time is the same, folders come before media, after which
- * items are ordered by ID.
- */
-export const sortItems = <T extends ViewItem>(itemArray: T[]): T[] => {
-  return orderBy(
-    // Ensure uniqueness by the ID (if specified), otherwise all elements
-    // are assumed to be unique.
-    uniqBy(itemArray, (item) => item.getID() ?? item),
+export const getViewItemSortKey = (item: ViewItem): SortKey => ({
+  startTime: item.getStartTime(),
+  isFolder: ViewItemClassifier.isFolder(item),
+  id: item.getID(),
+});
 
-    [
-      (item) => getStartTimeSortKey(item.getStartTime()),
-      (item) => (ViewItemClassifier.isFolder(item) ? 0 : 1),
-      (item) => item.getID() ?? '',
-    ],
-    ['asc', 'asc', 'asc'],
-  );
-};
-
-export const getNewestItems = <T extends ViewItem>(items: T[], count: number): T[] =>
-  sortItems(items).slice(-count);
+export const sortItems = <T extends ViewItem>(itemArray: T[]): T[] =>
+  sortByKey(itemArray, getViewItemSortKey);
 
 /**
  * The `count` items closest to `target` that are either earlier or later, or all

@@ -61,6 +61,19 @@ describe('createOpeningOrder', () => {
     expect(openingOrder.canStopOpening([newer, newest, older], isCountable)).toBe(true);
   });
 
+  it('should count an image and a movie from the same second as one', () => {
+    const openingOrder = createOpeningOrder(createQuery({ limit: 2 }));
+    assert(openingOrder);
+
+    const startTime = new Date('2026-11-28T13:00:00');
+    expect(
+      openingOrder.canStopOpening(
+        [createMedia(startTime, 'image'), createMedia(startTime, 'movie')],
+        () => true,
+      ),
+    ).toBe(false);
+  });
+
   it('should count unique media', () => {
     const openingOrder = createOpeningOrder(createQuery({ limit: 2 }));
     assert(openingOrder);

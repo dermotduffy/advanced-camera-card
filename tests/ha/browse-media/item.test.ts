@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   BrowseMediaEventViewMedia,
   BrowseMediaViewFolder,
+  getBrowseMediaSortKey,
 } from '../../../src/ha/browse-media/item';
 import { ViewMediaType } from '../../../src/view/item';
 import {
@@ -12,6 +13,61 @@ import {
   createRichBrowseMedia,
   stubDateTimeLocale,
 } from '../../test-utils';
+
+describe('getBrowseMediaSortKey', () => {
+  const startTime = new Date('2025-05-05T07:46:00Z');
+
+  it('should use the view media ID for media with a camera and start time', () => {
+    const browseMedia = createRichBrowseMedia({
+      media_content_id: 'media_content_id',
+      _metadata: { startTime, cameraID: 'camera.office' },
+    });
+
+    expect(getBrowseMediaSortKey(browseMedia)).toEqual({
+      startTime,
+      isFolder: false,
+      id: new BrowseMediaEventViewMedia(ViewMediaType.Clip, browseMedia).getID(),
+    });
+    expect(getBrowseMediaSortKey(browseMedia).id).not.toBe('media_content_id');
+  });
+
+  it('should use the content ID for media without a camera', () => {
+    expect(
+      getBrowseMediaSortKey(
+        createRichBrowseMedia({
+          media_content_id: 'media_content_id',
+          _metadata: { startTime },
+        }),
+      ),
+    ).toEqual({ startTime, isFolder: false, id: 'media_content_id' });
+  });
+
+  it('should use the content ID for media without a start time', () => {
+    expect(
+      getBrowseMediaSortKey(
+        createRichBrowseMedia({
+          media_content_id: 'media_content_id',
+          _metadata: { cameraID: 'camera.office' },
+        }),
+      ),
+    ).toEqual({ startTime: null, isFolder: false, id: 'media_content_id' });
+  });
+
+  it('should use the content ID for a folder', () => {
+    const browseMedia = createRichBrowseMedia({
+      media_content_id: 'media_content_id',
+      can_expand: true,
+      _metadata: { startTime, cameraID: 'camera.office' },
+    });
+
+    expect(getBrowseMediaSortKey(browseMedia)).toEqual({
+      startTime,
+      isFolder: true,
+      id: new BrowseMediaViewFolder(createFolder(), [], browseMedia).getID(),
+    });
+    expect(getBrowseMediaSortKey(browseMedia).id).toBe('media_content_id');
+  });
+});
 
 describe('BrowseMediaEventViewMedia', () => {
   describe('should set cameraID', () => {

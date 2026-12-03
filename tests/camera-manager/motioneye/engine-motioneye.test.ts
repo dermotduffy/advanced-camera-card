@@ -1194,6 +1194,38 @@ describe('MotionEyeCameraManagerEngine', () => {
       );
       expect(getTitles(result)).toEqual(['21-00-00.mp4']);
     });
+
+    it('should count a movie and an image from the same second as one towards the limit', async () => {
+      const IMAGES_DAY_14 = `${IMAGES_ROOT}/2026-03-14`;
+      const engine = createEngine();
+      const store = await createMotionEyeStore(engine);
+      mockBrowseMediaTree({
+        [MOVIES_ROOT]: createDirectory(MOVIES_ROOT, 'movies', [
+          createDirectory(DAY_13, '2026-03-13', []),
+          createDirectory(DAY_14, '2026-03-14', []),
+        ]),
+        [DAY_13]: createDirectory(DAY_13, '2026-03-13', [
+          createMovie(`${DAY_13}/a`, '10-00-00.mp4'),
+        ]),
+        [DAY_14]: createDirectory(DAY_14, '2026-03-14', [
+          createMovie(`${DAY_14}/a`, '21-00-00.mp4'),
+        ]),
+        [IMAGES_ROOT]: createDirectory(IMAGES_ROOT, 'images', [
+          createDirectory(IMAGES_DAY_14, '2026-03-14', []),
+        ]),
+        [IMAGES_DAY_14]: createDirectory(IMAGES_DAY_14, '2026-03-14', [
+          createImage(`${IMAGES_DAY_14}/a`, '21-00-00.jpg'),
+        ]),
+      });
+
+      const result = await engine.getEvents(
+        createHASS(),
+        store,
+        createDefaultEventQuery({ limit: 2 }),
+      );
+
+      expect(getTitles(result)).toEqual(['21-00-00.mp4', '10-00-00.mp4']);
+    });
   });
 
   describe('generateMediaFromEvents', () => {

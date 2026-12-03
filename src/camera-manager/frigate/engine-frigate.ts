@@ -10,7 +10,7 @@ import type { HomeAssistant } from '../../ha/types';
 import {
   hasUnsupportedFilters,
   QuerySource,
-  sortAndCutToLimit,
+  sortByKeyWithLimit,
   type Limited,
 } from '../../query-source.js';
 import type { Endpoint } from '../../types';
@@ -84,6 +84,7 @@ import {
   type FrigateRecordingSegmentsQueryResults,
   type FrigateReviewQueryResults,
 } from './types';
+import { getRecordingID } from './util';
 import { FrigateEventWatcher, FrigateReviewWatcher } from './watcher';
 
 const EVENT_REQUEST_CACHE_MAX_AGE_SECONDS = 60;
@@ -694,9 +695,13 @@ export class FrigateCameraManagerEngine
       if (query.limit !== undefined) {
         // Frigate does not natively support a way to limit recording searches so
         // this simulates it.
-        recordings = sortAndCutToLimit(
+        recordings = sortByKeyWithLimit(
           recordings,
-          (recording) => recording.startTime,
+          (recording) => ({
+            startTime: recording.startTime,
+            isFolder: false,
+            id: getRecordingID(cameraConfig, recording),
+          }),
           query,
         );
       }
