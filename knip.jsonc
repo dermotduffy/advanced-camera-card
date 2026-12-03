@@ -1,8 +1,14 @@
 {
   "$schema": "./node_modules/knip/schema-jsonc.json",
 
-  // Vendored docsify assets, loaded by `<script src>` tags in `docs/index.html`.
-  "ignore": ["docs/js/**"],
+  "ignore": [
+    // Vendored docsify assets, loaded by `<script src>` tags in `docs/index.html`.
+    "docs/js/**",
+
+    // The browser tests' service worker, which the browser loads by URL. See
+    // `tests/browser/mock-service-worker.ts`.
+    "tests/browser/public/mock-service-worker.js",
+  ],
 
   // A TypeScript language-service plugin supplied by the `runem.lit-plugin` editor
   // extension rather than by `package.json`.

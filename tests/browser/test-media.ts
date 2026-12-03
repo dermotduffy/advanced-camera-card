@@ -3,6 +3,7 @@ import { setupWorker } from 'msw/browser';
 import { beforeAll } from 'vitest';
 
 import { createFixtureURL, SNAPSHOT_FIXTURE_FILENAME } from './fixtures';
+import { startMockServiceWorker } from './mock-service-worker';
 
 const HTTP_NOT_FOUND = 404;
 const HTTP_OK = 200;
@@ -203,20 +204,7 @@ const worker = setupWorker(
  */
 export const useTestMedia = (): void => {
   beforeAll(async () => {
-    await worker.start({
-      // Everything the page loads for itself -- modules, styles, the fixture
-      // above -- is left alone.
-      onUnhandledRequest: 'bypass',
-      quiet: true,
-
-      // A worker script URL unique to this page, so that each test file
-      // installs a new worker rather than reusing the one an earlier file
-      // installed. Firefox does not send a page's requests to a worker that was
-      // already running when the page loaded, even though the page reports that
-      // worker as its controller. A newly installed worker takes control of
-      // every page open at that moment, this one included.
-      serviceWorker: { url: `/mockServiceWorker.js?page=${crypto.randomUUID()}` },
-    });
+    await startMockServiceWorker(worker);
     inUse = true;
 
     // Check that this page's requests do reach the worker. Without it, a camera
