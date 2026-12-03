@@ -12,6 +12,7 @@ import {
 } from './dom';
 import type { FakeEntityOptions, FakeHASS } from './fake-hass';
 import { defineHAElementStubs } from './ha-element-stubs';
+import { flushPromises } from './test-utils';
 
 // Home Assistant's masonry columns are `max-width: 500px`, so this is the width
 // a card usually gets. The card derives height from the media it is showing.
@@ -48,29 +49,6 @@ const reportIfNeverHappens = (
   return () => {
     happened = true;
   };
-};
-
-/**
- * Resolves in a task of its own, which the browser starts only once any
- * rendering update in progress has finished.
- *
- * A wait met inside a `ResizeObserver` callback resumes the test on that
- * callback's microtasks, partway through the browser's rendering update. A
- * test ending there would destroy its card while the browser is still
- * delivering resizes to it. WebKit then reports a `ResizeObserver loop` error
- * at its next rendering update: in whichever test comes next.
- *
- * A message rather than a timer, since a timer may be one the test has faked.
- *
- * See: https://github.com/dermotduffy/advanced-camera-card/issues/2939
- */
-const waitForNextTask = async (): Promise<void> => {
-  const channel = new MessageChannel();
-  await new Promise<void>((resolve) => {
-    channel.port1.onmessage = () => resolve();
-    channel.port2.postMessage(null);
-  });
-  channel.port1.close();
 };
 
 /**
@@ -489,7 +467,15 @@ export class MountedCard {
     this._toleratedConsoleErrors = options?.toleratedConsoleErrors ?? [];
 
     onTestFinished(async () => {
-      await waitForNextTask();
+      // A wait met inside a `ResizeObserver` callback resumes the test partway
+      // through the browser's rendering update. Destroying the card there
+      // leaves WebKit to report a `ResizeObserver loop` error in whichever test
+      // comes next. A timer callback runs only once that update has finished,
+      // so a test that fakes timers must restore them in `afterEach` (which
+      // runs before this), not in an `onTestFinished` registered before the
+      // card (which runs after).
+      // See: https://github.com/dermotduffy/advanced-camera-card/issues/2939
+      await flushPromises();
       this._onTestFinished();
     });
   }
