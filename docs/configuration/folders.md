@@ -276,6 +276,8 @@ Multiple `thumbnail` parsers may be specified. Each is applied in turn to media
 that does not yet have a thumbnail, so a later parser acts as a fallback for
 media an earlier one did not match.
 
+An image that serves as the thumbnail of media in the same folder is automatically hidden from inclusion in media views.
+
 > [!NOTE]
 > Folders may be given thumbnails in the same way as media, e.g. a folder named
 > `2026-08-28` is matched with an image named `2026-08-28.jpg` in the same
@@ -292,6 +294,15 @@ media an earlier one did not match.
 > so thumbnails may be kept in an entirely separate directory to the media they
 > depict if desired. That directory must be under a [Home Assistant media
 > directory](https://www.home-assistant.io/more-info/local-media/setup-media/#using-custom-folders). Resulting media must be an image.
+
+> [!IMPORTANT]
+> A thumbnail is only hidden when it is in the same folder as its media. If the
+> card also browses the folder that holds the thumbnails (e.g. a card showing
+> `front-door` with thumbnails in `front-door/thumbnails/`), each thumbnail is
+> also shown as media in its own right when that folder is navigated to. To
+> avoid this, either keep thumbnails somewhere the card does not browse, or exclude
+> them with a [matcher](#matchers) (see [worked
+> example](../examples.md?id=thumbnails-in-a-subfolder-of-the-media)).
 
 ###### Thumbnail examples
 
@@ -382,10 +393,19 @@ far back the timeline can show.
 Folders themselves (as distinct from the media within them), and media without
 any date, cannot be placed on the timeline, and are omitted.
 
+The [gallery](./media-gallery.md) loads media a page at a time (see
+[`media_chunk_size`](./performance.md)). Dated folders (folders whose titles are
+parsed as dates by the [`date` parser](#parser-date-startdate)) are opened
+newest first until there is a page's worth of media, and loading more opens
+folders as needed. Folders without a parsed date are always opened to find dated
+media within them. Folders and media without any date are shown after all dated
+media.
+
 > [!IMPORTANT]
-> For media to be shown on the timeline, ensure each folder's title (together
-> with the titles of the folders above it) give the date its media starts from,
-> and that no single media item lasts longer than 24 hours.
+> For media to be shown on the timeline, and in dated order in the gallery, ensure
+> each folder's title (together with the titles of the folders above it) give
+> the date its media starts from, and that no single media item lasts longer
+> than 24 hours.
 
 If your folders don't fit these assumptions and you can't change them (e.g.
 using an integration with a fixed structure), you can stop the card reading

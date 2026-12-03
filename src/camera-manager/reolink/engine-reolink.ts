@@ -1,9 +1,10 @@
 import { add, endOfDay, parse, startOfDay } from 'date-fns';
-import { uniqBy } from 'lodash-es';
 
 import type { HASSManagerReadonlyInterface } from '../../card-controller/hass/types';
 import type { CameraConfig } from '../../config/schema/cameras';
 import { getViewMediaFromBrowseMediaArray } from '../../ha/browse-media/browse-media-to-view-media';
+import { getBrowseMediaSortKey } from '../../ha/browse-media/item';
+import { createOpeningOrder } from '../../ha/browse-media/opening-order';
 import {
   BROWSE_MEDIA_CACHE_SECONDS,
   BrowseMediaCache,
@@ -23,7 +24,7 @@ import type { ResolvedMediaCache } from '../../ha/resolved-media';
 import type { HomeAssistant } from '../../ha/types';
 import {
   hasUnsupportedFilters,
-  sortAndCutToLimit,
+  sortByKeyWithLimit,
   type Limited,
 } from '../../query-source.js';
 import { allPromises } from '../../utils/basic';
@@ -31,10 +32,6 @@ import { formatISODate } from '../../utils/date/iso';
 import { isValidDate } from '../../utils/date/validity';
 import type { ViewMedia } from '../../view/item';
 import { BrowseMediaCameraManagerEngine } from '../browse-media/engine-browse-media';
-import {
-  createOpeningOrder,
-  getBrowseMediaStartTime,
-} from '../browse-media/opening-order';
 import type { Camera } from '../camera';
 import type { CameraManagerReadOnlyConfigStore } from '../store';
 import {
@@ -298,9 +295,9 @@ export class ReolinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
           )
         : [];
 
-      const sortedMedia = sortAndCutToLimit(
-        uniqBy(media, (media) => media.media_content_id),
-        getBrowseMediaStartTime,
+      const sortedMedia = sortByKeyWithLimit(
+        media,
+        getBrowseMediaSortKey,
         perCameraQuery,
       );
 

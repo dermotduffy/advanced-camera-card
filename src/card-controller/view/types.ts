@@ -58,7 +58,7 @@ export interface ViewFactoryOptions {
 
 // The kind of query to run again after a failure.
 export type QueryRetry =
-  | { type: 'new' }
+  | { type: 'new' | 'existing'; queryExecutorOptions?: QueryExecutorOptions }
   | { type: 'extend'; direction: QueryExtendDirection };
 
 export interface ViewManagerEpoch {
@@ -73,6 +73,8 @@ export interface ViewManagerInterface {
   getView(): View | null;
   hasView(): boolean;
   reset(): void;
+
+  getDefaultQueryLimit(): number;
 
   canSetViewDefault(): boolean;
   setViewDefault(options?: ViewFactoryOptions): void;

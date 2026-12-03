@@ -981,6 +981,33 @@ folders:
                 regex_replace('\.[^.]+$', '.jpg') }}
 ```
 
+#### Thumbnails in a subfolder of the media
+
+Thumbnails kept in a `thumbnails` folder inside the media folder, e.g.
+`front-door/clip.mp4` and `front-door/thumbnails/clip.jpg`. The card browses
+`front-door`, so it would also show the `thumbnails` folder. A matcher excludes
+the thumbnail folder, and the card still uses the images within it as
+thumbnails.
+
+```yaml
+type: custom:advanced-camera-card
+cameras:
+  - camera_entity: camera.office
+folders:
+  - type: ha
+    ha:
+      url: https://my-ha-instance.local/media-browser/browser/app%2Cmedia-source%3A%2F%2Fmedia_source/directory%2Cmedia-source%3A%2F%2Fmedia_source%2Flocal%2Ffront-door
+      path:
+        - matchers:
+            - type: template
+              value_template: "{{ acc.media.title != 'thumbnails' }}"
+          parsers:
+            - type: thumbnail
+              value_template: >-
+                media-source://media_source/local/front-door/thumbnails/{{
+                acc.media.title | regex_replace('\.[^.]+$', '.jpg') }}
+```
+
 #### Thumbnails served by a webserver
 
 A template may render an ordinary URL instead of a media source ID.

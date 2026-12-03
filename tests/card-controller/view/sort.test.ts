@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import {
   getClosestItems,
   getFurthestItem,
-  getNewestItems,
   sortItems,
 } from '../../../src/card-controller/view/sort.js';
 import { ViewFolder } from '../../../src/view/item.js';
@@ -64,7 +63,8 @@ describe('sortItems', () => {
 
   it('should sort folders before media that start at the same time', () => {
     const folder = new ViewFolder(createFolder(), [], {
-      id: 'folder',
+      // This ID sorts after the media's ID.
+      id: 'z-folder',
       startTime: media_1.getStartTime(),
     });
     expect(sortItems([media_1, folder])).toEqual([folder, media_1]);
@@ -92,18 +92,6 @@ describe('sortItems', () => {
     ]) {
       expect(sortItems(items)).toEqual(expected);
     }
-  });
-});
-
-describe('getNewestItems', () => {
-  it('should keep the newest items up to the count', () => {
-    const createMedia = (id: string, startTime: string) =>
-      new TestViewMedia({ id, startTime: new Date(startTime) });
-    const oldest = createMedia('oldest', '2026-11-30T08:00:00');
-    const middle = createMedia('middle', '2026-11-30T09:00:00');
-    const newest = createMedia('newest', '2026-11-30T10:00:00');
-
-    expect(getNewestItems([newest, oldest, middle], 2)).toEqual([middle, newest]);
   });
 });
 

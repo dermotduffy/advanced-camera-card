@@ -774,6 +774,29 @@ describe('ReolinkCameraManagerEngine', () => {
         });
       });
 
+      it('should count files from the same second as one towards the limit', async () => {
+        const engine = createPopulatedEngine();
+        const store = await createStoreWithReolinkCamera(engine);
+        mockBrowseMediaTree({
+          [TEST_CAMERAS.media_content_id]: TEST_CAMERAS,
+          [DAYS_ROOT]: createBrowseMediaFolder({
+            media_content_id: DAYS_ROOT,
+            children: [createDay(5, []), createDay(6, [])],
+          }),
+          [getDayID(5)]: createDay(5, ['10:00:00']),
+          [getDayID(6)]: createDay(6, ['09:00:00', '09:00:00 0:00:30']),
+        });
+
+        const results = await engine.getEvents(createHASS(), store, {
+          source: QuerySource.Camera,
+          type: QueryType.Event,
+          cameraIDs: new Set(['office']),
+          limit: 2,
+        });
+
+        expect(getTitles(results)).toEqual(['09:00:00', '10:00:00']);
+      });
+
       it('should open the day that a query without an end starts on', async () => {
         const engine = createPopulatedEngine();
         const store = await createStoreWithReolinkCamera(engine);

@@ -51,15 +51,17 @@ describe('UnifiedQueryTransformer', () => {
 
     it('should remove the time range from folder queries', () => {
       const folder = createFolder({ id: 'f1', title: 'Test' });
-      const query = new UnifiedQuery([
-        {
-          source: QuerySource.Folder,
-          folder,
-          path: [{}],
-          start: new Date('2024-06-01'),
-          end: new Date('2024-06-02'),
-        },
-      ]);
+      const query = new UnifiedQuery({
+        nodes: [
+          {
+            source: QuerySource.Folder,
+            folder,
+            path: [{}],
+            start: new Date('2024-06-01'),
+            end: new Date('2024-06-02'),
+          },
+        ],
+      });
 
       const stripped = UnifiedQueryTransformer.stripTimeRangeAndLimit(query);
 
@@ -90,9 +92,9 @@ describe('UnifiedQueryTransformer', () => {
 
     it('should apply a time range to folder queries', () => {
       const folder = createFolder({ id: 'f1', title: 'Test' });
-      const query = new UnifiedQuery([
-        { source: QuerySource.Folder, folder, path: [{}] },
-      ]);
+      const query = new UnifiedQuery({
+        nodes: [{ source: QuerySource.Folder, folder, path: [{}] }],
+      });
 
       const start = new Date('2024-06-01');
       const end = new Date('2024-06-02');
@@ -133,9 +135,9 @@ describe('UnifiedQueryTransformer', () => {
 
     it('should not affect folder queries', () => {
       const folder = createFolder({ id: 'f1', title: 'Test' });
-      const query = new UnifiedQuery([
-        { source: QuerySource.Folder, folder, path: [{}] },
-      ]);
+      const query = new UnifiedQuery({
+        nodes: [{ source: QuerySource.Folder, folder, path: [{}] }],
+      });
 
       const converted = UnifiedQueryTransformer.convertToClips(query);
       const node = converted.getNodes()[0];

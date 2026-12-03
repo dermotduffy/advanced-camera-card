@@ -86,7 +86,7 @@ export class ViewQueryExecutor {
       view.query,
       results,
       direction,
-      this._getLimit(),
+      this.getDefaultQueryLimit(),
       {
         // A fetch of later media reaches the present, so is made fresh: a cache
         // filled earlier cannot hold media that has arrived since.
@@ -173,7 +173,7 @@ export class ViewQueryExecutor {
     const cameraForQuery = view.isGrid() ? undefined : view.camera ?? undefined;
 
     const getDefaultQueryModifiers = async () => {
-      const options = { limit: this._getLimit() };
+      const options = { limit: this.getDefaultQueryLimit() };
       return await executeQuery(
         cameraForQuery
           ? builder.buildDefaultCameraQuery(cameraForQuery, options)
@@ -221,7 +221,7 @@ export class ViewQueryExecutor {
             builder.buildCameraMediaQuery('events', {
               cameraID: cameraForQuery,
               eventsSubtype: 'clips',
-              limit: this._getLimit(),
+              limit: this.getDefaultQueryLimit(),
             }),
           )),
         );
@@ -235,7 +235,7 @@ export class ViewQueryExecutor {
             builder.buildCameraMediaQuery('events', {
               cameraID: cameraForQuery,
               eventsSubtype: 'snapshots',
-              limit: this._getLimit(),
+              limit: this.getDefaultQueryLimit(),
             }),
           )),
         );
@@ -247,7 +247,7 @@ export class ViewQueryExecutor {
           ...(await executeQuery(
             builder.buildCameraMediaQuery('recordings', {
               cameraID: cameraForQuery,
-              limit: this._getLimit(),
+              limit: this.getDefaultQueryLimit(),
             }),
           )),
         );
@@ -259,7 +259,7 @@ export class ViewQueryExecutor {
           ...(await executeQuery(
             builder.buildCameraMediaQuery('reviews', {
               cameraID: cameraForQuery,
-              limit: this._getLimit(),
+              limit: this.getDefaultQueryLimit(),
             }),
           )),
         );
@@ -271,7 +271,12 @@ export class ViewQueryExecutor {
           .getFoldersManager()
           .getFolder(queryExecutorOptions?.folder);
         viewModifiers.push(
-          ...(await executeQuery(folder && builder.buildDefaultFolderQuery(folder.id))),
+          ...(await executeQuery(
+            folder &&
+              builder.buildDefaultFolderQuery(folder.id, {
+                limit: this.getDefaultQueryLimit(),
+              }),
+          )),
         );
         break;
       }
@@ -333,7 +338,7 @@ export class ViewQueryExecutor {
     return queryResults;
   }
 
-  private _getLimit(): number {
+  public getDefaultQueryLimit(): number {
     return (
       this._api.getConfigManager().getConfig()?.performance?.features
         ?.media_chunk_size ?? MEDIA_CHUNK_SIZE_DEFAULT

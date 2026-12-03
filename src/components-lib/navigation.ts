@@ -37,9 +37,15 @@ const setFolderView = (
   folderQuery: FolderQuery,
   options: FolderNavigationParamaters,
 ): void => {
-  options.viewManagerEpoch.manager
+  const manager = options.viewManagerEpoch.manager;
+  manager
     .setViewByParametersWithExistingQuery({
-      params: { query: options.builder.buildFolderQuery(folderQuery) },
+      params: {
+        query: options.builder.buildFolderQuery(
+          folderQuery,
+          manager.getDefaultQueryLimit(),
+        ),
+      },
     })
     .catch(() => {});
 };

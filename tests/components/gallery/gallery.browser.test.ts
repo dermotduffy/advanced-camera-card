@@ -1,8 +1,15 @@
-import { assert, describe, expect, it } from 'vitest';
+import { addMinutes, format, getUnixTime, startOfDay, subDays } from 'date-fns';
+import { afterEach, assert, describe, expect, it, vi } from 'vitest';
 
 import type { FrigateEvent } from '../../../src/camera-manager/frigate/types';
+import type { AdvancedCameraCardThumbnail } from '../../../src/components/thumbnail/thumbnail';
+import type { HAFolderPathComponent } from '../../../src/config/schema/folders';
 import type { PartialAdvancedCameraCardConfig } from '../../../src/config/types';
 import { MEDIA_CHUNK_SIZE_DEFAULT } from '../../../src/const';
+import {
+  BROWSE_MEDIA_CACHE_SECONDS,
+  type BrowseMedia,
+} from '../../../src/ha/browse-media/types';
 import {
   createFrontDoorFolderMedia,
   FRONT_DOOR_FOLDER_CONTENT_ID,
@@ -25,8 +32,13 @@ import {
   createFixtureURL,
   SNAPSHOT_FIXTURE_FILENAME,
 } from '../../browser/fixtures';
-import { MountedCardFactory, type MountedCard } from '../../browser/mounted-card';
 import {
+  MountedCardFactory,
+  type MountedCard,
+  type MountOptions,
+} from '../../browser/mounted-card';
+import {
+  CAMERA_ENTITY,
   clickThumbnail,
   createCameraHASS,
   createStillImageCameraConfig,
@@ -38,8 +50,27 @@ import {
   holdThumbnail,
   waitForThumbnails,
 } from '../../browser/test-utils';
+import { createBrowseMedia, createBrowseMediaFolder } from '../../test-utils';
 
 const NO_MEDIA_TEXT = 'No media to display';
+const PAGE_SIZE = MEDIA_CHUNK_SIZE_DEFAULT;
+
+const getGalleryCore = (card: MountedCard): HTMLElement => {
+  const core = deepQuery<HTMLElement>(card.card, 'advanced-camera-card-gallery-core');
+  assert(core);
+  return core;
+};
+
+const scrollToBottom = (card: MountedCard): void => {
+  const core = getGalleryCore(card);
+  core.scrollTop = core.scrollHeight;
+};
+
+const scrollUpFromTop = (card: MountedCard): void => {
+  const core = getGalleryCore(card);
+  core.scrollTop = 0;
+  core.dispatchEvent(new WheelEvent('wheel', { deltaY: -100 }));
+};
 
 const mountCard = async (
   events: FrigateEvent[],
@@ -367,7 +398,6 @@ describe('AdvancedCameraCardGallery', () => {
   });
 
   describe('paging', () => {
-    const PAGE_SIZE = MEDIA_CHUNK_SIZE_DEFAULT;
     const ISSUE_TITLE = 'Media query failed';
     const PROGRESS_INDICATOR = 'advanced-camera-card-progress-indicator';
     const EVENTS_COMMAND = 'frigate/events/get';
@@ -419,26 +449,6 @@ describe('AdvancedCameraCardGallery', () => {
         restore();
         release();
       };
-    };
-
-    const getGalleryCore = (card: MountedCard): HTMLElement => {
-      const core = deepQuery<HTMLElement>(
-        card.card,
-        'advanced-camera-card-gallery-core',
-      );
-      assert(core);
-      return core;
-    };
-
-    const scrollToBottom = (card: MountedCard): void => {
-      const core = getGalleryCore(card);
-      core.scrollTop = core.scrollHeight;
-    };
-
-    const scrollUpFromTop = (card: MountedCard): void => {
-      const core = getGalleryCore(card);
-      core.scrollTop = 0;
-      core.dispatchEvent(new WheelEvent('wheel', { deltaY: -100 }));
     };
 
     const waitForProgressIndicator = async (card: MountedCard): Promise<HTMLElement> =>
@@ -859,5 +869,288 @@ describe('AdvancedCameraCardGallery with a folder', () => {
       'the thumbnail picture',
     );
     expect(image.src).toMatch(/^data:image\/png;base64,/);
+  });
+
+  describe('paging', () => {
+    const BROWSE_COMMAND = 'media_source/browse_media';
+    const CLIPS_PER_DAY = 30;
+    const OLD_CLIP_COUNT = 60;
+    const UNDATED_ID = `${FRONT_DOOR_FOLDER_CONTENT_ID}/Undated`;
+    const UNDATED_CLIP_ID = `${UNDATED_ID}/clip.mp4`;
+    const UNDATED_SUBFOLDER_ID = `${UNDATED_ID}/Subfolder`;
+
+    // The folder tree built by `registerDayFolderTree`, where day N is N days
+    // ago:
+    //
+    //   <front door folder>
+    //   |-- Undated/
+    //   |   |-- <day 35> 00:00:00.mp4     60 clips a minute apart, to 00:59:00
+    //   |   |-- ...
+    //   |   |-- clip.mp4                  no date
+    //   |   `-- Subfolder/                no date
+    //   |-- <day 1>/
+    //   |   |-- <day 1> 00:00:00.mp4      30 clips ten minutes apart, to 04:50:00
+    //   |   `-- ...
+    //   `-- <day 2>/ ... <day 5>/         the same as <day 1>
+    //
+    // Day folder titles are dates (`yyyy-MM-dd`), and clip titles start with one
+    // (`yyyy-MM-dd HH:mm:ss`).
+
+    // Five day folders, newest first, ending yesterday.
+    const DAYS = [1, 2, 3, 4, 5].map((days) => startOfDay(subDays(new Date(), days)));
+
+    const getDayTitle = (day: Date): string => format(day, 'yyyy-MM-dd');
+    const getDayFolderID = (day: Date): string =>
+      `${FRONT_DOOR_FOLDER_CONTENT_ID}/${getDayTitle(day)}`;
+    const getClipID = (folderID: string, time: Date): string =>
+      `${folderID}/${format(time, 'yyyy-MM-dd HH:mm:ss')}.mp4`;
+
+    const createClip = (contentID: string): BrowseMedia =>
+      createBrowseMedia({
+        title: contentID.split('/').pop(),
+        media_class: 'video',
+        media_content_type: 'video',
+        media_content_id: contentID,
+      });
+
+    const createFolder = (contentID: string): BrowseMedia =>
+      createBrowseMediaFolder({
+        title: contentID.split('/').pop(),
+        media_class: 'directory',
+        media_content_type: 'directory',
+        media_content_id: contentID,
+      });
+
+    // A clip every ten minutes from the start of the day, newest first.
+    const getDayClipIDs = (day: Date): string[] =>
+      Array.from({ length: CLIPS_PER_DAY }, (_, index) =>
+        getClipID(getDayFolderID(day), addMinutes(day, index * 10)),
+      ).reverse();
+
+    // Clips a minute apart, a month before the oldest day folder, newest first.
+    const OLD_CLIP_IDS = Array.from({ length: OLD_CLIP_COUNT }, (_, index) =>
+      getClipID(UNDATED_ID, addMinutes(subDays(DAYS[DAYS.length - 1], 30), index)),
+    ).reverse();
+
+    // Day folders of clips, and a folder without a date that holds clips older
+    // than every day folder, a clip without a date and a subfolder.
+    const registerDayFolderTree = (hass: FakeHASS, days: Date[]): void => {
+      const register = (contentID: string, children: BrowseMedia[]): BrowseMedia => {
+        const folder = createFolder(contentID);
+        hass.registerBrowsableMedia({ ...folder, children });
+        return folder;
+      };
+
+      registerFrontDoorFolder(hass, [
+        register(UNDATED_ID, [
+          ...OLD_CLIP_IDS.map(createClip),
+          createClip(UNDATED_CLIP_ID),
+          createFolder(UNDATED_SUBFOLDER_ID),
+        ]),
+        ...days.map((day) =>
+          register(getDayFolderID(day), getDayClipIDs(day).map(createClip)),
+        ),
+      ]);
+    };
+
+    // Every item in the day folder tree, in the order the gallery shows them.
+    const ALL_IDS = [
+      ...DAYS.flatMap(getDayClipIDs),
+      ...OLD_CLIP_IDS,
+      UNDATED_CLIP_ID,
+      UNDATED_SUBFOLDER_ID,
+    ];
+
+    const mountFolderCard = async (
+      hass: FakeHASS,
+      levels: HAFolderPathComponent[],
+      config?: PartialAdvancedCameraCardConfig,
+      options?: MountOptions,
+    ): Promise<MountedCard> =>
+      await MountedCardFactory.createFromSource(
+        createStillImageCardConfig({
+          view: { default: 'folders' },
+          folders: [
+            {
+              type: 'ha',
+              ha: { path: [{ id: FRONT_DOOR_FOLDER_CONTENT_ID }, ...levels] },
+            },
+          ],
+          ...config,
+        }),
+        hass,
+        options,
+      );
+
+    const DAY_FOLDER_LEVELS: HAFolderPathComponent[] = [
+      { parsers: [{ type: 'date', format: 'yyyy-MM-dd' }] },
+      {
+        parsers: [
+          {
+            type: 'startdate',
+            regexp: '^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}',
+            format: 'yyyy-MM-dd HH:mm:ss',
+          },
+        ],
+      },
+    ];
+
+    const mountDayFolderCard = async (
+      options?: MountOptions,
+    ): Promise<{
+      card: MountedCard;
+      hass: FakeHASS;
+    }> => {
+      const hass = createCameraHASS([createFrigateCameraDescription()]);
+      registerDayFolderTree(hass, DAYS);
+
+      return {
+        card: await mountFolderCard(hass, DAY_FOLDER_LEVELS, undefined, options),
+        hass,
+      };
+    };
+
+    const getThumbnailIDs = (card: MountedCard): (string | null)[] =>
+      deepQueryAll<AdvancedCameraCardThumbnail>(
+        card.card,
+        'advanced-camera-card-thumbnail',
+      ).map((thumbnail) => thumbnail.item?.getID() ?? null);
+
+    // The day folders browsed by the card after the first `since` commands.
+    const getBrowsedDayFolderIDs = (hass: FakeHASS, since = 0, days = DAYS): string[] =>
+      days.map(getDayFolderID).filter((id) =>
+        hass
+          .getCommandLog()
+          .slice(since)
+          .some(
+            (message) =>
+              message.type === BROWSE_COMMAND && message['media_content_id'] === id,
+          ),
+      );
+
+    const scrollThroughAll = async (card: MountedCard, total: number): Promise<void> => {
+      for (let shown = PAGE_SIZE; shown < total; shown += PAGE_SIZE) {
+        await waitForThumbnails(card, shown);
+        scrollToBottom(card);
+      }
+      await waitForThumbnails(card, total);
+    };
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('should open only the day folders that each page needs', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const { card, hass } = await mountDayFolderCard({
+        // `ha-nunjucks` logs this when it gives up waiting for Home Assistant
+        // which is caused by the tests fake clock.
+        toleratedConsoleErrors: [/handleWhenReady/],
+      });
+
+      // Each day folder holds 30 clips, so the first page (50) needs two.
+      await waitForThumbnails(card, PAGE_SIZE);
+      expect(getBrowsedDayFolderIDs(hass)).toEqual(DAYS.slice(0, 2).map(getDayFolderID));
+
+      // With the cache expired, the card browses the second day again for the
+      // second page, then the next two days.
+      await card.advanceSeconds(BROWSE_MEDIA_CACHE_SECONDS + 1);
+
+      const firstPageCommandCount = hass.getCommandLog().length;
+      scrollToBottom(card);
+      await waitForThumbnails(card, PAGE_SIZE * 2);
+
+      expect(getBrowsedDayFolderIDs(hass, firstPageCommandCount)).toEqual(
+        DAYS.slice(1, 4).map(getDayFolderID),
+      );
+    });
+
+    it('should show the newest day folders before older clips in a folder without a date', async () => {
+      const { card } = await mountDayFolderCard();
+
+      await waitForThumbnails(card, PAGE_SIZE);
+
+      expect(getThumbnailIDs(card)).toEqual(ALL_IDS.slice(0, PAGE_SIZE));
+    });
+
+    it('should show every item in order, with items without a date sorted last', async () => {
+      const { card } = await mountDayFolderCard();
+
+      await scrollThroughAll(card, ALL_IDS.length);
+
+      expect(getThumbnailIDs(card)).toEqual(ALL_IDS);
+    });
+
+    it('should load newer clips from only the newest day folders when scrolled up', async () => {
+      const { card, hass } = await mountDayFolderCard();
+      await waitForThumbnails(card, PAGE_SIZE);
+
+      // Today's folder appears after the card has loaded.
+      const today = startOfDay(new Date());
+      const days = [today, ...DAYS];
+      registerDayFolderTree(hass, days);
+      const firstPageCommandCount = hass.getCommandLog().length;
+      scrollUpFromTop(card);
+      await waitForThumbnails(card, PAGE_SIZE + CLIPS_PER_DAY);
+
+      expect(getThumbnailIDs(card).slice(0, CLIPS_PER_DAY)).toEqual(
+        getDayClipIDs(today),
+      );
+      expect(getBrowsedDayFolderIDs(hass, firstPageCommandCount, days)).toEqual(
+        days.slice(0, 2).map(getDayFolderID),
+      );
+    });
+
+    it('should page through camera events and folder clips together', async () => {
+      const folderCamera = 'camera.front_door';
+      const hass = createCameraHASS([
+        createFrigateCameraDescription(),
+        createFrigateCameraDescription(folderCamera),
+      ]);
+      registerDayFolderTree(hass, DAYS);
+
+      // An event five minutes after each of the day's first four clips.
+      const events = DAYS.flatMap((day, dayIndex) =>
+        [0, 1, 2, 3].map((index) =>
+          createTestFrigateEvent(
+            `event-${dayIndex}-${index}`,
+            getUnixTime(addMinutes(day, index * 10 + 5)),
+          ),
+        ),
+      );
+      new FakeFrigate(hass).setEvents(events);
+
+      const card = await mountFolderCard(hass, DAY_FOLDER_LEVELS, {
+        cameras: [
+          {
+            ...createStillImageCameraConfig(folderCamera),
+            media: { type: 'folder' },
+            dependencies: { cameras: [CAMERA_ENTITY] },
+          },
+          { ...createStillImageCameraConfig(), media: { type: 'events' } },
+        ],
+        view: { default: 'gallery' },
+      });
+
+      const total = ALL_IDS.length + events.length;
+      await scrollThroughAll(card, total);
+
+      expect(new Set(getThumbnailIDs(card)).size).toBe(total);
+    });
+
+    it('should page through a large folder without dates', async () => {
+      const hass = createCameraHASS([createFrigateCameraDescription()]);
+      const clipIDs = Array.from(
+        { length: PAGE_SIZE * 2 + 20 },
+        (_, index) =>
+          `${FRONT_DOOR_FOLDER_CONTENT_ID}/clip-${String(index).padStart(3, '0')}.mp4`,
+      );
+      registerFrontDoorFolder(hass, clipIDs.map(createClip));
+      const card = await mountFolderCard(hass, []);
+
+      await scrollThroughAll(card, clipIDs.length);
+
+      expect(new Set(getThumbnailIDs(card))).toEqual(new Set(clipIDs));
+    });
   });
 });
