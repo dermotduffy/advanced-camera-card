@@ -31,6 +31,7 @@ import {
   ZOOM_DEFAULT_SCALE,
   ZOOM_PRECISION,
   type PartialZoomSettings,
+  type ZoomSettingsBase,
   type ZoomSettingsObserved,
 } from './types';
 
@@ -92,6 +93,11 @@ export class ZoomController {
 
   private _defaultSettings: PartialZoomSettings | null;
   private _settings: PartialZoomSettings | null;
+
+  // The zoom and pan the controller starts from when there is no request. The
+  // controller uses them in place of the default settings until a request or
+  // new default settings arrive.
+  private _startSettings: ZoomSettingsBase | null = null;
 
   // These values should be suitably less than the value of STEP_DELAY_SECONDS
   // in the ptz_digital action, in order to ensure smooth movements of the
@@ -306,12 +312,17 @@ export class ZoomController {
 
   public setDefaultSettings(config: PartialZoomSettings | null): void {
     this._defaultSettings = config;
+    this._startSettings = null;
     this._clearUserAdjustment();
     this._debouncedUpdater();
   }
 
   public setSettings(config: PartialZoomSettings | null): void {
     this._settings = config;
+
+    // An empty request asks for the default settings (e.g. a double tap), so it
+    // also replaces the start settings.
+    this._startSettings = null;
     this._clearUserAdjustment();
     this._debouncedUpdater();
   }
@@ -319,6 +330,19 @@ export class ZoomController {
   public setDimensionsConfig(dimensionsConfig: CameraDimensionsConfig | null): void {
     this._dimensionsConfig = dimensionsConfig;
     this._updatePictureAspectRatio();
+  }
+
+  /**
+   * Sets the zoom and pan to start from, which `activate` applies. The caller
+   * passes what a previous controller for the same target last reported.
+   */
+  public setStartSettings(startSettings: ZoomSettingsObserved | null): void {
+    // A report of the default settings needs no start: the default settings
+    // apply as they are.
+    this._startSettings =
+      startSettings && !startSettings.isDefault
+        ? { zoom: startSettings.zoom, pan: { ...startSettings.pan } }
+        : null;
   }
 
   public isActivated(): boolean {
@@ -365,6 +389,12 @@ export class ZoomController {
       }
     }
 
+    // Without a size the controller could not apply its settings, so the zoom
+    // Panzoom reports is not one the card or the user chose.
+    if (!this._hasSize()) {
+      return;
+    }
+
     const observed: ZoomSettingsObserved = {
       pan: {
         x: converted?.x ?? ZOOM_DEFAULT_PAN_X,
@@ -403,7 +433,9 @@ export class ZoomController {
   }
 
   private _getConfigToUse(): PartialZoomSettings | null {
-    return isZoomEmpty(this._settings) ? this._defaultSettings : this._settings;
+    return isZoomEmpty(this._settings)
+      ? this._startSettings ?? this._defaultSettings
+      : this._settings;
   }
 
   private _clearUserAdjustment(): void {
@@ -656,20 +688,10 @@ export class ZoomController {
       return this._isUnzoomed(scale);
     }
 
-    const convertedDefault = this._convertPercentToXYPan(
-      this._defaultSettings?.pan?.x ?? ZOOM_DEFAULT_PAN_X,
-      this._defaultSettings?.pan?.y ?? ZOOM_DEFAULT_PAN_Y,
-      defaultScale,
-    );
-
-    // Without a size the pan cannot be compared, only the scale.
-    if (!convertedDefault) {
-      return arefloatsApproximatelyEqual(scale, defaultScale);
-    }
-
+    const defaultPan = this._getConfigPan(this._defaultSettings);
     return (
-      arefloatsApproximatelyEqual(x, convertedDefault.x) &&
-      arefloatsApproximatelyEqual(y, convertedDefault.y) &&
+      arefloatsApproximatelyEqual(x, defaultPan.x) &&
+      arefloatsApproximatelyEqual(y, defaultPan.y) &&
       arefloatsApproximatelyEqual(scale, defaultScale)
     );
   }

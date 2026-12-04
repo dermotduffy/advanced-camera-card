@@ -133,6 +133,7 @@ export class AdvancedCameraCardImage extends LitElement implements MediaPlayer {
                 : undefined,
           )}
           .settings=${view?.context?.zoom?.[zoomTarget]?.requested}
+          .startSettings=${view?.context?.zoom?.[zoomTarget]?.observed}
           .dimensionsConfig=${dimensionsConfig}
           @advanced-camera-card:zoom:change=${(ev: CustomEvent<ZoomSettingsObserved>) =>
             handleZoomSettingsObservedEvent(
