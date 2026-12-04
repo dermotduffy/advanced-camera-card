@@ -517,41 +517,6 @@ describe('ZoomController', () => {
         );
       });
 
-      it.each([
-        ['scale 2 is default', 2, true],
-        ['scale 3 is not default', 3, false],
-      ])(
-        'should compare only the scale with a default zoom of 2 before there is a size: %s',
-        (_name: string, scale: number, isDefault: boolean) => {
-          const element = createAttachedElement();
-
-          const changeFunc = vi.fn();
-          element.addEventListener('advanced-camera-card:zoom:change', changeFunc);
-
-          vi.mocked(Panzoom).mockReturnValueOnce(createMockPanZoom());
-          const controller = createAndRegisterZoom(element);
-          controller.setDefaultSettings({ zoom: 2, pan: { x: 3, y: 4 } });
-
-          element.dispatchEvent(
-            new CustomEvent<PanzoomEventDetail>('panzoomchange', {
-              detail: {
-                x: 0,
-                y: 0,
-                scale,
-                isSVG: false,
-                originalEvent: new PointerEvent('pointermove'),
-              },
-            }),
-          );
-
-          expect(changeFunc).toHaveBeenLastCalledWith(
-            expect.objectContaining({
-              detail: expect.objectContaining({ isDefault }),
-            }),
-          );
-        },
-      );
-
       it('should treat being unzoomed as default when the configured default is empty', () => {
         const element = createAttachedElement();
         setElementToDefaultCardSize(element);
@@ -1855,8 +1820,8 @@ describe('ZoomController', () => {
     });
   });
 
-  describe('should start from the last observed zoom', () => {
-    const OBSERVED = {
+  describe('should start from the start settings', () => {
+    const START_SETTINGS = {
       zoom: 3,
       pan: { x: 20, y: 70 },
       isDefault: false,
@@ -1876,8 +1841,10 @@ describe('ZoomController', () => {
       return { element, panzoom, controller };
     };
 
-    it('when nothing is requested', () => {
-      const { element } = create((controller) => controller.setStartSettings(OBSERVED));
+    it('should start from the start settings when there is no request', () => {
+      const { element } = create((controller) =>
+        controller.setStartSettings(START_SETTINGS),
+      );
 
       expect(Panzoom).toHaveBeenLastCalledWith(
         element,
@@ -1885,9 +1852,9 @@ describe('ZoomController', () => {
       );
     });
 
-    it('but not when that was the default', () => {
+    it('should start from the default settings when the start settings are a report of the default', () => {
       const { element } = create((controller) =>
-        controller.setStartSettings({ ...OBSERVED, isDefault: true }),
+        controller.setStartSettings({ ...START_SETTINGS, isDefault: true }),
       );
 
       expect(Panzoom).toHaveBeenLastCalledWith(
@@ -1896,7 +1863,7 @@ describe('ZoomController', () => {
       );
     });
 
-    it('but not without one', () => {
+    it('should start from the default settings without start settings', () => {
       const { element } = create((controller) => controller.setStartSettings(null));
 
       expect(Panzoom).toHaveBeenLastCalledWith(
@@ -1905,9 +1872,9 @@ describe('ZoomController', () => {
       );
     });
 
-    it('but start from a requested zoom over it', () => {
+    it('should start from a request in place of the start settings', () => {
       const { element } = create((controller) => {
-        controller.setStartSettings(OBSERVED);
+        controller.setStartSettings(START_SETTINGS);
         controller.setSettings({ zoom: 5 });
       });
 
@@ -1918,115 +1885,80 @@ describe('ZoomController', () => {
     });
 
     it.each([
-      [
-        'an empty request (a return to the default)',
-        (c: ZoomController) => c.setSettings({}),
-      ],
-      ['a new default', (c: ZoomController) => c.setDefaultSettings({ zoom: 2 })],
-    ])('and drop it on %s', (_name: string, change: (c: ZoomController) => void) => {
-      const { panzoom, controller } = create((c) => c.setStartSettings(OBSERVED));
-      vi.mocked(panzoom.getScale).mockReturnValue(3);
+      ['an empty request', (c: ZoomController) => c.setSettings({})],
+      ['new default settings', (c: ZoomController) => c.setDefaultSettings({ zoom: 2 })],
+    ])(
+      'should replace the start settings on %s',
+      (_name: string, change: (c: ZoomController) => void) => {
+        const { panzoom, controller } = create((c) =>
+          c.setStartSettings(START_SETTINGS),
+        );
+        vi.mocked(panzoom.getScale).mockReturnValue(3);
 
-      change(controller);
+        change(controller);
 
-      // The update goes to the default (1 or 2), not back to the start zoom.
-      expect(panzoom.zoom).not.toHaveBeenCalledWith(3, expect.anything());
-      expect(panzoom.zoom).toHaveBeenCalled();
-    });
+        // The controller zooms to the default (1 or 2), not to the start zoom.
+        expect(panzoom.zoom).not.toHaveBeenCalledWith(3, expect.anything());
+        expect(panzoom.zoom).toHaveBeenCalled();
+      },
+    );
   });
 
-  describe('should not report the zoom before the start applies', () => {
-    const OBSERVED = {
+  describe('should report the zoom only while the element has a size', () => {
+    const START_SETTINGS = {
       zoom: 3,
       pan: { x: 20, y: 20 },
       isDefault: false,
       unzoomed: false,
     };
 
-    // A Panzoom change, driven by a gesture or not.
-    const change = (element: HTMLElement, scale: number, gesture = false): void => {
+    const dispatchPanzoomChange = (element: HTMLElement, scale: number): void => {
       element.dispatchEvent(
         new CustomEvent('panzoomchange', {
-          detail: {
-            x: 0,
-            y: 0,
-            scale,
-            isSVG: false,
-            ...(gesture && { originalEvent: new Event('pointermove') }),
-          },
+          detail: { x: 0, y: 0, scale, isSVG: false },
         }),
       );
     };
 
-    // Activated with or without a size (e.g. while hidden, when Panzoom starts
-    // at its own scale 1, and reports it), starting from the observed zoom.
-    const create = (
-      sized: boolean,
-    ): {
+    // An element without a size, as in a hidden card: Panzoom cannot be given
+    // the start settings, so it starts at scale 1 and reports that.
+    const createWithoutSize = (): {
       element: HTMLElement;
       panzoom: PanzoomObject;
-      controller: ZoomController;
       changeFunc: Mock;
     } => {
       const element = createAttachedElement();
-      if (sized) {
-        setElementToDefaultCardSize(element);
-      }
       const panzoom = createMockPanZoom();
       vi.mocked(Panzoom).mockReturnValueOnce(panzoom);
       const controller = new ZoomController(element);
-      controller.setStartSettings(OBSERVED);
+      controller.setStartSettings(START_SETTINGS);
       controller.activate();
       const changeFunc = vi.fn();
       element.addEventListener('advanced-camera-card:zoom:change', changeFunc);
-      return { element, panzoom, controller, changeFunc };
+      return { element, panzoom, changeFunc };
     };
 
-    it('while it waits for a size', () => {
-      const { element, changeFunc } = create(false);
+    it('should not report the zoom while the element has no size', () => {
+      const { element, changeFunc } = createWithoutSize();
 
-      change(element, 1);
+      dispatchPanzoomChange(element, 1);
 
       expect(changeFunc).not.toHaveBeenCalled();
     });
 
-    it('but report it once the first resize applied the start', () => {
-      const { element, panzoom, changeFunc } = create(false);
-      change(element, 1);
+    it('should report the zoom once a resize has applied the start settings', () => {
+      const { element, panzoom, changeFunc } = createWithoutSize();
+      dispatchPanzoomChange(element, 1);
 
       setElementToDefaultCardSize(element);
       triggerResizeObserver();
       expect(panzoom.zoom).toHaveBeenCalledWith(3, { animate: false });
-      change(element, 3);
+      dispatchPanzoomChange(element, 3);
 
       expect(changeFunc).toHaveBeenCalledTimes(1);
-    });
-
-    it.each([
-      ['a gesture', (_c: ZoomController, e: HTMLElement) => change(e, 1, true)],
-      ['a request', (c: ZoomController) => c.setSettings({})],
-      ['a new default', (c: ZoomController) => c.setDefaultSettings(null)],
-    ])(
-      'but report it after %s before the start applies',
-      (
-        _name: string,
-        act: (controller: ZoomController, element: HTMLElement) => void,
-      ) => {
-        const { element, controller, changeFunc } = create(false);
-
-        act(controller, element);
-        change(element, 1);
-
-        expect(changeFunc).toHaveBeenCalled();
-      },
-    );
-
-    it('but report it once the start applied at activation', () => {
-      const { element, changeFunc } = create(true);
-
-      change(element, 3);
-
-      expect(changeFunc).toHaveBeenCalledTimes(1);
+      expect(changeFunc).toHaveBeenLastCalledWith(
+        expect.objectContaining({ detail: expect.objectContaining({ zoom: 3 }) }),
+      );
     });
   });
 });

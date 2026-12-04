@@ -82,10 +82,10 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
   @property({ attribute: false })
   public zoomSettings?: PartialZoomSettings | null;
 
-  // The zoom this camera was last seen at, to start from when this provider is
-  // remounted (see the zoomer).
+  // The zoom and pan last reported for this camera, which the zoomer starts
+  // from.
   @property({ attribute: false })
-  public zoomObserved?: ZoomSettingsObserved | null;
+  public zoomStartSettings?: ZoomSettingsObserved | null;
 
   @property({ attribute: false })
   public zoom = true;
@@ -325,7 +325,7 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
               : undefined,
           )}
           .settings=${this.zoomSettings}
-          .observedSettings=${this.zoomObserved}
+          .startSettings=${this.zoomStartSettings}
           .zoom=${this.zoom}
           .dimensionsConfig=${config?.dimensions}
           @advanced-camera-card:zoom:zoomed=${() => (this._zoomed = true)}

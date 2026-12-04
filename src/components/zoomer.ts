@@ -23,12 +23,11 @@ export class AdvancedCameraCardZoomer extends LitElement {
   @property({ attribute: false })
   public settings?: PartialZoomSettings | null;
 
-  // The zoom the target was last seen at (the view context's `observed`). A
-  // remounted zoomer (e.g. after a stream reload) starts from it rather than
-  // from the default. Read only on activation: afterwards this zoomer reports
-  // its own zoom there.
+  // The zoom and pan last reported for this zoomer's target. The zoomer reads
+  // them only when it activates, to start where an earlier zoomer for the same
+  // target was.
   @property({ attribute: false })
-  public observedSettings?: ZoomSettingsObserved | null;
+  public startSettings?: ZoomSettingsObserved | null;
 
   @property({ attribute: false })
   public zoom = true;
@@ -81,10 +80,11 @@ export class AdvancedCameraCardZoomer extends LitElement {
     }
 
     if (!this._zoomController.isActivated()) {
-      // A request still pending at a remount (also an empty one, e.g. the
-      // double tap just before a stream reload) wins over where the target was.
+      // A request in `settings` has not been applied yet, so the zoomer starts
+      // from it and not from the start settings. An empty request (`{}`) counts
+      // too as it is a request for the default settings.
       this._zoomController.setStartSettings(
-        this.settings ? null : this.observedSettings ?? null,
+        this.settings ? null : this.startSettings ?? null,
       );
       this._zoomController.activate();
     }
