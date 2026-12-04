@@ -12,6 +12,9 @@ package-lock.json
 # Screenshots and attachments the browser test runner writes when a test fails.
 /.vitest/
 
+# The end-to-end test runner's traces, screenshots and reports.
+/.playwright/
+
 # https://yarnpkg.com/getting-started/qa#which-files-should-be-gitignored
 .pnp.*
 .yarn/*

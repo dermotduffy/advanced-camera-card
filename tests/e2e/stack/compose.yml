@@ -1,0 +1,47 @@
+name: acc-e2e-test
+
+services:
+  acc-e2e-test-home-assistant:
+    container_name: acc-e2e-test-home-assistant
+    image: homeassistant/home-assistant:2026.11.0
+    volumes:
+      - ./home-assistant/configuration.yaml:/config/configuration.yaml:ro
+      - type: bind
+        source: ../../../dist
+        target: /config/www/advanced-camera-card
+        read_only: true
+        bind:
+          # Refuse a missing `dist/` folder instead of creating it.
+          create_host_path: false
+
+  acc-e2e-test-go2rtc:
+    container_name: acc-e2e-test-go2rtc
+    image: alexxit/go2rtc:1.9.14
+    volumes:
+      - ./go2rtc/go2rtc.yaml:/config/go2rtc.yaml:ro
+
+  acc-e2e-test-runner:
+    image: mcr.microsoft.com/playwright:v1.62.0-noble
+
+    # The profile keeps a bare `docker compose up` from starting this service.
+    profiles: [runner]
+
+    # This container shares Home Assistant's network, so the browser reaches
+    # Home Assistant as `localhost`: a secure context, and an address Home
+    # Assistant trusts without a login.
+    network_mode: service:acc-e2e-test-home-assistant
+    depends_on:
+      - acc-e2e-test-home-assistant
+      - acc-e2e-test-go2rtc
+
+    init: true
+    ipc: host
+
+    working_dir: /work
+    environment:
+      # Default home is '/' which cannot be written to.
+      HOME: /tmp
+    volumes:
+      # The repository: Playwright reads the tests and `node_modules` from it,
+      # and writes its output into `.playwright/`.
+      - ../../..:/work

@@ -1,0 +1,9 @@
+api:
+  # The card connects to go2rtc from a different origin (the Home Assistant
+  # page).
+  origin: '*'
+
+streams:
+  # go2rtc generates this test pattern itself and encodes it to H.264, so the
+  # stack needs no media file or camera.
+  office: 'ffmpeg:virtual?video&size=640x360&rate=10#video=h264'

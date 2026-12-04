@@ -1,0 +1,14 @@
+default_config:
+
+homeassistant:
+  auth_providers:
+    # The test browser shares this container's network, so Home Assistant sees
+    # it on loopback and logs it in as the only user.
+    - type: trusted_networks
+      trusted_networks:
+        - 127.0.0.1
+        - ::1
+      allow_bypass_login: true
+
+    # Onboarding creates the user through this provider.
+    - type: homeassistant

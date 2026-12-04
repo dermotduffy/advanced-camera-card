@@ -197,6 +197,8 @@
     "test": "vitest run",
     "test:browser": "vitest run --config vitest.browser.config.ts",
     "test:dist": "vitest run --config vitest.dist.config.ts",
+    "test:e2e": "./scripts/e2e-test.sh run",
+    "test:e2e:down": "./scripts/e2e-test.sh down",
     "coverage": "vitest run --coverage"
   },
   "volta": {
