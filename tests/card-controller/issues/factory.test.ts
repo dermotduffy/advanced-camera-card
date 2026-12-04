@@ -60,7 +60,10 @@ describe('createIssueManager', () => {
     vi.mocked(api.getConditionStateManager).mockReturnValue(stateManager);
     const manager = createIssueManager(api, createSubscriptionHealth());
 
-    manager.trigger('media_query', { error: new Error('x') });
+    manager.trigger('media_query', {
+      error: new Error('x'),
+      retry: { type: 'new' },
+    });
     manager.trigger('initialization', { error: new Error('x') });
     manager.trigger('config_error', { error: new Error('x') });
     manager.trigger('view_incompatible', { error: new Error('x') });

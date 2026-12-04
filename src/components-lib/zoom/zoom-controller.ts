@@ -1,4 +1,5 @@
 import Panzoom, {
+  type CurrentValues,
   type PanzoomEventDetail,
   type PanzoomObject,
 } from '@dermotduffy/panzoom';
@@ -30,6 +31,7 @@ import {
   ZOOM_DEFAULT_SCALE,
   ZOOM_PRECISION,
   type PartialZoomSettings,
+  type ZoomSettingsBase,
   type ZoomSettingsObserved,
 } from './types';
 
@@ -92,6 +94,11 @@ export class ZoomController {
   private _defaultSettings: PartialZoomSettings | null;
   private _settings: PartialZoomSettings | null;
 
+  // The zoom and pan the controller starts from when there is no request. The
+  // controller uses them in place of the default settings until a request or
+  // new default settings arrive.
+  private _startSettings: ZoomSettingsBase | null = null;
+
   // These values should be suitably less than the value of STEP_DELAY_SECONDS
   // in the ptz_digital action, in order to ensure smooth movements of the
   // digital PTZ actions.
@@ -101,7 +108,7 @@ export class ZoomController {
   // A resize, or a new picture shape, changes the size that pan percentages
   // are measured against, so the pan is re-derived at the new size (from the
   // card's percentages or the user's depending on who moved last).
-  private _debouncedResizeUpdater = throttle(() => {
+  private _updateForNewSize(): void {
     const panzoom = this._panzoom;
     if (!panzoom) {
       return;
@@ -110,11 +117,15 @@ export class ZoomController {
     if (this._userAdjusted) {
       this._updateBasedOnUserPan(panzoom);
     } else {
-      this._updateBasedOnConfig();
+      this._updateBasedOnConfig({ animate: false });
     }
-  }, 50);
+  }
 
-  private _resizeObserver = new ResizeObserver(this._debouncedResizeUpdater);
+  // The browser calls a ResizeObserver after it lays out a new size and before
+  // it paints it, so a pan re-derived in the callback is painted with that
+  // size. A throttle would delay some calls until after the paint, which shows
+  // the picture at the new size with the pan for the old size.
+  private _resizeObserver = new ResizeObserver(() => this._updateForNewSize());
 
   private _events = isHoverableDevice()
     ? {
@@ -237,6 +248,10 @@ export class ZoomController {
       // https://github.com/dermotduffy/advanced-camera-card/issues/1181
       touchAction: UNZOOMED_TOUCH_ACTION,
 
+      // Panzoom and `_flushPanzoomTransform` both write the transform through
+      // `_writeTransform`, so its format is defined once.
+      setTransform: (_element, values) => this._writeTransform(values),
+
       // Set the initial pan/zoom values to avoid an initial unzoomed view.
       ...(config && converted && { startX: converted.x }),
       ...(config && converted && { startY: converted.y }),
@@ -297,12 +312,17 @@ export class ZoomController {
 
   public setDefaultSettings(config: PartialZoomSettings | null): void {
     this._defaultSettings = config;
+    this._startSettings = null;
     this._clearUserAdjustment();
     this._debouncedUpdater();
   }
 
   public setSettings(config: PartialZoomSettings | null): void {
     this._settings = config;
+
+    // An empty request asks for the default settings (e.g. a double tap), so it
+    // also replaces the start settings.
+    this._startSettings = null;
     this._clearUserAdjustment();
     this._debouncedUpdater();
   }
@@ -310,6 +330,19 @@ export class ZoomController {
   public setDimensionsConfig(dimensionsConfig: CameraDimensionsConfig | null): void {
     this._dimensionsConfig = dimensionsConfig;
     this._updatePictureAspectRatio();
+  }
+
+  /**
+   * Sets the zoom and pan to start from, which `activate` applies. The caller
+   * passes what a previous controller for the same target last reported.
+   */
+  public setStartSettings(startSettings: ZoomSettingsObserved | null): void {
+    // A report of the default settings needs no start: the default settings
+    // apply as they are.
+    this._startSettings =
+      startSettings && !startSettings.isDefault
+        ? { zoom: startSettings.zoom, pan: { ...startSettings.pan } }
+        : null;
   }
 
   public isActivated(): boolean {
@@ -356,6 +389,12 @@ export class ZoomController {
       }
     }
 
+    // Without a size the controller could not apply its settings, so the zoom
+    // Panzoom reports is not one the card or the user chose.
+    if (!this._hasSize()) {
+      return;
+    }
+
     const observed: ZoomSettingsObserved = {
       pan: {
         x: converted?.x ?? ZOOM_DEFAULT_PAN_X,
@@ -394,7 +433,9 @@ export class ZoomController {
   }
 
   private _getConfigToUse(): PartialZoomSettings | null {
-    return isZoomEmpty(this._settings) ? this._defaultSettings : this._settings;
+    return isZoomEmpty(this._settings)
+      ? this._startSettings ?? this._defaultSettings
+      : this._settings;
   }
 
   private _clearUserAdjustment(): void {
@@ -420,9 +461,23 @@ export class ZoomController {
     }
 
     panzoom.pan(converted.x, converted.y, { animate: false });
+    this._flushPanzoomTransform(panzoom);
   }
 
-  private _updateBasedOnConfig(): void {
+  private _writeTransform({ x, y, scale }: CurrentValues): void {
+    this._element.style.transform = `scale(${scale}) translate(${x}px, ${y}px)`;
+  }
+
+  // Panzoom writes a change on its next animation frame, after the browser has
+  // painted a new size with the old zoom and pan (e.g. a zoomed picture jumps
+  // when leaving fullscreen). The controller flushes that write into the frame
+  // that paints the new size.
+  private _flushPanzoomTransform(panzoom: PanzoomObject): void {
+    this._element.style.transition = 'none';
+    this._writeTransform({ ...panzoom.getPan(), scale: panzoom.getScale() });
+  }
+
+  private _updateBasedOnConfig(options?: { animate?: boolean }): void {
     const panzoom = this._panzoom;
     if (!panzoom) {
       return;
@@ -436,18 +491,7 @@ export class ZoomController {
 
     const config = this._getConfigToUse();
     const desiredScale = config?.zoom ?? ZOOM_DEFAULT_SCALE;
-
-    // Transform won't exist (will be null) if the desired scale has no zoom
-    // (i.e. is 1), in which case there is nothing to pan and dead center is
-    // correct.
-    const converted = this._convertPercentToXYPan(
-      config?.pan?.x ?? ZOOM_DEFAULT_PAN_X,
-      config?.pan?.y ?? ZOOM_DEFAULT_PAN_Y,
-      desiredScale,
-    );
-
-    const x = converted?.x ?? 0;
-    const y = converted?.y ?? 0;
+    const { x, y } = this._getConfigPan(config);
 
     // Verify there is a material change in the pan/zoom settings before acting.
     if (
@@ -468,6 +512,17 @@ export class ZoomController {
       // delayed until after the zoom is complete.
       animate: false,
     });
+
+    if (!(options?.animate ?? true)) {
+      // Panzoom applies its start pan from a timer, which may not have run yet
+      // and would undo the pan below. Setting the start pan to this same pan
+      // makes that timer change nothing.
+      panzoom.setOptions({ startX: x, startY: y });
+      panzoom.pan(x, y, { animate: false });
+      this._flushPanzoomTransform(panzoom);
+      return;
+    }
+
     this._contain(panzoom);
 
     // The controller requests the pan a frame later so that the zoom steps
@@ -480,11 +535,27 @@ export class ZoomController {
         return;
       }
 
-      panzoom.pan(x, y, {
+      const pan = this._getConfigPan(config);
+      panzoom.pan(pan.x, pan.y, {
         animate: true,
         duration: 100,
       });
     });
+  }
+
+  // The pan of a configured zoom in Panzoom's pixels, at the element's current
+  // size and picture shape.
+  private _getConfigPan(config: PartialZoomSettings | null): Point {
+    const converted = this._convertPercentToXYPan(
+      config?.pan?.x ?? ZOOM_DEFAULT_PAN_X,
+      config?.pan?.y ?? ZOOM_DEFAULT_PAN_Y,
+      config?.zoom ?? ZOOM_DEFAULT_SCALE,
+    );
+
+    // Transform won't exist (will be null) if the desired scale has no zoom
+    // (i.e. is 1), in which case there is nothing to pan and dead center is
+    // correct.
+    return converted ?? { x: 0, y: 0 };
   }
 
   /**
@@ -531,7 +602,7 @@ export class ZoomController {
       return;
     }
     this._pictureAspectRatio = ratio;
-    this._debouncedResizeUpdater();
+    this._updateForNewSize();
   }
 
   // The picture's size at scale 1, contained within the element.
@@ -617,20 +688,10 @@ export class ZoomController {
       return this._isUnzoomed(scale);
     }
 
-    const convertedDefault = this._convertPercentToXYPan(
-      this._defaultSettings?.pan?.x ?? ZOOM_DEFAULT_PAN_X,
-      this._defaultSettings?.pan?.y ?? ZOOM_DEFAULT_PAN_Y,
-      defaultScale,
-    );
-
-    // Without a size the pan cannot be compared, only the scale.
-    if (!convertedDefault) {
-      return arefloatsApproximatelyEqual(scale, defaultScale);
-    }
-
+    const defaultPan = this._getConfigPan(this._defaultSettings);
     return (
-      arefloatsApproximatelyEqual(x, convertedDefault.x) &&
-      arefloatsApproximatelyEqual(y, convertedDefault.y) &&
+      arefloatsApproximatelyEqual(x, defaultPan.x) &&
+      arefloatsApproximatelyEqual(y, defaultPan.y) &&
       arefloatsApproximatelyEqual(scale, defaultScale)
     );
   }

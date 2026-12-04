@@ -1,39 +1,22 @@
-import {
-  afterAll,
-  assert,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
-import type {
-  ViewManagerEpoch,
-  ViewManagerInterface,
-} from '../../../src/card-controller/view/types';
+import type { ViewManagerInterface } from '../../../src/card-controller/view/types';
 import { GalleryController } from '../../../src/components-lib/gallery/controller';
+import type { GalleryExtendEvent } from '../../../src/components/gallery/types';
 import {
   THUMBNAIL_SIZE_DEFAULT,
   THUMBNAIL_SIZE_MIN,
   type ThumbnailsControlBaseConfig,
 } from '../../../src/config/schema/common/controls/thumbnails';
 import type { FolderConfig } from '../../../src/config/schema/folders';
-import {
-  ViewFolder,
-  ViewMedia,
-  ViewMediaType,
-  type ViewItem,
-} from '../../../src/view/item';
+import { ViewFolder, ViewMedia, ViewMediaType } from '../../../src/view/item';
 import type { QueryResults } from '../../../src/view/query-results';
-import type { UnifiedQuery } from '../../../src/view/unified-query';
-import type { UnifiedQueryRunner } from '../../../src/view/unified-query-runner';
 import type { View } from '../../../src/view/view';
 import {
   callResizeHandler,
   createLitElement,
+  flushPromises,
   ResizeObserverMock,
   stubMatchMedia,
 } from '../../test-utils';
@@ -374,139 +357,42 @@ describe('GalleryController', () => {
   });
 
   describe('extend', () => {
-    it('should handle missing view or query', async () => {
-      const host = createLitElement();
-      const controller = new GalleryController(host);
-      const runner = mock<UnifiedQueryRunner>();
+    const createExtendEvent = (): CustomEvent<GalleryExtendEvent> =>
+      new CustomEvent('gallery:extend:down', { detail: { resolve: vi.fn() } });
+
+    it('should extend the view in the direction given, then resolve the event', async () => {
+      const controller = new GalleryController(createLitElement());
       const manager = mock<ViewManagerInterface>();
-      const epoch = mock<ViewManagerEpoch>({
-        manager: manager,
-      });
+      const ev = createExtendEvent();
 
-      manager.getView.mockReturnValue(null);
-      await controller.extend(runner, epoch, 'earlier');
-      expect(runner.extend).not.toHaveBeenCalled();
+      // Hold the extension open, to observe that the event is not resolved
+      // until the extension has finished.
+      let finishExtension = (): void => {};
+      manager.setViewWithExtendedQuery.mockReturnValue(
+        new Promise<void>((resolve) => {
+          finishExtension = resolve;
+        }),
+      );
 
-      const view = mock<View>();
-      view.query = null;
-      manager.getView.mockReturnValue(view);
-      await controller.extend(runner, epoch, 'earlier');
-      expect(runner.extend).not.toHaveBeenCalled();
+      const extended = controller.extend(ev, 'earlier', { manager });
+      await flushPromises();
+
+      expect(manager.setViewWithExtendedQuery).toHaveBeenCalledWith('earlier');
+      expect(ev.detail.resolve).not.toHaveBeenCalled();
+
+      finishExtension();
+      await extended;
+
+      expect(ev.detail.resolve).toHaveBeenCalled();
     });
 
-    it('should handle missing results', async () => {
-      const host = createLitElement();
-      const controller = new GalleryController(host);
-      const runner = mock<UnifiedQueryRunner>();
-      const manager = mock<ViewManagerInterface>();
-      const epoch = mock<ViewManagerEpoch>({
-        manager: manager,
-      });
-      const view = mock<View>();
+    it('should resolve the event without a view manager', async () => {
+      const controller = new GalleryController(createLitElement());
+      const ev = createExtendEvent();
 
-      view.query = mock<UnifiedQuery>();
-      view.queryResults = mock<QueryResults>();
-      vi.mocked(view.queryResults.getResults).mockReturnValue(null);
-      manager.getView.mockReturnValue(view);
+      await controller.extend(ev, 'later');
 
-      await controller.extend(runner, epoch, 'earlier');
-      expect(runner.extend).not.toHaveBeenCalled();
-    });
-
-    it('should extend and update view', async () => {
-      const host = createLitElement();
-      const controller = new GalleryController(host);
-      const runner = mock<UnifiedQueryRunner>();
-      const manager = mock<ViewManagerInterface>();
-      const epoch = mock<ViewManagerEpoch>({
-        manager: manager,
-      });
-      const view = mock<View>();
-      const query = mock<UnifiedQuery>();
-      const selectedResult = mock<ViewItem>();
-      const results = [selectedResult];
-
-      view.query = query;
-      view.queryResults = mock<QueryResults>();
-      vi.mocked(view.queryResults.getResults).mockReturnValue(results);
-      vi.mocked(view.queryResults.getSelectedResult).mockReturnValue(selectedResult);
-      manager.getView.mockReturnValue(view);
-
-      const extendedQuery = mock<UnifiedQuery>();
-      const extendedResults = [selectedResult, new ViewMedia(ViewMediaType.Clip)];
-      runner.extend.mockResolvedValue({
-        query: extendedQuery,
-        results: extendedResults,
-      });
-
-      await controller.extend(runner, epoch, 'earlier');
-
-      expect(runner.extend).toHaveBeenCalledWith(query, results, 'earlier', {
-        allowCached: true,
-      });
-      expect(manager.setViewByParameters).toHaveBeenCalled();
-
-      const setViewCalls = vi.mocked(manager.setViewByParameters).mock.calls;
-      const setViewParams = setViewCalls[0][0];
-      assert(setViewParams && setViewParams.params);
-
-      const newQueryResults = setViewParams.params.queryResults;
-      assert(newQueryResults);
-      expect(newQueryResults.getResults()).toEqual(extendedResults);
-
-      expect(newQueryResults.getSelectedResult()).toBe(selectedResult);
-    });
-
-    it('should handle extend failure', async () => {
-      const host = createLitElement();
-      const controller = new GalleryController(host);
-      const runner = mock<UnifiedQueryRunner>();
-      const manager = mock<ViewManagerInterface>();
-      const epoch = mock<ViewManagerEpoch>({
-        manager: manager,
-      });
-      const view = mock<View>();
-
-      view.query = mock<UnifiedQuery>();
-      view.queryResults = mock<QueryResults>();
-      vi.mocked(view.queryResults.getResults).mockReturnValue([
-        new ViewMedia(ViewMediaType.Clip),
-      ]);
-      manager.getView.mockReturnValue(view);
-
-      const error = new Error('test error');
-      const spy = vi.spyOn(console, 'warn');
-      runner.extend.mockRejectedValue(error);
-
-      await controller.extend(runner, epoch, 'earlier');
-
-      expect(spy).toHaveBeenCalledWith(error.message);
-      spy.mockRestore();
-      expect(manager.setViewByParameters).not.toHaveBeenCalled();
-    });
-
-    it('should not update view if extend returns null', async () => {
-      const host = createLitElement();
-      const controller = new GalleryController(host);
-      const runner = mock<UnifiedQueryRunner>();
-      const manager = mock<ViewManagerInterface>();
-      const epoch = mock<ViewManagerEpoch>({
-        manager: manager,
-      });
-      const view = mock<View>();
-
-      view.query = mock<UnifiedQuery>();
-      view.queryResults = mock<QueryResults>();
-      vi.mocked(view.queryResults.getResults).mockReturnValue([
-        new ViewMedia(ViewMediaType.Clip),
-      ]);
-      manager.getView.mockReturnValue(view);
-
-      runner.extend.mockResolvedValue(null);
-
-      await controller.extend(runner, epoch, 'earlier');
-
-      expect(manager.setViewByParameters).not.toHaveBeenCalled();
+      expect(ev.detail.resolve).toHaveBeenCalled();
     });
   });
 });

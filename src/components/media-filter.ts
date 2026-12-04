@@ -18,7 +18,6 @@ import {
   MediaFilterController,
   MediaFilterCoreWhen,
 } from '../components-lib/media-filter-controller';
-import type { CardWideConfig } from '../config/schema/types';
 import type { HomeAssistant } from '../ha/types';
 import { localize } from '../localize/localize';
 import mediaFilterStyle from '../scss/media-filter.scss?inline';
@@ -43,9 +42,6 @@ class AdvancedCameraCardMediaFilter extends ScopedRegistryHost(LitElement) {
 
   @property({ attribute: false })
   public foldersManager?: FoldersManager;
-
-  @property({ attribute: false })
-  public cardWideConfig?: CardWideConfig;
 
   static elementDefinitions = {
     'advanced-camera-card-select': AdvancedCameraCardSelect,
@@ -99,18 +95,12 @@ class AdvancedCameraCardMediaFilter extends ScopedRegistryHost(LitElement) {
 
   protected render(): TemplateResult | void {
     const valueChange = async () => {
-      if (
-        !this.cameraManager ||
-        !this.foldersManager ||
-        !this.viewManagerEpoch ||
-        !this.cardWideConfig
-      ) {
+      if (!this.cameraManager || !this.foldersManager || !this.viewManagerEpoch) {
         return;
       }
       await this._mediaFilterController.valueChangeHandler(
         this.cameraManager,
         this.foldersManager,
-        this.cardWideConfig,
         {
           camera: this._refCamera.value?.value ?? undefined,
           mediaTypes: this._refMediaType.value?.value ?? undefined,

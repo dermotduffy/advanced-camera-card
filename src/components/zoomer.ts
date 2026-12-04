@@ -8,7 +8,10 @@ import {
 } from 'lit';
 import { customElement, property, state } from 'lit/decorators.js';
 
-import type { PartialZoomSettings } from '../components-lib/zoom/types.js';
+import type {
+  PartialZoomSettings,
+  ZoomSettingsObserved,
+} from '../components-lib/zoom/types.js';
 import { ZoomController } from '../components-lib/zoom/zoom-controller.js';
 import type { CameraDimensionsConfig } from '../config/schema/cameras.js';
 
@@ -19,6 +22,12 @@ export class AdvancedCameraCardZoomer extends LitElement {
 
   @property({ attribute: false })
   public settings?: PartialZoomSettings | null;
+
+  // The zoom and pan last reported for this zoomer's target. The zoomer reads
+  // them only when it activates, to start where an earlier zoomer for the same
+  // target was.
+  @property({ attribute: false })
+  public startSettings?: ZoomSettingsObserved | null;
 
   @property({ attribute: false })
   public zoom = true;
@@ -71,6 +80,12 @@ export class AdvancedCameraCardZoomer extends LitElement {
     }
 
     if (!this._zoomController.isActivated()) {
+      // A request in `settings` has not been applied yet, so the zoomer starts
+      // from it and not from the start settings. An empty request (`{}`) counts
+      // too as it is a request for the default settings.
+      this._zoomController.setStartSettings(
+        this.settings ? null : this.startSettings ?? null,
+      );
       this._zoomController.activate();
     }
   }

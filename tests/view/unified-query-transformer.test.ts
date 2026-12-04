@@ -29,7 +29,7 @@ const createMocks = () => {
 
 describe('UnifiedQueryTransformer', () => {
   describe('stripTimeRangeAndLimit', () => {
-    it('should remove the time range and the limit from camera queries', () => {
+    it('should remove the time range from camera queries and the limit from the query', () => {
       const { cameraManager, foldersManager } = createMocks();
       const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
       const query = builder.buildClipsQuery(new Set(['camera.office']), {
@@ -45,21 +45,23 @@ describe('UnifiedQueryTransformer', () => {
 
       expect(node).not.toHaveProperty('start');
       expect(node).not.toHaveProperty('end');
-      expect(node).not.toHaveProperty('limit');
+      expect(stripped.getLimit()).toBeNull();
       expect(node.cameraIDs).toEqual(new Set(['camera.office']));
     });
 
     it('should remove the time range from folder queries', () => {
       const folder = createFolder({ id: 'f1', title: 'Test' });
-      const query = new UnifiedQuery([
-        {
-          source: QuerySource.Folder,
-          folder,
-          path: [{}],
-          start: new Date('2024-06-01'),
-          end: new Date('2024-06-02'),
-        },
-      ]);
+      const query = new UnifiedQuery({
+        nodes: [
+          {
+            source: QuerySource.Folder,
+            folder,
+            path: [{}],
+            start: new Date('2024-06-01'),
+            end: new Date('2024-06-02'),
+          },
+        ],
+      });
 
       const stripped = UnifiedQueryTransformer.stripTimeRangeAndLimit(query);
 
@@ -70,41 +72,33 @@ describe('UnifiedQueryTransformer', () => {
   });
 
   describe('rebuildQuery', () => {
-    it('should apply new options to camera queries', () => {
+    it('should apply a time range to camera queries and keep the limit', () => {
       const { cameraManager, foldersManager } = createMocks();
       const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
-      const query = builder.buildClipsQuery(new Set(['camera.office']));
+      const query = builder.buildClipsQuery(new Set(['camera.office']), { limit: 100 });
       assert(query);
 
       const start = new Date('2024-06-01');
       const end = new Date('2024-06-02');
 
-      const rebuilt = UnifiedQueryTransformer.rebuildQuery(query, {
-        start,
-        end,
-        limit: 100,
-      });
+      const rebuilt = UnifiedQueryTransformer.rebuildQuery(query, { start, end });
 
       const node = rebuilt.getNodes()[0];
       assert(isEventQuery(node));
       expect(node.start).toEqual(start);
       expect(node.end).toEqual(end);
-      expect(node.limit).toBe(100);
+      expect(rebuilt.getLimit()).toBe(100);
     });
 
-    it('should apply a time range, but not a limit, to folder queries', () => {
+    it('should apply a time range to folder queries', () => {
       const folder = createFolder({ id: 'f1', title: 'Test' });
-      const query = new UnifiedQuery([
-        { source: QuerySource.Folder, folder, path: [{}] },
-      ]);
+      const query = new UnifiedQuery({
+        nodes: [{ source: QuerySource.Folder, folder, path: [{}] }],
+      });
 
       const start = new Date('2024-06-01');
       const end = new Date('2024-06-02');
-      const rebuilt = UnifiedQueryTransformer.rebuildQuery(query, {
-        start,
-        end,
-        limit: 100,
-      });
+      const rebuilt = UnifiedQueryTransformer.rebuildQuery(query, { start, end });
 
       expect(rebuilt.getNodes()).toEqual([
         { source: QuerySource.Folder, folder, path: [{}], start, end },
@@ -141,9 +135,9 @@ describe('UnifiedQueryTransformer', () => {
 
     it('should not affect folder queries', () => {
       const folder = createFolder({ id: 'f1', title: 'Test' });
-      const query = new UnifiedQuery([
-        { source: QuerySource.Folder, folder, path: [{}] },
-      ]);
+      const query = new UnifiedQuery({
+        nodes: [{ source: QuerySource.Folder, folder, path: [{}] }],
+      });
 
       const converted = UnifiedQueryTransformer.convertToClips(query);
       const node = converted.getNodes()[0];

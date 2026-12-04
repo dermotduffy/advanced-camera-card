@@ -163,6 +163,16 @@ Debugging steps:
 If you're happy with just using an image stream but want the small circle to go
 away, use the [`image live provider`](./configuration/cameras/live-provider.md?id=image).
 
+### Media query failed: `extra keys not allowed`
+
+Scrolling up in the gallery shows `Media query failed` with `extra keys not
+allowed @ data['sort']`.
+
+Your Frigate integration is too old to fetch newer media. Update to [Frigate
+Integration
+v5.16.0](https://github.com/blakeblackshear/frigate-hass-integration/releases/tag/v5.16.0)
+or later.
+
 ### Unknown Command
 
 `Camera initialization failed: Unknown command`

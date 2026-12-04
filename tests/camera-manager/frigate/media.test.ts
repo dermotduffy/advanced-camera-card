@@ -27,6 +27,28 @@ describe('FrigateEventViewMedia', () => {
     expect(media.getStartTime()).toEqual(new Date(1683395000 * 1000));
   });
 
+  it('should start playback of a clip five seconds before the event', () => {
+    const media = new FrigateEventViewMedia(
+      ViewMediaType.Clip,
+      'camera',
+      createFrigateEvent({ start_time: 1683395000 }),
+      'content_id',
+      'thumbnail',
+    );
+    expect(media.getPlaybackStartTime()).toEqual(new Date(1683394995 * 1000));
+  });
+
+  it('should start playback of a snapshot at the event start', () => {
+    const media = new FrigateEventViewMedia(
+      ViewMediaType.Snapshot,
+      'camera',
+      createFrigateEvent({ start_time: 1683395000 }),
+      'content_id',
+      'thumbnail',
+    );
+    expect(media.getPlaybackStartTime()).toEqual(new Date(1683395000 * 1000));
+  });
+
   it('should get end time', () => {
     const event = createFrigateEvent({ end_time: 1683397124 });
     const media = new FrigateEventViewMedia(

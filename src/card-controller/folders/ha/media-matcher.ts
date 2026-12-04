@@ -82,18 +82,28 @@ export class MediaMatcher {
     matcher: DateMatcher | StartDateMatcher,
     media: RichBrowseMedia<BrowseMediaMetadata>,
   ): boolean {
-    const startDate = media._metadata?.startDate;
-    return (
-      !!startDate &&
-      startDate >=
-        sub(new Date(), {
-          years: matcher.since.years ?? 0,
-          months: matcher.since.months ?? 0,
-          days: matcher.since.days ?? 0,
-          hours: matcher.since.hours ?? 0,
-          minutes: matcher.since.minutes ?? 0,
-        })
-    );
+    const startTime = media._metadata?.startTime;
+    if (!startTime) {
+      return false;
+    }
+
+    const earliestStart = sub(new Date(), {
+      years: matcher.since.years ?? 0,
+      months: matcher.since.months ?? 0,
+      days: matcher.since.days ?? 0,
+      hours: matcher.since.hours ?? 0,
+      minutes: matcher.since.minutes ?? 0,
+    });
+
+    if (media.can_expand) {
+      // A folder that starts before `earliestStart` may still hold media that
+      // starts after earliestStart, so a folder matches by when it *ends* A
+      // folder without an end time may hold media that starts at any later
+      // time.
+      const endTime = media._metadata?.endTime;
+      return !endTime || endTime > earliestStart;
+    }
+    return startTime >= earliestStart;
   }
 
   private _matchTemplate(

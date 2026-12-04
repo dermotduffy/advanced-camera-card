@@ -48,8 +48,8 @@ import type {
 
 // A failure reported by one of the inner players. Its existence is the failure;
 // `error` carries whatever the player knew about it. `dispatched` records
-// whether it has already been announced, so a stream that fails again after
-// recovering is announced again.
+// whether it has already been dispatched, so a stream that fails again after
+// recovering is dispatched again.
 interface StreamError {
   error: LiveError;
   dispatched: boolean;
@@ -183,8 +183,10 @@ void customElements.whenDefined('ha-camera-stream').then(() => {
         if (this._mediaLoadedInfoPerStream[stream] === ev.detail.info) {
           delete this._mediaLoadedInfoPerStream[stream];
 
-          // The visible stream's media is gone, so this aggregator's is too:
-          // otherwise an equal reload of it would not be announced again.
+          // Clear the reported media once the visible stream's media is gone:
+          // the source controller skips a load identical to the last one it
+          // reported, so a restart of the stream would otherwise never be
+          // reported as loaded.
           if (stream === this._visibleStreamType) {
             this._mediaLoadedInfoSourceController.clear();
           }

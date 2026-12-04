@@ -1,17 +1,15 @@
 import type { LitElement, ReactiveController } from 'lit';
 
 import type { ViewManagerEpoch } from '../../card-controller/view/types';
+import type { GalleryExtendEvent } from '../../components/gallery/types';
 import type { AdvancedCameraCardView } from '../../config/schema/common/const';
 import {
   thumbnailsControlBaseDefaults,
   type ThumbnailsControlBaseConfig,
 } from '../../config/schema/common/controls/thumbnails';
-import { errorToConsole } from '../../utils/basic';
 import type { ViewItem } from '../../view/item';
 import { ViewItemClassifier } from '../../view/item-classifier';
-import { QueryResults } from '../../view/query-results';
-import type { UnifiedQuery } from '../../view/unified-query';
-import type { UnifiedQueryRunner } from '../../view/unified-query-runner';
+import type { QueryExtendDirection } from '../../view/types';
 import type { View } from '../../view/view';
 import {
   getThumbnailDimensions,
@@ -150,43 +148,11 @@ export class GalleryController implements ReactiveController {
   }
 
   public async extend(
-    runner: UnifiedQueryRunner,
-    viewManagerEpoch: ViewManagerEpoch,
-    direction: 'earlier' | 'later',
-    allowCached = true,
+    ev: CustomEvent<GalleryExtendEvent>,
+    direction: QueryExtendDirection,
+    viewManagerEpoch?: ViewManagerEpoch,
   ): Promise<void> {
-    const view = viewManagerEpoch.manager.getView();
-    if (!view?.query || !view?.queryResults) {
-      return;
-    }
-
-    const existingResults = view.queryResults.getResults();
-    if (!existingResults) {
-      return;
-    }
-
-    let extended: { query: UnifiedQuery; results: ViewItem[] } | null;
-    try {
-      extended = await runner.extend(view.query, existingResults, direction, {
-        allowCached,
-      });
-    } catch (e) {
-      errorToConsole(e);
-      return;
-    }
-
-    if (extended) {
-      viewManagerEpoch.manager.setViewByParameters({
-        baseView: view,
-        params: {
-          query: extended.query,
-          queryResults: new QueryResults({
-            results: extended.results,
-          }).selectResultIfFound(
-            (item) => item === view.queryResults?.getSelectedResult(),
-          ),
-        },
-      });
-    }
+    await viewManagerEpoch?.manager.setViewWithExtendedQuery(direction);
+    ev.detail.resolve();
   }
 }

@@ -1,13 +1,12 @@
 import type { LitElement } from 'lit';
 import { describe, expect, it } from 'vitest';
 
-import type { MediaLoadedInfoEventDetail } from '../../src/types';
 import { MountedCardFactory, type MountedCard } from '../browser/mounted-card';
 import {
   CAMERA_ENTITY,
   createGenericCameraHASS,
   createStillImageCardConfig,
-  isMediaLoadedInfoEventDetail,
+  getMediaLoadedDetails,
 } from '../browser/test-utils';
 
 const UNRELATED_ENTITY = 'input_boolean.unrelated';
@@ -25,14 +24,8 @@ const mount = async (): Promise<MountedCard> => {
   return await MountedCardFactory.createFromSource(createStillImageCardConfig(), hass);
 };
 
-const getMediaLoadedInfos = (card: MountedCard): MediaLoadedInfoEventDetail[] =>
-  card.events
-    .getEntries('advanced-camera-card:media:loaded')
-    .map((entry) => entry.detail)
-    .filter(isMediaLoadedInfoEventDetail);
-
 describe('AdvancedCameraCardImageUpdatingPlayer', () => {
-  it('should announce the media load once even when the card re-renders', async () => {
+  it('should report loaded media once even when the card re-renders', async () => {
     const card = await mount();
 
     const player = await card.waitForSelector<LitElement>(
@@ -40,18 +33,18 @@ describe('AdvancedCameraCardImageUpdatingPlayer', () => {
     );
     await card.events.waitForFirst('advanced-camera-card:media:loaded');
 
-    // Something changes that the media knows nothing about. Announcing the
-    // media load here would mean the player had quietly reloaded, which is how
+    // Something changes that the media knows nothing about. Reporting loaded
+    // media here would mean the player had quietly reloaded, which is how
     // a stream that churns looks from the outside.
     card.setEntityState(UNRELATED_ENTITY, 'on');
 
     // The card renders, and then the player does: each level only asks the next
-    // to render once it has rendered itself, so a second announcement would
+    // to render once it has rendered itself, so a second report would
     // arrive by the end of this.
     await card.updateComplete;
     await player.updateComplete;
 
-    const loads = getMediaLoadedInfos(card);
+    const loads = getMediaLoadedDetails(card.events);
     expect(loads).toHaveLength(1);
     expect(loads[0].info.targetID).toBe(CAMERA_ENTITY);
   });
@@ -78,12 +71,12 @@ describe('AdvancedCameraCardImageUpdatingPlayer', () => {
     expect(failures).toHaveLength(1);
   });
 
-  it('should announce the size of the media itself', async () => {
+  it('should report the size of the media itself', async () => {
     const card = await mount();
 
     await card.events.waitForFirst('advanced-camera-card:media:loaded');
 
-    const [load] = getMediaLoadedInfos(card);
+    const [load] = getMediaLoadedDetails(card.events);
     expect(load.info.width).toBe(FIXTURE_WIDTH);
     expect(load.info.height).toBe(FIXTURE_HEIGHT);
   });

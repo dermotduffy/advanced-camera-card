@@ -5,6 +5,7 @@ import type { DateRange } from '../../utils/date/range';
 import { findBestMediaTimeIndex } from '../../utils/find-best-media-time-index';
 import { QueryResults } from '../../view/query-results';
 import { getTimelineQueryRange } from '../../view/timeline-window';
+import type { QueryExtendDirection } from '../../view/types';
 import type { UnifiedQuery } from '../../view/unified-query';
 import { UnifiedQueryBuilder } from '../../view/unified-query-builder';
 import { UnifiedQueryRunner } from '../../view/unified-query-runner';
@@ -14,6 +15,7 @@ import type { CardViewAPI } from '../types';
 import { MergeContextViewModifier } from './modifiers/merge-context';
 import { RemoveContextPropertyViewModifier } from './modifiers/remove-context-property';
 import { SetQueryViewModifier } from './modifiers/set-query';
+import { SetQueryPreserveSelectionViewModifier } from './modifiers/set-query-preserve-selection';
 import type { QueryExecutorOptions, ViewModifier } from './types';
 
 /**
@@ -55,6 +57,48 @@ export class ViewQueryExecutor {
       ? [
           new SetQueryViewModifier({
             queryResults,
+          }),
+        ]
+      : null;
+  }
+
+  /**
+   * Fetch the next media in a direction beyond the view's results. Returns
+   * modifiers that extend the view's query and results to cover it, or null when
+   * there is no more media.
+   */
+  public async getExtendedQueryModifiers(
+    view: View,
+    direction: QueryExtendDirection,
+  ): Promise<ViewModifier[] | null> {
+    const results = view.queryResults?.getResults();
+    if (!view.query || !results) {
+      return null;
+    }
+
+    const runner = new UnifiedQueryRunner(
+      this._api.getCameraManager(),
+      this._api.getFoldersManager(),
+      this._api.getConditionStateManager(),
+    );
+
+    const extended = await runner.extend(
+      view.query,
+      results,
+      direction,
+      this.getDefaultQueryLimit(),
+      {
+        // A fetch of later media reaches the present, so is made fresh: a cache
+        // filled earlier cannot hold media that has arrived since.
+        allowCached: direction === 'earlier',
+      },
+    );
+
+    return extended
+      ? [
+          new SetQueryPreserveSelectionViewModifier({
+            query: extended.query,
+            queryResults: new QueryResults({ results: extended.results }),
           }),
         ]
       : null;
@@ -129,7 +173,7 @@ export class ViewQueryExecutor {
     const cameraForQuery = view.isGrid() ? undefined : view.camera ?? undefined;
 
     const getDefaultQueryModifiers = async () => {
-      const options = { limit: this._getLimit() };
+      const options = { limit: this.getDefaultQueryLimit() };
       return await executeQuery(
         cameraForQuery
           ? builder.buildDefaultCameraQuery(cameraForQuery, options)
@@ -177,7 +221,7 @@ export class ViewQueryExecutor {
             builder.buildCameraMediaQuery('events', {
               cameraID: cameraForQuery,
               eventsSubtype: 'clips',
-              limit: this._getLimit(),
+              limit: this.getDefaultQueryLimit(),
             }),
           )),
         );
@@ -191,7 +235,7 @@ export class ViewQueryExecutor {
             builder.buildCameraMediaQuery('events', {
               cameraID: cameraForQuery,
               eventsSubtype: 'snapshots',
-              limit: this._getLimit(),
+              limit: this.getDefaultQueryLimit(),
             }),
           )),
         );
@@ -203,7 +247,7 @@ export class ViewQueryExecutor {
           ...(await executeQuery(
             builder.buildCameraMediaQuery('recordings', {
               cameraID: cameraForQuery,
-              limit: this._getLimit(),
+              limit: this.getDefaultQueryLimit(),
             }),
           )),
         );
@@ -215,7 +259,7 @@ export class ViewQueryExecutor {
           ...(await executeQuery(
             builder.buildCameraMediaQuery('reviews', {
               cameraID: cameraForQuery,
-              limit: this._getLimit(),
+              limit: this.getDefaultQueryLimit(),
             }),
           )),
         );
@@ -227,7 +271,12 @@ export class ViewQueryExecutor {
           .getFoldersManager()
           .getFolder(queryExecutorOptions?.folder);
         viewModifiers.push(
-          ...(await executeQuery(folder && builder.buildDefaultFolderQuery(folder.id))),
+          ...(await executeQuery(
+            folder &&
+              builder.buildDefaultFolderQuery(folder.id, {
+                limit: this.getDefaultQueryLimit(),
+              }),
+          )),
         );
         break;
       }
@@ -289,7 +338,7 @@ export class ViewQueryExecutor {
     return queryResults;
   }
 
-  private _getLimit(): number {
+  public getDefaultQueryLimit(): number {
     return (
       this._api.getConfigManager().getConfig()?.performance?.features
         ?.media_chunk_size ?? MEDIA_CHUNK_SIZE_DEFAULT

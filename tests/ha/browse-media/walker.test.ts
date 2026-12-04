@@ -1,3 +1,4 @@
+import { parseISO } from 'date-fns';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -8,26 +9,72 @@ import {
 } from '../../../src/ha/browse-media/types';
 import {
   BrowseMediaWalker,
-  type BrowseMediaStep,
+  type BrowseMediaOpeningOrder,
+  type BrowseMediaTargetConfig,
 } from '../../../src/ha/browse-media/walker';
 import { homeAssistantWSRequest } from '../../../src/ha/ws-request';
-import { createBrowseMedia, createHASS } from '../../test-utils';
+import type { QueryOrder } from '../../../src/query-source';
+import { isValidDate } from '../../../src/utils/date/validity';
+import {
+  createBrowseMedia,
+  createBrowseMediaFolder,
+  createHASS,
+} from '../../test-utils';
+import { mockBrowseMediaTree } from './test-utils';
 
 vi.mock('../../../src/ha/ws-request');
+
+interface TestMetadata {
+  custom: string;
+}
+
+interface DatedMetadata {
+  startTime?: Date;
+}
+
+const createFolder = (id: string, children?: BrowseMedia[]): BrowseMedia =>
+  createBrowseMediaFolder({
+    media_content_id: id,
+    title: id,
+    children: children ?? null,
+  });
+
+const createFile = (id: string): BrowseMedia =>
+  createBrowseMedia({ media_content_id: id, title: id });
+
+const datedConfig: BrowseMediaTargetConfig<DatedMetadata> = {
+  metadataGenerator: (media) => {
+    const startTime = parseISO(media.title);
+    return isValidDate(startTime) ? { startTime } : {};
+  },
+  next: (child) => (child.can_expand ? datedConfig : null),
+};
+
+const createOpeningOrder = (
+  needed: number,
+  order: QueryOrder = 'newest-first',
+): BrowseMediaOpeningOrder<DatedMetadata> => ({
+  order,
+  getStartTime: (folder) => folder._metadata?.startTime ?? null,
+  canStopOpening: (results, isCountable) =>
+    results.filter((media) => isCountable(media._metadata?.startTime ?? null)).length >=
+    needed,
+});
+
+const getIDs = (media: RichBrowseMedia<unknown>[]): string[] =>
+  media.map((item) => item.media_content_id);
 
 describe('BrowseMediaWalker', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it('should return an empty array if steps are null or empty', async () => {
-    const walker = new BrowseMediaWalker();
-    const hass = createHASS();
-    expect(await walker.walk(hass, null)).toEqual([]);
-    expect(await walker.walk(hass, [])).toEqual([]);
+  it('should return nothing without targets', async () => {
+    expect(await new BrowseMediaWalker().walk(createHASS(), [], {})).toEqual([]);
+    expect(homeAssistantWSRequest).not.toHaveBeenCalled();
   });
 
-  it('should perform a simple walk with one step', async () => {
+  it('should return the children of a target', async () => {
     const child = createBrowseMedia();
     const parent = createBrowseMedia({
       media_content_id: 'media/parent',
@@ -37,12 +84,7 @@ describe('BrowseMediaWalker', () => {
     vi.mocked(homeAssistantWSRequest).mockResolvedValue(parent);
 
     const hass = createHASS();
-    const walker = new BrowseMediaWalker();
-    const result = await walker.walk(hass, [
-      {
-        targets: ['media/parent'],
-      },
-    ]);
+    const result = await new BrowseMediaWalker().walk(hass, ['media/parent'], {});
 
     expect(homeAssistantWSRequest).toHaveBeenCalledWith(hass, browseMediaSchema, {
       type: 'media_source/browse_media',
@@ -51,494 +93,109 @@ describe('BrowseMediaWalker', () => {
     expect(result).toEqual([child]);
   });
 
-  it('should filter media using a matcher', async () => {
-    const childToKeep = createBrowseMedia({
-      media_content_id: 'media/child-keep',
-    });
-    const childToFilter = createBrowseMedia({
-      media_content_id: 'media/child-filter',
+  it('should walk each target and combine their results', async () => {
+    const { requested } = mockBrowseMediaTree({
+      a: createFolder('a', [createFile('a/file')]),
+      b: createFolder('b', [createFile('b/file')]),
     });
 
-    const parent = createBrowseMedia({
-      media_content_id: 'media/parent',
-      media_content_type: 'directory',
-      title: 'Parent',
-      children: [childToKeep, childToFilter],
-    });
+    const results = await new BrowseMediaWalker().walk(createHASS(), ['a', 'b'], {});
 
-    vi.mocked(homeAssistantWSRequest).mockResolvedValue(parent);
-
-    const hass = createHASS();
-    const walker = new BrowseMediaWalker();
-
-    const steps: BrowseMediaStep<undefined>[] = [
-      {
-        targets: ['media/parent'],
-        matcher: (media) => media.media_content_id === 'media/child-keep',
-      },
-    ];
-
-    const result = await walker.walk(hass, steps);
-
-    expect(homeAssistantWSRequest).toHaveBeenCalledWith(hass, browseMediaSchema, {
-      type: 'media_source/browse_media',
-      media_content_id: 'media/parent',
-    });
-    expect(result).toEqual([childToKeep]);
+    expect(getIDs(results)).toEqual(['a/file', 'b/file']);
+    expect(requested).toHaveLength(2);
   });
 
-  interface TestMetadata {
-    custom: string;
-  }
+  describe('should generate metadata', () => {
+    it('should generate metadata for a child', async () => {
+      vi.mocked(homeAssistantWSRequest).mockResolvedValue(
+        createBrowseMedia({
+          media_content_id: 'media/parent',
+          children: [createBrowseMedia({ media_content_id: 'media/child' })],
+        }),
+      );
 
-  describe('should generate metadata', async () => {
-    it('should generate simple metadata', async () => {
-      const child = createBrowseMedia({
-        media_content_id: 'media/child',
-      });
-
-      const parent = createBrowseMedia({
-        media_content_id: 'media/parent',
-        children: [child],
-      });
-
-      const metadataGenerator = (
-        // eslint-disable-next-line @typescript-eslint/no-unused-vars
-        _media: BrowseMedia,
-        // eslint-disable-next-line @typescript-eslint/no-unused-vars
-        _parentTarget?: RichBrowseMedia<TestMetadata>,
-      ) => ({
-        custom: 'foo',
-      });
-
-      vi.mocked(homeAssistantWSRequest).mockResolvedValue(parent);
-
-      const steps: BrowseMediaStep<TestMetadata>[] = [
-        {
-          targets: ['media/parent'],
-          metadataGenerator,
-        },
-      ];
-
-      const walker = new BrowseMediaWalker();
-      const result = await walker.walk(createHASS(), steps);
+      const result = await new BrowseMediaWalker().walk<TestMetadata>(
+        createHASS(),
+        ['media/parent'],
+        { metadataGenerator: () => ({ custom: 'foo' }) },
+      );
 
       expect(result.length).toBe(1);
-      expect(result[0]?._metadata).toEqual({
-        custom: 'foo',
-      });
+      expect(result[0]?._metadata).toEqual({ custom: 'foo' });
     });
 
-    it('should handle parents without children', async () => {
-      const parent = createBrowseMedia({
-        media_content_id: 'media/parent-with-free-time',
-        children: null,
-      });
+    it('should return nothing for a target without children', async () => {
+      vi.mocked(homeAssistantWSRequest).mockResolvedValue(
+        createBrowseMedia({ media_content_id: 'media/parent', children: null }),
+      );
 
-      const metadataGenerator = (
-        // eslint-disable-next-line @typescript-eslint/no-unused-vars
-        _media: BrowseMedia,
-        // eslint-disable-next-line @typescript-eslint/no-unused-vars
-        _parentTarget?: RichBrowseMedia<TestMetadata>,
-      ) => ({
-        custom: 'foo',
-      });
+      const result = await new BrowseMediaWalker().walk<TestMetadata>(
+        createHASS(),
+        ['media/parent'],
+        { metadataGenerator: () => ({ custom: 'foo' }) },
+      );
 
-      vi.mocked(homeAssistantWSRequest).mockResolvedValue(parent);
-
-      const steps: BrowseMediaStep<TestMetadata>[] = [
-        {
-          targets: ['media/parent'],
-          metadataGenerator,
-        },
-      ];
-
-      const walker = new BrowseMediaWalker();
-      const result = await walker.walk(createHASS(), steps);
-
-      expect(result.length).toBe(0);
+      expect(result).toEqual([]);
     });
 
-    it('should handle metadata generator that returns null', async () => {
-      const child = createBrowseMedia({
-        media_content_id: 'media/child',
-      });
-      const parent = createBrowseMedia({
-        media_content_id: 'media/parent',
-        children: [child],
-      });
+    it('should leave metadata unset when the generator returns null', async () => {
+      const child = createBrowseMedia({ media_content_id: 'media/child' });
+      vi.mocked(homeAssistantWSRequest).mockResolvedValue(
+        createBrowseMedia({ media_content_id: 'media/parent', children: [child] }),
+      );
 
-      const metadataGenerator = (
-        // eslint-disable-next-line @typescript-eslint/no-unused-vars
-        _media: BrowseMedia,
-        // eslint-disable-next-line @typescript-eslint/no-unused-vars
-        _parentTarget?: RichBrowseMedia<TestMetadata>,
-      ) => null;
-
-      vi.mocked(homeAssistantWSRequest).mockResolvedValue(parent);
-
-      const steps: BrowseMediaStep<TestMetadata>[] = [
-        {
-          targets: ['media/parent'],
-          metadataGenerator,
-        },
-      ];
-
-      const walker = new BrowseMediaWalker();
-      const result = await walker.walk(createHASS(), steps);
+      const result = await new BrowseMediaWalker().walk<TestMetadata>(
+        createHASS(),
+        ['media/parent'],
+        { metadataGenerator: () => null },
+      );
 
       expect(result).toEqual([child]);
       expect(result[0]?._metadata).toBeUndefined();
     });
 
-    it('should handle recurisve metadata', async () => {
-      const grandchild = createBrowseMedia({
-        media_content_id: 'media/grandchild',
-        can_expand: false,
-        can_play: true,
-      });
-      const subparent = createBrowseMedia({
-        media_content_id: 'media/subparent',
-        can_expand: true,
-        children: [grandchild],
-      });
-      const parent = createBrowseMedia({
-        media_content_id: 'media/parent',
-        can_expand: true,
-        children: [subparent],
+    it('should pass the opened folder to the generator as the parent', async () => {
+      mockBrowseMediaTree({
+        'media/parent': createFolder('media/parent', [createFolder('media/sub')]),
+        'media/sub': createFolder('media/sub', [createFile('media/file')]),
       });
 
-      const metadataGenerator = (
-        // eslint-disable-next-line @typescript-eslint/no-unused-vars
-        _media: BrowseMedia,
-        // eslint-disable-next-line @typescript-eslint/no-unused-vars
-        _parentTarget?: RichBrowseMedia<TestMetadata>,
-      ) => ({
-        custom: 'foo',
-      });
+      const config: BrowseMediaTargetConfig<TestMetadata> = {
+        metadataGenerator: (media, parent) => ({
+          custom: `${parent?.media_content_id ?? 'root'}>${media.media_content_id}`,
+        }),
+        next: (child) => (child.can_expand ? config : null),
+      };
 
-      vi.mocked(homeAssistantWSRequest).mockImplementation(
-        async (_hass, _schema, request) => {
-          if (request.media_content_id === 'media/parent') {
-            return parent;
-          }
-          if (request.media_content_id === 'media/subparent') {
-            return subparent;
-          }
-          throw new Error(
-            `Unexpected media_content_id in mock: ${request.media_content_id}`,
-          );
-        },
+      const result = await new BrowseMediaWalker().walk(
+        createHASS(),
+        ['media/parent'],
+        config,
       );
 
-      const steps: BrowseMediaStep<TestMetadata>[] = [
-        {
-          targets: ['media/parent'],
-          metadataGenerator,
-          advance: (matchedDirs) => {
-            return matchedDirs.map((dir) => ({
-              targets: [dir],
-              metadataGenerator,
-            }));
-          },
-        },
-      ];
-
-      const hass = createHASS();
-      const walker = new BrowseMediaWalker();
-      const result = await walker.walk(hass, steps);
-
-      expect(result.length).toBe(1);
-      expect(result[0].media_content_id).toBe('media/grandchild');
-      expect(result[0]?._metadata).toEqual({
-        custom: 'foo',
-      });
+      expect(result.map((media) => media._metadata)).toEqual([
+        { custom: 'media/sub>media/file' },
+      ]);
     });
   });
 
-  it("should apply the children filter to each folder's contents separately", async () => {
-    const createParent = (id: string): BrowseMedia =>
-      createBrowseMedia({
-        media_content_id: id,
-        children: ['1', '2', 'unmatched'].map((child) =>
-          createBrowseMedia({ media_content_id: `${id}/${child}` }),
-        ),
-      });
-    vi.mocked(homeAssistantWSRequest)
-      .mockResolvedValueOnce(createParent('a'))
-      .mockResolvedValueOnce(createParent('b'));
-
-    const walker = new BrowseMediaWalker();
-    const result = await walker.walk(createHASS(), [
-      {
-        targets: ['a', 'b'],
-        matcher: (media) => !media.media_content_id.endsWith('unmatched'),
-
-        // Keep only the last child.
-        childrenFilter: (children) => children.slice(-1),
-      },
-    ]);
-
-    expect(result.map((media) => media.media_content_id)).toEqual(['a/2', 'b/2']);
-  });
-
-  it('should sort media using a sorter', async () => {
-    const child_1 = createBrowseMedia({
-      media_content_id: 'media/child-1',
-    });
-    const child_2 = createBrowseMedia({
-      media_content_id: 'media/child-2',
-    });
-    const parent = createBrowseMedia({
-      children: [child_2, child_1],
-    });
-
-    vi.mocked(homeAssistantWSRequest).mockResolvedValue(parent);
-
-    const steps: BrowseMediaStep<undefined>[] = [
-      {
-        targets: ['media/parent'],
-        sorter: (media) =>
-          [...media].sort((a, b) =>
-            a.media_content_id.localeCompare(b.media_content_id),
-          ),
-      },
-    ];
-
-    const walker = new BrowseMediaWalker();
-    const result = await walker.walk(createHASS(), steps);
-    expect(result.map((m) => m.media_content_id)).toEqual([
-      'media/child-1',
-      'media/child-2',
-    ]);
-  });
-
-  it('should exit early when earlyExit returns true', async () => {
-    const child_1 = createBrowseMedia({
-      media_content_id: 'media/child-1',
-    });
-    const child_2 = createBrowseMedia({
-      media_content_id: 'media/child-2',
-    });
-    const parent_1 = createBrowseMedia({
-      media_content_id: 'media/parent-1',
-      children: [child_1],
-    });
-    const parent_2 = createBrowseMedia({
-      media_content_id: 'media/parent-2',
-      children: [child_2],
-    });
-
-    vi.mocked(homeAssistantWSRequest).mockResolvedValueOnce(parent_1);
-
-    vi.mocked(homeAssistantWSRequest).mockImplementation(
-      async (_hass, _schema, request) => {
-        if (request.media_content_id === 'media/parent-1') {
-          return parent_1;
-        }
-        if (request.media_content_id === 'media/parent-2') {
-          return parent_2;
-        }
-        throw new Error('Unexpected request');
-      },
-    );
-
-    const steps: BrowseMediaStep<undefined>[] = [
-      {
-        targets: ['media/parent-1', 'media/parent-2'],
-        concurrency: 1,
-        earlyExit: (media) => media.length >= 1,
-      },
-    ];
-
-    const hass = createHASS();
-    const walker = new BrowseMediaWalker();
-    const result = await walker.walk(hass, steps);
-
-    expect(result).toEqual([child_1]);
-    expect(homeAssistantWSRequest).toHaveBeenCalledTimes(1);
-    expect(homeAssistantWSRequest).toHaveBeenCalledWith(hass, browseMediaSchema, {
-      type: 'media_source/browse_media',
-      media_content_id: 'media/parent-1',
-    });
-  });
-
-  it('should advance to next steps for recursive walking', async () => {
-    const grandchild = createBrowseMedia({
-      media_content_id: 'media/grandchild',
-      can_expand: false,
-      can_play: true,
-    });
-    const subparent = createBrowseMedia({
-      media_content_id: 'media/subparent',
-      can_expand: true,
-      children: [grandchild],
-    });
-    const parent = createBrowseMedia({
-      media_content_id: 'media/parent',
-      can_expand: true,
-      children: [subparent],
-    });
-
-    vi.mocked(homeAssistantWSRequest).mockImplementation(
-      async (_hass, _schema, request) => {
-        if (request.media_content_id === 'media/parent') {
-          return parent;
-        }
-        if (request.media_content_id === 'media/subparent') {
-          return subparent;
-        }
-        throw new Error(
-          `Unexpected media_content_id in mock: ${request.media_content_id}`,
-        );
-      },
-    );
-
-    const steps: BrowseMediaStep<undefined>[] = [
-      {
-        targets: ['media/parent'],
-        matcher: (media) => media.can_expand === true,
-        advance: (matchedDirs) => {
-          return matchedDirs.map((dir) => ({
-            targets: [dir],
-            matcher: (childMedia) => childMedia.can_play === true,
-          }));
-        },
-      },
-    ];
-
-    const hass = createHASS();
-    const walker = new BrowseMediaWalker();
-    const result = await walker.walk(hass, steps);
-
-    expect(result.length).toBe(1);
-    expect(result[0].media_content_id).toBe('media/grandchild');
-
-    expect(homeAssistantWSRequest).toHaveBeenCalledTimes(2);
-    expect(homeAssistantWSRequest).toHaveBeenCalledWith(hass, browseMediaSchema, {
-      type: 'media_source/browse_media',
-      media_content_id: 'media/parent',
-    });
-    expect(homeAssistantWSRequest).toHaveBeenCalledWith(hass, browseMediaSchema, {
-      type: 'media_source/browse_media',
-      media_content_id: 'media/subparent',
-    });
-  });
-
-  it('should use cache when available', async () => {
-    const child = createBrowseMedia({
-      media_content_id: 'media/child',
-    });
-    const parent = createBrowseMedia({
-      media_content_id: 'media/parent',
-      children: [child],
-    });
-
-    vi.mocked(homeAssistantWSRequest).mockResolvedValue(parent);
-
-    const cache = new BrowseMediaCache();
-    const hass = createHASS();
-    const walker = new BrowseMediaWalker();
-
-    expect(await walker.walk(hass, [{ targets: ['media/parent'] }], { cache })).toEqual([
-      child,
-    ]);
-
-    expect(homeAssistantWSRequest).toHaveBeenCalledTimes(1);
-    expect(cache.has('media/parent')).toBe(true);
-    expect(cache.get('media/parent')).toEqual(parent);
-
-    expect(await walker.walk(hass, [{ targets: ['media/parent'] }], { cache })).toEqual([
-      child,
-    ]);
-    expect(homeAssistantWSRequest).toHaveBeenCalledTimes(1);
-  });
-
-  it('should fetch rather than read the cache, but still cache the response, when allowCached is false', async () => {
-    const stale = createBrowseMedia({
-      media_content_id: 'media/parent',
-      title: 'Stale',
-    });
-    const fresh = createBrowseMedia({
-      media_content_id: 'media/parent',
-      title: 'Fresh',
-    });
-
-    vi.mocked(homeAssistantWSRequest).mockResolvedValueOnce(fresh);
-
-    const cache = new BrowseMediaCache();
-    cache.set('media/parent', stale);
-
-    await new BrowseMediaWalker().walk(createHASS(), [{ targets: ['media/parent'] }], {
-      cache,
-      allowCached: false,
-    });
-
-    expect(homeAssistantWSRequest).toHaveBeenCalledTimes(1);
-    expect(cache.get('media/parent')).toEqual(fresh);
-  });
-
-  it('should process multiple targets and combine their children', async () => {
-    const child_1 = createBrowseMedia({
-      media_content_id: 'media/child-1',
-    });
-    const parent_1 = createBrowseMedia({
-      media_content_id: 'media/parent-1',
-      children: [child_1],
-    });
-    const child_2 = createBrowseMedia({
-      media_content_id: 'media/child-2',
-    });
-    const parent_2 = createBrowseMedia({
-      media_content_id: 'media/parent-2',
-      children: [child_2],
-    });
-
-    vi.mocked(homeAssistantWSRequest).mockImplementation(
-      async (_hass, _schema, request) => {
-        if (request.media_content_id === 'media/parent-1') {
-          return parent_1;
-        }
-        if (request.media_content_id === 'media/parent-2') {
-          return parent_2;
-        }
-        throw new Error('Unexpected request');
-      },
-    );
-
-    const steps: BrowseMediaStep<undefined>[] = [
-      {
-        targets: ['media/parent-1', 'media/parent-2'],
-      },
-    ];
-
-    const hass = createHASS();
-    const walker = new BrowseMediaWalker();
-    const result = await walker.walk(hass, steps);
-
-    expect(homeAssistantWSRequest).toHaveBeenCalledTimes(2);
-    expect(result).toHaveLength(2);
-    expect(result).toContainEqual(child_1);
-    expect(result).toContainEqual(child_2);
-  });
-
-  describe('should update metadata for children', async () => {
+  describe('should update metadata for children', () => {
     it('should call the children metadata updater with all children', async () => {
-      const children = [
-        createBrowseMedia({ media_content_id: 'media/child-1' }),
-        createBrowseMedia({ media_content_id: 'media/child-2' }),
-      ];
-      const parent = createBrowseMedia({
-        media_content_id: 'media/parent',
-        children,
-      });
-
-      vi.mocked(homeAssistantWSRequest).mockResolvedValue(parent);
+      vi.mocked(homeAssistantWSRequest).mockResolvedValue(
+        createBrowseMedia({
+          media_content_id: 'media/parent',
+          children: [
+            createBrowseMedia({ media_content_id: 'media/child-1' }),
+            createBrowseMedia({ media_content_id: 'media/child-2' }),
+          ],
+        }),
+      );
 
       const cache = new BrowseMediaCache<TestMetadata>();
-      const steps: BrowseMediaStep<TestMetadata>[] = [
+      const result = await new BrowseMediaWalker().walk<TestMetadata>(
+        createHASS(),
+        ['media/parent'],
         {
-          targets: ['media/parent'],
           metadataGenerator: () => ({ custom: 'foo' }),
           childrenMetadataUpdater: (children) => {
             for (const child of children) {
@@ -548,10 +205,8 @@ describe('BrowseMediaWalker', () => {
             }
           },
         },
-      ];
-
-      const walker = new BrowseMediaWalker();
-      const result = await walker.walk(createHASS(), steps, { cache });
+        { cache },
+      );
 
       expect(result.map((media) => media._metadata)).toEqual([
         { custom: 'foo-media/child-1' },
@@ -562,25 +217,218 @@ describe('BrowseMediaWalker', () => {
       expect(cache.get('media/parent')?.children?.[0]?._metadata).toBeUndefined();
     });
 
-    it('should generate metadata for a walk that hits the cache', async () => {
-      const parent = createBrowseMedia({
-        media_content_id: 'media/parent',
-        children: [createBrowseMedia({ media_content_id: 'media/child' })],
+    it('should call the children metadata updater without children', async () => {
+      vi.mocked(homeAssistantWSRequest).mockResolvedValue(
+        createBrowseMedia({ media_content_id: 'media/parent', children: null }),
+      );
+
+      const childrenMetadataUpdater = vi.fn();
+      await new BrowseMediaWalker().walk(createHASS(), ['media/parent'], {
+        childrenMetadataUpdater,
       });
 
+      expect(childrenMetadataUpdater).toHaveBeenCalledWith([]);
+    });
+  });
+
+  it('should omit children that fail the matcher', async () => {
+    const childToKeep = createBrowseMedia({ media_content_id: 'media/child-keep' });
+    const childToFilter = createBrowseMedia({ media_content_id: 'media/child-filter' });
+    vi.mocked(homeAssistantWSRequest).mockResolvedValue(
+      createBrowseMedia({
+        media_content_id: 'media/parent',
+        children: [childToKeep, childToFilter],
+      }),
+    );
+
+    const result = await new BrowseMediaWalker().walk(createHASS(), ['media/parent'], {
+      matcher: (media) => media.media_content_id === 'media/child-keep',
+    });
+
+    expect(result).toEqual([childToKeep]);
+  });
+
+  it("should generate and update every child's metadata before matching", async () => {
+    mockBrowseMediaTree({
+      parent: createFolder('parent', [createFile('kept'), createFile('dropped')]),
+    });
+
+    let updatedIDs: string[] = [];
+    const result = await new BrowseMediaWalker().walk<TestMetadata>(
+      createHASS(),
+      ['parent'],
+      {
+        metadataGenerator: (media) => ({ custom: media.title }),
+        childrenMetadataUpdater: (children) => {
+          updatedIDs = getIDs(children);
+        },
+        matcher: (media) => media._metadata?.custom === 'kept',
+      },
+    );
+
+    expect(getIDs(result)).toEqual(['kept']);
+    expect(updatedIDs).toEqual(['kept', 'dropped']);
+  });
+
+  it("should apply the children filter to each folder's children separately", async () => {
+    const createParent = (id: string): BrowseMedia =>
+      createBrowseMedia({
+        media_content_id: id,
+        children: ['1', '2', 'unmatched'].map((child) =>
+          createBrowseMedia({ media_content_id: `${id}/${child}` }),
+        ),
+      });
+    mockBrowseMediaTree({ a: createParent('a'), b: createParent('b') });
+
+    const result = await new BrowseMediaWalker().walk(createHASS(), ['a', 'b'], {
+      matcher: (media) => !media.media_content_id.endsWith('unmatched'),
+      childrenFilter: (children) => children.slice(-1),
+    });
+
+    expect(getIDs(result)).toEqual(['a/2', 'b/2']);
+  });
+
+  it('should open the folders for which next() gives a config and return the rest', async () => {
+    const { requested } = mockBrowseMediaTree({
+      root: createFolder('root', [
+        createFile('file-1'),
+        createFolder('opened'),
+        createFolder('returned'),
+      ]),
+      opened: createFolder('opened', [createFile('file-2')]),
+    });
+
+    const fileConfig: BrowseMediaTargetConfig = {};
+    const result = await new BrowseMediaWalker().walk(createHASS(), ['root'], {
+      next: (child) => (child.media_content_id === 'opened' ? fileConfig : null),
+    });
+
+    expect(getIDs(result)).toEqual(['file-1', 'file-2', 'returned']);
+    expect(requested).toEqual(['root', 'opened']);
+  });
+
+  it('should open each folder with the config that next() returns for it', async () => {
+    mockBrowseMediaTree({
+      root: createFolder('root', [createFolder('folder')]),
+      folder: createFolder('folder', [createFile('kept'), createFile('dropped')]),
+    });
+
+    const folderConfig: BrowseMediaTargetConfig = {
+      matcher: (media) => media.media_content_id === 'kept',
+    };
+    const result = await new BrowseMediaWalker().walk(createHASS(), ['root'], {
+      next: (child) => (child.can_expand ? folderConfig : null),
+    });
+
+    expect(getIDs(result)).toEqual(['kept']);
+  });
+
+  it('should return results in listing order regardless of which request finishes first', async () => {
+    vi.mocked(homeAssistantWSRequest).mockImplementation(
+      async (_hass, _schema, request) => {
+        const id = request.media_content_id;
+        if (id === 'root') {
+          return createFolder('root', [createFolder('slow'), createFolder('fast')]);
+        }
+        await new Promise((resolve) => setTimeout(resolve, id === 'slow' ? 20 : 0));
+        return createFolder(id, [createFile(`${id}/file`)]);
+      },
+    );
+
+    const config: BrowseMediaTargetConfig = {
+      next: (child) => (child.can_expand ? config : null),
+    };
+    const result = await new BrowseMediaWalker().walk(createHASS(), ['root'], config);
+
+    expect(getIDs(result)).toEqual(['slow/file', 'fast/file']);
+  });
+
+  it('should open every folder in parallel without an opening order', async () => {
+    const { requested, maxInFlight } = mockBrowseMediaTree({
+      root: createFolder('root', [
+        createFolder('2026-11-26'),
+        createFolder('2026-11-27'),
+      ]),
+      '2026-11-26': createFolder('2026-11-26', [createFile('2026-11-26T10:00:00')]),
+      '2026-11-27': createFolder('2026-11-27', [createFile('2026-11-27T10:00:00')]),
+    });
+
+    const result = await new BrowseMediaWalker().walk(
+      createHASS(),
+      ['root'],
+      datedConfig,
+    );
+
+    expect(getIDs(result)).toEqual(['2026-11-26T10:00:00', '2026-11-27T10:00:00']);
+    expect(requested).toHaveLength(3);
+    expect(maxInFlight()).toBe(2);
+  });
+
+  describe('should use the cache', () => {
+    it('should read a cached response', async () => {
+      const child = createBrowseMedia({ media_content_id: 'media/child' });
+      const parent = createBrowseMedia({
+        media_content_id: 'media/parent',
+        children: [child],
+      });
       vi.mocked(homeAssistantWSRequest).mockResolvedValue(parent);
+
+      const cache = new BrowseMediaCache();
+      const hass = createHASS();
+      const walker = new BrowseMediaWalker();
+
+      expect(await walker.walk(hass, ['media/parent'], {}, { cache })).toEqual([child]);
+      expect(cache.get('media/parent')).toEqual(parent);
+
+      expect(await walker.walk(hass, ['media/parent'], {}, { cache })).toEqual([child]);
+      expect(homeAssistantWSRequest).toHaveBeenCalledTimes(1);
+    });
+
+    it('should write to the cache without reading it when allowCached is false', async () => {
+      const fresh = createBrowseMedia({
+        media_content_id: 'media/parent',
+        title: 'Fresh',
+      });
+      vi.mocked(homeAssistantWSRequest).mockResolvedValueOnce(fresh);
+
+      const cache = new BrowseMediaCache();
+      cache.set(
+        'media/parent',
+        createBrowseMedia({ media_content_id: 'media/parent', title: 'Stale' }),
+      );
+
+      await new BrowseMediaWalker().walk(
+        createHASS(),
+        ['media/parent'],
+        {},
+        { cache, allowCached: false },
+      );
+
+      expect(homeAssistantWSRequest).toHaveBeenCalledTimes(1);
+      expect(cache.get('media/parent')).toEqual(fresh);
+    });
+
+    it('should generate metadata for a walk that hits the cache', async () => {
+      vi.mocked(homeAssistantWSRequest).mockResolvedValue(
+        createBrowseMedia({
+          media_content_id: 'media/parent',
+          children: [createBrowseMedia({ media_content_id: 'media/child' })],
+        }),
+      );
 
       const cache = new BrowseMediaCache<TestMetadata>();
       const walker = new BrowseMediaWalker();
 
       const first = await walker.walk(
         createHASS(),
-        [{ targets: ['media/parent'], metadataGenerator: () => ({ custom: 'first' }) }],
+        ['media/parent'],
+        { metadataGenerator: () => ({ custom: 'first' }) },
         { cache },
       );
       const second = await walker.walk(
         createHASS(),
-        [{ targets: ['media/parent'], metadataGenerator: () => ({ custom: 'second' }) }],
+        ['media/parent'],
+        { metadataGenerator: () => ({ custom: 'second' }) },
         { cache },
       );
 
@@ -588,27 +436,397 @@ describe('BrowseMediaWalker', () => {
       expect(first[0]?._metadata).toEqual({ custom: 'first' });
       expect(second[0]?._metadata).toEqual({ custom: 'second' });
     });
+  });
 
-    it('should call the children metadata updater without children', async () => {
-      const parent = createBrowseMedia({
-        media_content_id: 'media/parent',
-        children: null,
+  describe('should walk in an opening order', () => {
+    const createDays = (filesPerDay: number): Record<string, BrowseMedia> => {
+      const days = ['2026-11-25', '2026-11-26', '2026-11-27'];
+      return {
+        root: createFolder(
+          'root',
+          days.map((day) => createFolder(day)),
+        ),
+        ...Object.fromEntries(
+          days.map((day) => [
+            day,
+            createFolder(
+              day,
+              Array.from({ length: filesPerDay }, (_, index) =>
+                createFile(`${day}T1${index}:00:00`),
+              ),
+            ),
+          ]),
+        ),
+      };
+    };
+
+    it('should open folders newest first and stop once it has enough results', async () => {
+      const { requested, maxInFlight } = mockBrowseMediaTree(createDays(2));
+
+      const result = await new BrowseMediaWalker().walk(
+        createHASS(),
+        ['root'],
+        datedConfig,
+        { openingOrder: createOpeningOrder(3) },
+      );
+
+      expect(requested).toEqual(['root', '2026-11-27', '2026-11-26']);
+      expect(maxInFlight()).toBe(1);
+      expect(getIDs(result)).toEqual([
+        '2026-11-26T10:00:00',
+        '2026-11-26T11:00:00',
+        '2026-11-27T10:00:00',
+        '2026-11-27T11:00:00',
+      ]);
+    });
+
+    it('should open folders oldest first and stop once it has enough results', async () => {
+      const { requested } = mockBrowseMediaTree(createDays(2));
+
+      const result = await new BrowseMediaWalker().walk(
+        createHASS(),
+        ['root'],
+        datedConfig,
+        { openingOrder: createOpeningOrder(3, 'oldest-first') },
+      );
+
+      expect(requested).toEqual(['root', '2026-11-25', '2026-11-26']);
+      expect(getIDs(result)).toEqual([
+        '2026-11-25T10:00:00',
+        '2026-11-25T11:00:00',
+        '2026-11-26T10:00:00',
+        '2026-11-26T11:00:00',
+      ]);
+    });
+
+    it('should open every folder when it never has enough results', async () => {
+      const { requested } = mockBrowseMediaTree(createDays(2));
+
+      const result = await new BrowseMediaWalker().walk(
+        createHASS(),
+        ['root'],
+        datedConfig,
+        { openingOrder: createOpeningOrder(100) },
+      );
+
+      expect(requested).toHaveLength(4);
+      expect(result).toHaveLength(6);
+    });
+
+    it('should open folders that share a start time together before deciding whether to stop', async () => {
+      // Camera A alone has the 3 results needed, but camera B holds the newest.
+      const { requested, maxInFlight } = mockBrowseMediaTree({
+        root: createFolder('root', [
+          createFolder('2026-11-26'),
+          { ...createFolder('camera-a'), title: '2026-11-27' },
+          { ...createFolder('camera-b'), title: '2026-11-27' },
+        ]),
+        '2026-11-26': createFolder('2026-11-26', [createFile('2026-11-26T10:00:00')]),
+        'camera-a': createFolder('camera-a', [
+          createFile('2026-11-27T10:00:00'),
+          createFile('2026-11-27T11:00:00'),
+          createFile('2026-11-27T12:00:00'),
+        ]),
+        'camera-b': createFolder('camera-b', [createFile('2026-11-27T23:00:00')]),
       });
 
-      vi.mocked(homeAssistantWSRequest).mockResolvedValue(parent);
+      const result = await new BrowseMediaWalker().walk(
+        createHASS(),
+        ['root'],
+        datedConfig,
+        { openingOrder: createOpeningOrder(3) },
+      );
 
-      const childrenMetadataUpdater = vi.fn();
-      const steps: BrowseMediaStep<TestMetadata>[] = [
-        {
-          targets: ['media/parent'],
-          childrenMetadataUpdater,
-        },
-      ];
+      expect(requested).toEqual(['root', 'camera-a', 'camera-b']);
+      expect(maxInFlight()).toBe(2);
+      expect(getIDs(result)).toEqual([
+        '2026-11-27T10:00:00',
+        '2026-11-27T11:00:00',
+        '2026-11-27T12:00:00',
+        '2026-11-27T23:00:00',
+      ]);
+    });
 
-      const walker = new BrowseMediaWalker();
-      await walker.walk(createHASS(), steps);
+    it('should open undated folders first, without counting their older results', async () => {
+      const { requested } = mockBrowseMediaTree({
+        root: createFolder('root', [
+          createFolder('2026-11-26'),
+          createFolder('2026-11-27'),
+          createFolder('exports'),
+        ]),
+        exports: createFolder(
+          'exports',
+          Array.from({ length: 5 }, (_, index) =>
+            createFile(`2026-10-0${index + 1}T10:00:00`),
+          ),
+        ),
+        '2026-11-26': createFolder('2026-11-26', [createFile('2026-11-26T10:00:00')]),
+        '2026-11-27': createFolder('2026-11-27', [createFile('2026-11-27T10:00:00')]),
+      });
 
-      expect(childrenMetadataUpdater).toHaveBeenCalledWith([]);
+      const result = await new BrowseMediaWalker().walk(
+        createHASS(),
+        ['root'],
+        datedConfig,
+        { openingOrder: createOpeningOrder(2) },
+      );
+
+      expect(requested).toEqual(['root', 'exports', '2026-11-27', '2026-11-26']);
+      expect(getIDs(result)).toEqual([
+        '2026-11-26T10:00:00',
+        '2026-11-27T10:00:00',
+        '2026-10-01T10:00:00',
+        '2026-10-02T10:00:00',
+        '2026-10-03T10:00:00',
+        '2026-10-04T10:00:00',
+        '2026-10-05T10:00:00',
+      ]);
+    });
+
+    it('should count the newer results of undated folders', async () => {
+      const { requested } = mockBrowseMediaTree({
+        root: createFolder('root', [
+          createFolder('2026-11-26'),
+          createFolder('2026-11-27'),
+          createFolder('exports'),
+        ]),
+        exports: createFolder('exports', [createFile('2026-11-27T23:00:00')]),
+        '2026-11-26': createFolder('2026-11-26', [createFile('2026-11-26T10:00:00')]),
+        '2026-11-27': createFolder('2026-11-27', [createFile('2026-11-27T10:00:00')]),
+      });
+
+      const result = await new BrowseMediaWalker().walk(
+        createHASS(),
+        ['root'],
+        datedConfig,
+        { openingOrder: createOpeningOrder(2) },
+      );
+
+      expect(requested).toEqual(['root', 'exports', '2026-11-27']);
+      expect(getIDs(result)).toEqual(['2026-11-27T10:00:00', '2026-11-27T23:00:00']);
+    });
+
+    it('should open the newest dated folder even when undated folders hold enough newer results', async () => {
+      // The two files in `exports` would be the 2 results needed, but the walker
+      // still opens 2026-11-27. A dated folder holds media up to the next
+      // folder's start time, and no folder comes after 2026-11-27, so its media
+      // could be newer than anything in `exports`.
+      const { requested } = mockBrowseMediaTree({
+        root: createFolder('root', [
+          createFolder('2026-11-26'),
+          createFolder('2026-11-27'),
+          createFolder('exports'),
+        ]),
+        exports: createFolder('exports', [
+          createFile('2026-11-28T10:00:00'),
+          createFile('2026-11-28T11:00:00'),
+        ]),
+        '2026-11-26': createFolder('2026-11-26', [createFile('2026-11-26T10:00:00')]),
+        '2026-11-27': createFolder('2026-11-27', [createFile('2026-11-27T10:00:00')]),
+      });
+
+      const result = await new BrowseMediaWalker().walk(
+        createHASS(),
+        ['root'],
+        datedConfig,
+        { openingOrder: createOpeningOrder(2) },
+      );
+
+      expect(requested).toEqual(['root', 'exports', '2026-11-27']);
+      expect(getIDs(result)).toEqual([
+        '2026-11-27T10:00:00',
+        '2026-11-28T10:00:00',
+        '2026-11-28T11:00:00',
+      ]);
+    });
+
+    it('should count the older results of undated folders when walking oldest first', async () => {
+      const { requested } = mockBrowseMediaTree({
+        root: createFolder('root', [
+          createFolder('2026-11-26'),
+          createFolder('2026-11-27'),
+          createFolder('exports'),
+        ]),
+        exports: createFolder('exports', [
+          createFile('2026-10-01T10:00:00'),
+          createFile('2026-10-02T10:00:00'),
+        ]),
+        '2026-11-26': createFolder('2026-11-26', [createFile('2026-11-26T10:00:00')]),
+        '2026-11-27': createFolder('2026-11-27', [createFile('2026-11-27T10:00:00')]),
+      });
+
+      const result = await new BrowseMediaWalker().walk(
+        createHASS(),
+        ['root'],
+        datedConfig,
+        { openingOrder: createOpeningOrder(2, 'oldest-first') },
+      );
+
+      expect(requested).toEqual(['root', 'exports']);
+      expect(getIDs(result)).toEqual(['2026-10-01T10:00:00', '2026-10-02T10:00:00']);
+    });
+
+    it('should not count the newer results of undated folders when walking oldest first', async () => {
+      const { requested } = mockBrowseMediaTree({
+        root: createFolder('root', [
+          createFolder('2026-11-26'),
+          createFolder('2026-11-27'),
+          createFolder('exports'),
+        ]),
+        exports: createFolder('exports', [
+          createFile('2026-12-01T10:00:00'),
+          createFile('2026-12-02T10:00:00'),
+        ]),
+        '2026-11-26': createFolder('2026-11-26', [createFile('2026-11-26T10:00:00')]),
+        '2026-11-27': createFolder('2026-11-27', [createFile('2026-11-27T10:00:00')]),
+      });
+
+      const result = await new BrowseMediaWalker().walk(
+        createHASS(),
+        ['root'],
+        datedConfig,
+        { openingOrder: createOpeningOrder(2, 'oldest-first') },
+      );
+
+      expect(requested).toEqual(['root', 'exports', '2026-11-26', '2026-11-27']);
+      expect(getIDs(result)).toEqual([
+        '2026-11-26T10:00:00',
+        '2026-11-27T10:00:00',
+        '2026-12-01T10:00:00',
+        '2026-12-02T10:00:00',
+      ]);
+    });
+
+    it('should open an older folder that may hold newer media than the files beside it', async () => {
+      const { requested } = mockBrowseMediaTree({
+        root: createFolder('root', [
+          createFile('2026-11-26T12:00:00'),
+          createFolder('2026-11-26'),
+          createFolder('2026-11-27'),
+        ]),
+        '2026-11-26': createFolder('2026-11-26', [createFile('2026-11-26T20:00:00')]),
+        '2026-11-27': createFolder('2026-11-27', [createFile('2026-11-27T10:00:00')]),
+      });
+
+      const result = await new BrowseMediaWalker().walk(
+        createHASS(),
+        ['root'],
+        datedConfig,
+        { openingOrder: createOpeningOrder(2) },
+      );
+
+      expect(requested).toEqual(['root', '2026-11-27', '2026-11-26']);
+      expect(getIDs(result)).toEqual([
+        '2026-11-26T12:00:00',
+        '2026-11-26T20:00:00',
+        '2026-11-27T10:00:00',
+      ]);
+    });
+
+    it.each<[QueryOrder, string, string, string[]]>([
+      [
+        'newest-first',
+        '2026-11-27',
+        '2026-11-26',
+        ['2026-11-26T10:00:00', 'undated-1', 'undated-2'],
+      ],
+      [
+        'oldest-first',
+        '2026-11-26',
+        '2026-11-27',
+        ['undated-1', 'undated-2', '2026-11-27T10:00:00'],
+      ],
+    ])(
+      'should never count results without a start time when walking %s',
+      async (order, first, second, expectedIDs) => {
+        const { requested } = mockBrowseMediaTree({
+          root: createFolder('root', [
+            createFolder('2026-11-26'),
+            createFolder('2026-11-27'),
+          ]),
+          [first]: createFolder(first, [
+            createFile('undated-1'),
+            createFile('undated-2'),
+          ]),
+          [second]: createFolder(second, [createFile(`${second}T10:00:00`)]),
+        });
+
+        const result = await new BrowseMediaWalker().walk(
+          createHASS(),
+          ['root'],
+          datedConfig,
+          { openingOrder: createOpeningOrder(1, order) },
+        );
+
+        expect(requested).toEqual(['root', first, second]);
+        expect(getIDs(result)).toEqual(expectedIDs);
+      },
+    );
+
+    it('should count results from folders opened earlier when deciding whether to stop', async () => {
+      const { requested } = mockBrowseMediaTree({
+        root: createFolder('root', [
+          createFolder('2025-01-01'),
+          createFolder('2026-01-01'),
+        ]),
+        '2026-01-01': createFolder('2026-01-01', [createFile('2026-06-01T10:00:00')]),
+        '2025-01-01': createFolder('2025-01-01', [
+          createFolder('2025-11-01'),
+          createFolder('2025-12-01'),
+        ]),
+        '2025-12-01': createFolder('2025-12-01', [createFile('2025-12-01T10:00:00')]),
+        '2025-11-01': createFolder('2025-11-01', [createFile('2025-11-01T10:00:00')]),
+      });
+
+      const result = await new BrowseMediaWalker().walk(
+        createHASS(),
+        ['root'],
+        datedConfig,
+        { openingOrder: createOpeningOrder(2) },
+      );
+
+      // The 2026 result and the December result let the 2025 folder stop, so
+      // it never opens November.
+      expect(requested).toEqual(['root', '2026-01-01', '2025-01-01', '2025-12-01']);
+      expect(getIDs(result)).toEqual(['2025-12-01T10:00:00', '2026-06-01T10:00:00']);
+    });
+
+    it('should stop a folder opening its remaining folders without stopping its siblings', async () => {
+      const { requested } = mockBrowseMediaTree({
+        root: createFolder('root', [
+          { ...createFolder('camera-a'), title: '2026-11-27' },
+          { ...createFolder('camera-b'), title: '2026-11-27' },
+        ]),
+        'camera-a': createFolder('camera-a', [
+          createFolder('2026-11-27T22:00:00'),
+          createFolder('2026-11-27T23:00:00'),
+        ]),
+        '2026-11-27T23:00:00': createFolder('2026-11-27T23:00:00', [
+          createFile('2026-11-27T23:10:00'),
+          createFile('2026-11-27T23:20:00'),
+        ]),
+        'camera-b': createFolder('camera-b', [
+          createFile('2026-11-27T01:00:00'),
+          createFile('2026-11-27T02:00:00'),
+        ]),
+      });
+
+      const result = await new BrowseMediaWalker().walk(
+        createHASS(),
+        ['root'],
+        datedConfig,
+        { openingOrder: createOpeningOrder(2) },
+      );
+
+      // Camera A stops after its 23:00 folder, while the walker still
+      // returns both of camera B's files.
+      expect(requested).not.toContain('2026-11-27T22:00:00');
+      expect(getIDs(result)).toEqual([
+        '2026-11-27T23:10:00',
+        '2026-11-27T23:20:00',
+        '2026-11-27T01:00:00',
+        '2026-11-27T02:00:00',
+      ]);
     });
   });
 });

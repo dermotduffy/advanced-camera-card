@@ -111,6 +111,34 @@ describe('ViewMedia', () => {
     expect(media.includesTime(new Date('2023-08-08T18:00:00'))).toBeFalsy();
   });
 
+  describe('should determine whether media overlaps a range', () => {
+    const media = new TestViewMedia({
+      startTime: new Date('2026-11-30T10:00:00'),
+      endTime: new Date('2026-11-30T11:00:00'),
+    });
+
+    it.each([
+      ['a range around it', '2026-11-30T09:00:00', '2026-11-30T12:00:00', true],
+      ['a range within it', '2026-11-30T10:15:00', '2026-11-30T10:45:00', true],
+      ['a range before it', '2026-11-30T08:00:00', '2026-11-30T09:00:00', false],
+      ['a range after it', '2026-11-30T12:00:00', '2026-11-30T13:00:00', false],
+      ['a range open at the start', undefined, '2026-11-30T10:00:00', true],
+      ['a range open at the end', '2026-11-30T11:00:00', undefined, true],
+      ['a range open at both ends', undefined, undefined, true],
+    ])('should handle %s', (_name, start, end, expected) => {
+      expect(
+        media.overlaps({
+          ...(start && { start: new Date(start) }),
+          ...(end && { end: new Date(end) }),
+        }),
+      ).toBe(expected);
+    });
+
+    it('should not overlap anything without a start time', () => {
+      expect(new TestViewMedia().overlaps({})).toBe(false);
+    });
+  });
+
   it('should use the media start time as the playback start time by default', () => {
     const startTime = new Date('2023-08-08T17:00:00');
     const media = new TestViewMedia({ startTime });

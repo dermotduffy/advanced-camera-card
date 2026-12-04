@@ -84,6 +84,19 @@ describe('ZoomController', () => {
     return panzoom;
   };
 
+  // Makes a mock Panzoom behave as the real one does: its zoom() and pan()
+  // change what its getScale() and getPan() return.
+  const followZoomAndPan = (panzoom: PanzoomObject): void => {
+    vi.mocked(panzoom.zoom).mockImplementation((scale) => {
+      vi.mocked(panzoom.getScale).mockReturnValue(scale);
+      return { ...panzoom.getPan(), scale };
+    });
+    vi.mocked(panzoom.pan).mockImplementation((x, y) => {
+      vi.mocked(panzoom.getPan).mockReturnValue({ x: Number(x), y: Number(y) });
+      return { x: Number(x), y: Number(y), scale: panzoom.getScale(), isSVG: false };
+    });
+  };
+
   const createAndRegisterZoom = (element: HTMLElement): ZoomController => {
     const zoom = new ZoomController(element);
     zoom.activate();
@@ -504,41 +517,6 @@ describe('ZoomController', () => {
         );
       });
 
-      it.each([
-        ['scale 2 is default', 2, true],
-        ['scale 3 is not default', 3, false],
-      ])(
-        'should compare only the scale with a default zoom of 2 before there is a size: %s',
-        (_name: string, scale: number, isDefault: boolean) => {
-          const element = createAttachedElement();
-
-          const changeFunc = vi.fn();
-          element.addEventListener('advanced-camera-card:zoom:change', changeFunc);
-
-          vi.mocked(Panzoom).mockReturnValueOnce(createMockPanZoom());
-          const controller = createAndRegisterZoom(element);
-          controller.setDefaultSettings({ zoom: 2, pan: { x: 3, y: 4 } });
-
-          element.dispatchEvent(
-            new CustomEvent<PanzoomEventDetail>('panzoomchange', {
-              detail: {
-                x: 0,
-                y: 0,
-                scale,
-                isSVG: false,
-                originalEvent: new PointerEvent('pointermove'),
-              },
-            }),
-          );
-
-          expect(changeFunc).toHaveBeenLastCalledWith(
-            expect.objectContaining({
-              detail: expect.objectContaining({ isDefault }),
-            }),
-          );
-        },
-      );
-
       it('should treat being unzoomed as default when the configured default is empty', () => {
         const element = createAttachedElement();
         setElementToDefaultCardSize(element);
@@ -749,15 +727,34 @@ describe('ZoomController', () => {
 
       vi.mocked(panzoom.getScale).mockReturnValue(2);
       vi.mocked(panzoom.getPan).mockReturnValue({ x: 3, y: 4 });
+      followZoomAndPan(panzoom);
 
       setElementToDefaultCardSize(element, 2);
       triggerResizeObserver();
 
-      expect(panzoom.zoom).toHaveBeenNthCalledWith(2, 2, { animate: false });
       expect(panzoom.pan).toHaveBeenNthCalledWith(2, 231.24, 127.305, {
-        animate: true,
-        duration: 100,
+        animate: false,
       });
+      expect(element.style.transition).toBe('none');
+      expect(element.style.transform).toBe('scale(2) translate(231.24px, 127.305px)');
+
+      expect(panzoom.setOptions).toHaveBeenCalledWith({
+        startX: 231.24,
+        startY: 127.305,
+      });
+    });
+
+    it('should have Panzoom write the zoom and pan as the controller does', () => {
+      vi.mocked(Panzoom).mockReturnValueOnce(createMockPanZoom());
+
+      const element = createAttachedElement();
+      setElementToDefaultCardSize(element);
+      createAndRegisterZoom(element);
+
+      const options = vi.mocked(Panzoom).mock.calls[0][1];
+      options?.setTransform?.(element, { x: 3, y: 4, scale: 2 });
+
+      expect(element.style.transform).toBe('scale(2) translate(3px, 4px)');
     });
 
     it('should not undo the user zoom when resized', () => {
@@ -789,10 +786,13 @@ describe('ZoomController', () => {
 
       // A resize must leave that zoom alone rather than springing back to the
       // configured scale, and must carry the user's pan over to the new size.
+      followZoomAndPan(panzoom);
       setElementToDefaultCardSize(element, 2);
       triggerResizeObserver();
       expect(panzoom.zoom).toHaveBeenCalledTimes(1);
       expect(panzoom.pan).toHaveBeenNthCalledWith(2, 20, 40, { animate: false });
+
+      expect(element.style.transform).toBe('scale(4) translate(20px, 40px)');
 
       // A newly supplied configuration takes precedence again.
       controller.setSettings({ zoom: 3, pan: { x: 5, y: 6 } });
@@ -998,6 +998,7 @@ describe('ZoomController', () => {
       const controller = new ZoomController(element);
       controller.setSettings({ zoom: 2, pan: { x: 3, y: 4 } });
       controller.activate();
+      followZoomAndPan(panzoom);
 
       // ResizeObserver delivers a callback on observe(), which on a slow device
       // arrives before layout has given the element a size.
@@ -1010,10 +1011,8 @@ describe('ZoomController', () => {
       triggerResizeObserver();
 
       expect(panzoom.zoom).toHaveBeenCalledWith(2, { animate: false });
-      expect(panzoom.pan).toHaveBeenCalledWith(115.62, 63.6525, {
-        animate: true,
-        duration: 100,
-      });
+      expect(panzoom.pan).toHaveBeenCalledWith(115.62, 63.6525, { animate: false });
+      expect(element.style.transform).toBe('scale(2) translate(115.62px, 63.6525px)');
     });
   });
 
@@ -1728,15 +1727,55 @@ describe('ZoomController', () => {
       vi.mocked(panzoom.getPan).mockReturnValue({ x: 102.75, y: 228.5 });
 
       dispatchMediaLoaded(element, { width: 1600, height: 900 });
+      expect(panzoom.pan).toHaveBeenLastCalledWith(102.75, 0, { animate: false });
+      const calls = vi.mocked(panzoom.pan).mock.calls.length;
+
+      // The same dimensions will change nothing.
+      dispatchMediaLoaded(element, { width: 1600, height: 900 });
+      expect(panzoom.pan).toHaveBeenCalledTimes(calls);
+    });
+
+    it('should re-derive a pending configured pan when the media size arrives', () => {
+      const pendingFrames: FrameRequestCallback[] = [];
+      const requestAnimationFrame = vi
+        .spyOn(window, 'requestAnimationFrame')
+        .mockImplementation((callback: FrameRequestCallback) => {
+          pendingFrames.push(callback);
+          return 1;
+        });
+      onTestFinished(() => requestAnimationFrame.mockRestore());
+
+      const { element, panzoom, controller } = createPictureZoom({ mediaSize: null });
+
+      // The pan waits for its frame.
+      controller.setSettings({ zoom: 2, pan: { x: 0, y: 0 } });
+      expect(panzoom.pan).not.toHaveBeenCalled();
+      vi.mocked(panzoom.getScale).mockReturnValue(2);
+
+      dispatchMediaLoaded(element, { width: 1600, height: 900 });
+      expect(panzoom.pan).toHaveBeenLastCalledWith(102.75, 0, { animate: false });
+
+      // Without the picture's shape, the pan would have been to 102.75, 228.5.
+      pendingFrames.forEach((frame) => frame(0));
       expect(panzoom.pan).toHaveBeenLastCalledWith(102.75, 0, {
         animate: true,
         duration: 100,
       });
-      const calls = vi.mocked(panzoom.pan).mock.calls.length;
+    });
 
-      // The same shape again changes nothing.
+    it("should re-derive the user's pan when the media size arrives", () => {
+      const { element, panzoom } = createPictureZoom({ mediaSize: null });
+
+      gesture(element, 50, 0, 2);
+      vi.mocked(panzoom.getScale).mockReturnValue(2);
+      followZoomAndPan(panzoom);
+      const pans = vi.mocked(panzoom.pan).mock.calls.length;
+
       dispatchMediaLoaded(element, { width: 1600, height: 900 });
-      expect(panzoom.pan).toHaveBeenCalledTimes(calls);
+      expect(vi.mocked(panzoom.pan).mock.calls.length).toBeGreaterThan(pans);
+
+      const pan = panzoom.getPan();
+      expect(element.style.transform).toBe(`scale(2) translate(${pan.x}px, ${pan.y}px)`);
     });
 
     it('should return to the element limits when the media unloads', () => {
@@ -1748,10 +1787,7 @@ describe('ZoomController', () => {
 
       media.abort();
 
-      expect(panzoom.pan).toHaveBeenLastCalledWith(102.75, 228.5, {
-        animate: true,
-        duration: 100,
-      });
+      expect(panzoom.pan).toHaveBeenLastCalledWith(102.75, 228.5, { animate: false });
     });
 
     it('should ignore the unload of media that a later load replaced', () => {
@@ -1780,10 +1816,149 @@ describe('ZoomController', () => {
 
       controller.setDimensionsConfig({ layout: { fit: 'cover' } });
 
-      expect(panzoom.pan).toHaveBeenLastCalledWith(102.75, 228.5, {
-        animate: true,
-        duration: 100,
+      expect(panzoom.pan).toHaveBeenLastCalledWith(102.75, 228.5, { animate: false });
+    });
+  });
+
+  describe('should start from the start settings', () => {
+    const START_SETTINGS = {
+      zoom: 3,
+      pan: { x: 20, y: 70 },
+      isDefault: false,
+      unzoomed: false,
+    };
+
+    const create = (
+      setup?: (controller: ZoomController) => void,
+    ): { element: HTMLElement; panzoom: PanzoomObject; controller: ZoomController } => {
+      const element = createAttachedElement();
+      setElementToDefaultCardSize(element);
+      const panzoom = createMockPanZoom();
+      vi.mocked(Panzoom).mockReturnValueOnce(panzoom);
+      const controller = new ZoomController(element);
+      setup?.(controller);
+      controller.activate();
+      return { element, panzoom, controller };
+    };
+
+    it('should start from the start settings when there is no request', () => {
+      const { element } = create((controller) =>
+        controller.setStartSettings(START_SETTINGS),
+      );
+
+      expect(Panzoom).toHaveBeenLastCalledWith(
+        element,
+        expect.objectContaining({ startScale: 3 }),
+      );
+    });
+
+    it('should start from the default settings when the start settings are a report of the default', () => {
+      const { element } = create((controller) =>
+        controller.setStartSettings({ ...START_SETTINGS, isDefault: true }),
+      );
+
+      expect(Panzoom).toHaveBeenLastCalledWith(
+        element,
+        expect.not.objectContaining({ startScale: expect.anything() }),
+      );
+    });
+
+    it('should start from the default settings without start settings', () => {
+      const { element } = create((controller) => controller.setStartSettings(null));
+
+      expect(Panzoom).toHaveBeenLastCalledWith(
+        element,
+        expect.not.objectContaining({ startScale: expect.anything() }),
+      );
+    });
+
+    it('should start from a request in place of the start settings', () => {
+      const { element } = create((controller) => {
+        controller.setStartSettings(START_SETTINGS);
+        controller.setSettings({ zoom: 5 });
       });
+
+      expect(Panzoom).toHaveBeenLastCalledWith(
+        element,
+        expect.objectContaining({ startScale: 5 }),
+      );
+    });
+
+    it.each([
+      ['an empty request', (c: ZoomController) => c.setSettings({})],
+      ['new default settings', (c: ZoomController) => c.setDefaultSettings({ zoom: 2 })],
+    ])(
+      'should replace the start settings on %s',
+      (_name: string, change: (c: ZoomController) => void) => {
+        const { panzoom, controller } = create((c) =>
+          c.setStartSettings(START_SETTINGS),
+        );
+        vi.mocked(panzoom.getScale).mockReturnValue(3);
+
+        change(controller);
+
+        // The controller zooms to the default (1 or 2), not to the start zoom.
+        expect(panzoom.zoom).not.toHaveBeenCalledWith(3, expect.anything());
+        expect(panzoom.zoom).toHaveBeenCalled();
+      },
+    );
+  });
+
+  describe('should report the zoom only while the element has a size', () => {
+    const START_SETTINGS = {
+      zoom: 3,
+      pan: { x: 20, y: 20 },
+      isDefault: false,
+      unzoomed: false,
+    };
+
+    const dispatchPanzoomChange = (element: HTMLElement, scale: number): void => {
+      element.dispatchEvent(
+        new CustomEvent('panzoomchange', {
+          detail: { x: 0, y: 0, scale, isSVG: false },
+        }),
+      );
+    };
+
+    // An element without a size, as in a hidden card: Panzoom cannot be given
+    // the start settings, so it starts at scale 1 and reports that.
+    const createWithoutSize = (): {
+      element: HTMLElement;
+      panzoom: PanzoomObject;
+      changeFunc: Mock;
+    } => {
+      const element = createAttachedElement();
+      const panzoom = createMockPanZoom();
+      vi.mocked(Panzoom).mockReturnValueOnce(panzoom);
+      const controller = new ZoomController(element);
+      controller.setStartSettings(START_SETTINGS);
+      controller.activate();
+      const changeFunc = vi.fn();
+      element.addEventListener('advanced-camera-card:zoom:change', changeFunc);
+      return { element, panzoom, changeFunc };
+    };
+
+    it('should not report the zoom while the element has no size', () => {
+      const { element, changeFunc } = createWithoutSize();
+
+      dispatchPanzoomChange(element, 1);
+
+      expect(changeFunc).not.toHaveBeenCalled();
+    });
+
+    it('should report the zoom once a resize has applied the start settings', () => {
+      const { element, panzoom, changeFunc } = createWithoutSize();
+      dispatchPanzoomChange(element, 1);
+
+      setElementToDefaultCardSize(element);
+      triggerResizeObserver();
+      expect(panzoom.zoom).toHaveBeenCalledWith(3, { animate: false });
+      dispatchPanzoomChange(element, 3);
+
+      expect(changeFunc).toHaveBeenCalledTimes(1);
+      expect(changeFunc).toHaveBeenLastCalledWith(
+        expect.objectContaining({ detail: expect.objectContaining({ zoom: 3 }) }),
+      );
     });
   });
 });

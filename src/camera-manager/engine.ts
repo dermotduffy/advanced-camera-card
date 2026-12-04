@@ -1,5 +1,6 @@
 import type { CameraConfig } from '../config/schema/cameras';
 import type { HomeAssistant } from '../ha/types';
+import type { Limited } from '../query-source';
 import type { Endpoint } from '../types';
 import type { ViewMedia } from '../view/item';
 import type { ViewItemCapabilities } from '../view/types';
@@ -28,8 +29,6 @@ import type {
   ReviewQuery,
   ReviewQueryResultsMap,
 } from './types';
-
-export const CAMERA_MANAGER_ENGINE_EVENT_LIMIT_DEFAULT = 10000;
 
 export interface CameraManagerEngine {
   getEngineType(): Engine;
@@ -66,14 +65,14 @@ export interface CameraManagerEngine {
   getEvents(
     hass: HomeAssistant,
     store: CameraManagerReadOnlyConfigStore,
-    query: EventQuery,
+    query: Limited<EventQuery>,
     engineOptions?: EngineOptions,
   ): Promise<EventQueryResultsMap | null>;
 
   getRecordings(
     hass: HomeAssistant,
     store: CameraManagerReadOnlyConfigStore,
-    query: RecordingQuery,
+    query: Limited<RecordingQuery>,
     engineOptions?: EngineOptions,
   ): Promise<RecordingQueryResultsMap | null>;
 
@@ -93,7 +92,7 @@ export interface CameraManagerEngine {
   getReviews(
     hass: HomeAssistant,
     store: CameraManagerReadOnlyConfigStore,
-    query: ReviewQuery,
+    query: Limited<ReviewQuery>,
     engineOptions?: EngineOptions,
   ): Promise<ReviewQueryResultsMap | null>;
 

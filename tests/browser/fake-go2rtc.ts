@@ -4,6 +4,7 @@ import { afterAll, beforeAll } from 'vitest';
 
 import type { Go2RTCMode } from '../../src/config/schema/cameras';
 import type { RawAdvancedCameraCardConfig } from '../../src/config/types';
+import { startMockServiceWorker } from './mock-service-worker';
 
 const FAKE_GO2RTC_URL = 'http://localhost:1984';
 
@@ -62,7 +63,7 @@ export class FakeGo2RTC {
   );
 
   public async start(): Promise<void> {
-    await this._worker.start({ onUnhandledRequest: 'bypass', quiet: true });
+    await startMockServiceWorker(this._worker);
   }
 
   public stop(): void {

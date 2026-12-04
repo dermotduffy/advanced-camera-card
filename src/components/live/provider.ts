@@ -24,7 +24,10 @@ import {
 import { MediaLoadWatchdogController } from '../../components-lib/media-load-watchdog-controller.js';
 import { MediaLoadedInfoSinkController } from '../../components-lib/media-loaded-info-sink-controller.js';
 import { PreservedFrameCaptureController } from '../../components-lib/preserved-frame-capture-controller.js';
-import type { PartialZoomSettings } from '../../components-lib/zoom/types.js';
+import type {
+  PartialZoomSettings,
+  ZoomSettingsObserved,
+} from '../../components-lib/zoom/types.js';
 import type { LiveConfig } from '../../config/schema/live.js';
 import type { CardWideConfig } from '../../config/schema/types.js';
 import type { HomeAssistant } from '../../ha/types.js';
@@ -78,6 +81,11 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
 
   @property({ attribute: false })
   public zoomSettings?: PartialZoomSettings | null;
+
+  // The zoom and pan last reported for this camera, which the zoomer starts
+  // from.
+  @property({ attribute: false })
+  public zoomStartSettings?: ZoomSettingsObserved | null;
 
   @property({ attribute: false })
   public zoom = true;
@@ -317,6 +325,7 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
               : undefined,
           )}
           .settings=${this.zoomSettings}
+          .startSettings=${this.zoomStartSettings}
           .zoom=${this.zoom}
           .dimensionsConfig=${config?.dimensions}
           @advanced-camera-card:zoom:zoomed=${() => (this._zoomed = true)}

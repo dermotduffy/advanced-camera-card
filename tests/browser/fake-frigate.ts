@@ -142,6 +142,9 @@ const isNumber = (value: unknown): value is number => typeof value === 'number';
 
 const isString = (value: unknown): value is string => typeof value === 'string';
 
+// The only order the card asks Frigate for: oldest first.
+const isAscendingSort = (value: unknown): value is 'date_asc' => value === 'date_asc';
+
 // Read a request parameter, refusing a value of the wrong type.
 const readParameter = <T>(
   message: MessageBase,
@@ -234,6 +237,7 @@ const readEventQuery = (message: MessageBase): EventQuery => {
     has_clip: getBoolean('has_clip'),
     has_snapshot: getBoolean('has_snapshot'),
     limit: getCount('limit'),
+    sort: readParameter(message, 'sort', isAscendingSort, "'date_asc'"),
   };
 };
 
@@ -268,6 +272,7 @@ const readReviewQuery = (message: MessageBase): ReviewQuery => {
     before: getCount('before'),
     limit: getCount('limit'),
     reviewed: readParameter(message, 'reviewed', isBoolean, 'true or false'),
+    sort: readParameter(message, 'sort', isAscendingSort, "'date_asc'"),
   };
 };
 
@@ -284,6 +289,16 @@ const matchesReviewQuery = (review: FrigateReview, query: ReviewQuery): boolean 
   // Frigate uses `reviewed: false` to ask for only the reviews nobody has looked
   // at yet.
   (query.reviewed !== false || !review.has_been_reviewed);
+
+// The first `limit` of `items`, which are held newest first, in the order the
+// query asks for.
+const getLimited = <T>(
+  items: T[],
+  query: { limit?: number; sort?: 'date_asc' },
+): T[] => {
+  const ordered = query.sort === 'date_asc' ? [...items].reverse() : items;
+  return query.limit === undefined ? ordered : ordered.slice(0, query.limit);
+};
 
 /**
  * A Frigate instance behind a `FakeHASS`. Holds the events a test wants a camera
@@ -310,6 +325,7 @@ export class FakeFrigate {
           'has_snapshot',
           'labels',
           'limit',
+          'sort',
           'sub_labels',
           'zones',
         ],
@@ -349,6 +365,7 @@ export class FakeFrigate {
           'limit',
           'reviewed',
           'severity',
+          'sort',
           'zones',
         ],
         (message) => this._queryReviews(message),
@@ -441,8 +458,7 @@ export class FakeFrigate {
   private _queryReviews(message: MessageBase): FrigateReview[] {
     const query = readReviewQuery(message);
     const matching = this._reviews.filter((review) => matchesReviewQuery(review, query));
-
-    return query.limit === undefined ? matching : matching.slice(0, query.limit);
+    return getLimited(matching, query);
   }
 
   // Mark reviews as reviewed, which Frigate calls 'viewed'. The card sends this
@@ -485,8 +501,7 @@ export class FakeFrigate {
   private _queryEvents(message: MessageBase): FrigateEvent[] {
     const query = readEventQuery(message);
     const matching = this._events.filter((event) => matchesEventQuery(event, query));
-
-    return query.limit === undefined ? matching : matching.slice(0, query.limit);
+    return getLimited(matching, query);
   }
 
   // What the media filter offers to filter by: every camera, day, label and zone

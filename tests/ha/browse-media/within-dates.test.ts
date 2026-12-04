@@ -13,7 +13,7 @@ describe('isMediaWithinDates', () => {
     expect(isMediaWithinDates(media, rangeStart, rangeEnd)).toBe(false);
   });
 
-  it('should always match media without start or end date', () => {
+  it('should always match media without a start or end time', () => {
     expect(isMediaWithinDates(createRichBrowseMedia(), undefined, undefined)).toBe(true);
   });
 
@@ -27,13 +27,34 @@ describe('isMediaWithinDates', () => {
     );
   });
 
+  it('should match media still running at the start of a range without an end', () => {
+    const media = createRichBrowseMedia({
+      _metadata: {
+        startTime: new Date('2024-11-19T00:00:00'),
+        endTime: new Date('2024-11-19T23:59:59'),
+      },
+    });
+
+    expect(isMediaWithinDates(media, rangeStart)).toBe(true);
+    expect(isMediaWithinDates(media, new Date('2024-11-20T00:00:00'))).toBe(false);
+  });
+
+  it('should match media without an end time only from the start of a range without an end', () => {
+    const media = createRichBrowseMedia({
+      _metadata: { startTime: new Date('2024-11-19T07:30:00') },
+    });
+
+    expect(isMediaWithinDates(media, rangeStart)).toBe(true);
+    expect(isMediaWithinDates(media, rangeEnd)).toBe(false);
+  });
+
   it('should match when ranges overlap', () => {
     expect(isMediaWithinDates(createRichBrowseMedia(), rangeStart, rangeEnd)).toBe(true);
   });
 
-  it('should match media without an end date only when it starts within the time range', () => {
+  it('should match media without an end time only when it starts within the time range', () => {
     const media = createRichBrowseMedia({
-      _metadata: { startDate: new Date('2024-11-19T07:30:00') },
+      _metadata: { startTime: new Date('2024-11-19T07:30:00') },
     });
 
     expect(isMediaWithinDates(media, rangeStart, rangeEnd)).toBe(true);

@@ -7,7 +7,9 @@ import { applyViewModifiers } from '../../../src/card-controller/view/modifiers'
 import { ViewQueryExecutor } from '../../../src/card-controller/view/view-query-executor';
 import type { AdvancedCameraCardView } from '../../../src/config/schema/common/const';
 import type { PerformanceConfig } from '../../../src/config/schema/performance';
+import { MEDIA_CHUNK_SIZE_DEFAULT } from '../../../src/const';
 import { QuerySource } from '../../../src/query-source';
+import { QueryResults } from '../../../src/view/query-results';
 import { UnifiedQuery } from '../../../src/view/unified-query';
 import { View } from '../../../src/view/view';
 import {
@@ -22,6 +24,7 @@ import {
 } from '../../config/test-utils';
 import { createCardAPI } from '../../test-utils';
 import {
+  createEventQuery,
   createFolderQuery,
   createView,
   isEventQuery,
@@ -188,6 +191,99 @@ describe('ViewQueryExecutor', () => {
 
       expect(view.queryResults).not.toBeNull();
       expect(view.queryResults?.getSelectedResult()?.getID()).toBe('test-id');
+    });
+  });
+
+  describe('getExtendedQueryModifiers', () => {
+    const createMedia = (id: string, startTime: string): TestViewMedia =>
+      new TestViewMedia({ id, startTime: new Date(startTime) });
+
+    const createViewWithResults = (results: TestViewMedia[]): View =>
+      createView({
+        view: 'clips',
+        query: new UnifiedQuery({ nodes: [createEventQuery('camera')], limit: 50 }),
+        queryResults: new QueryResults({ results, selectedIndex: 0 }),
+      });
+
+    it('should return null without a query', async () => {
+      const api = createPopulatedAPI();
+
+      expect(
+        await new ViewQueryExecutor(api).getExtendedQueryModifiers(
+          createView({ queryResults: new QueryResults({ results: [] }) }),
+          'earlier',
+        ),
+      ).toBeNull();
+      expect(api.getCameraManager().extendMediaQueries).not.toHaveBeenCalled();
+    });
+
+    it('should return null without results', async () => {
+      const api = createPopulatedAPI();
+
+      expect(
+        await new ViewQueryExecutor(api).getExtendedQueryModifiers(
+          createView({ query: new UnifiedQuery() }),
+          'earlier',
+        ),
+      ).toBeNull();
+      expect(api.getCameraManager().extendMediaQueries).not.toHaveBeenCalled();
+    });
+
+    it('should return null when there is no more media', async () => {
+      const api = createPopulatedAPI();
+      vi.mocked(api.getCameraManager().extendMediaQueries).mockResolvedValue(null);
+
+      expect(
+        await new ViewQueryExecutor(api).getExtendedQueryModifiers(
+          createViewWithResults([createMedia('shown', '2026-11-30T10:00:00')]),
+          'earlier',
+        ),
+      ).toBeNull();
+    });
+
+    it('should return modifiers that set the extended query and results', async () => {
+      const api = createPopulatedAPI();
+      const shown = createMedia('shown', '2026-11-30T10:00:00');
+      const newer = createMedia('newer', '2026-11-30T11:00:00');
+      vi.mocked(api.getCameraManager().extendMediaQueries).mockResolvedValue([newer]);
+      const view = createViewWithResults([shown]);
+
+      const modifiers = await new ViewQueryExecutor(api).getExtendedQueryModifiers(
+        view,
+        'later',
+      );
+      applyViewModifiers(view, modifiers);
+
+      expect(view.query?.getMediaQueries()).toEqual([createEventQuery('camera')]);
+      expect(view.query?.getLimit()).toBe(50 + MEDIA_CHUNK_SIZE_DEFAULT);
+      expect(view.queryResults?.getResults()).toEqual([shown, newer]);
+
+      // The selection stays on the media that was selected, not the newest.
+      expect(view.queryResults?.getSelectedResult()).toBe(shown);
+    });
+
+    it.each([
+      ['earlier' as const, true],
+      ['later' as const, false],
+    ])('should fetch %s media with allowCached %s', async (direction, allowCached) => {
+      const api = createPopulatedAPI();
+      vi.mocked(api.getCameraManager().extendMediaQueries).mockResolvedValue(null);
+      const shown = createMedia('shown', '2026-11-30T10:00:00');
+      const results = [shown];
+
+      await new ViewQueryExecutor(api).getExtendedQueryModifiers(
+        createViewWithResults(results),
+        direction,
+      );
+
+      expect(api.getCameraManager().extendMediaQueries).toHaveBeenCalledWith(
+        expect.anything(),
+        results,
+        direction,
+        shown.getStartTime(),
+        MEDIA_CHUNK_SIZE_DEFAULT,
+        { allowCached },
+      );
     });
   });
 
@@ -898,9 +994,7 @@ describe('ViewQueryExecutor', () => {
         applyViewModifiers(view, modifiers);
 
         expect(view.query).toBeInstanceOf(UnifiedQuery);
-        const queries = view.query?.getMediaQueries({ type: QueryType.Event });
-        expect(queries?.length).toBeGreaterThan(0);
-        expect(queries?.[0].limit).toBe(42);
+        expect(view.query?.getLimit()).toBe(42);
       });
 
       it('should use default chunk size when config is missing', async () => {
@@ -930,9 +1024,7 @@ describe('ViewQueryExecutor', () => {
 
         // Should use default limit (MEDIA_CHUNK_SIZE_DEFAULT = 50)
         expect(view.query).toBeInstanceOf(UnifiedQuery);
-        const queries = view.query?.getMediaQueries({ type: QueryType.Event });
-        expect(queries?.length).toBeGreaterThan(0);
-        expect(queries?.[0].limit).toBe(50);
+        expect(view.query?.getLimit()).toBe(50);
       });
     });
 
@@ -1000,8 +1092,8 @@ describe('ViewQueryExecutor', () => {
           applyViewModifiers(view, modifiers);
 
           expect(view.query).toBeInstanceOf(UnifiedQuery);
-          const queries = view.query?.getFolderQueries();
-          expect(queries?.length).toBeGreaterThan(0);
+          expect(view.query?.getFolderQueries().length).toBeGreaterThan(0);
+          expect(view.query?.getLimit()).toBe(MEDIA_CHUNK_SIZE_DEFAULT);
         },
       );
 

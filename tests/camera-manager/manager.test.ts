@@ -1,4 +1,3 @@
-import { add } from 'date-fns';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
@@ -1247,160 +1246,212 @@ describe('CameraManager', () => {
   });
 
   describe('should extend media queries', () => {
-    const dateBase = new Date('2024-03-01T20:01:00');
-    const mediaTwoCameras = generateViewMediaArray({ count: 5 });
-    const mediaMixedStart: ViewItem[] = [
+    const time = new Date('2026-11-20T10:00:00.400');
+
+    // Earlier media is fetched up to `earlierEnd`, later media from `laterStart`.
+    const earlierEnd = new Date('2026-11-20T10:00:01');
+    const laterStart = new Date('2026-11-20T09:59:59');
+    const chunkSize = 10;
+
+    const createMedia = (
+      startTime: string,
+      options?: { endTime?: string; inProgress?: boolean },
+    ) =>
       new TestViewMedia({
-        startTime: dateBase,
-      }),
-      new TestViewMedia({
-        startTime: add(dateBase, { days: 1 }),
-      }),
-      new TestViewMedia({
-        startTime: add(dateBase, { days: 2 }),
-      }),
-      new ViewFolder(createFolder(), []),
-    ];
+        startTime: new Date(startTime),
+        ...(options?.endTime && { endTime: new Date(options.endTime) }),
+        inProgress: options?.inProgress,
+      });
+
+    const extend = async (options: {
+      query?: EventQuery;
+      results?: ViewItem[];
+      direction: 'earlier' | 'later';
+      media?: ViewMedia[];
+    }) => {
+      const engine = mock<CameraManagerEngine>();
+      vi.mocked(engine.getEngineType).mockReturnValue(Engine.Generic);
+
+      const api = createCardAPI();
+      vi.mocked(api.getHASSManager().getHASS).mockReturnValue(createHASS());
+
+      const manager = createCameraManager(api, engine);
+      await manager.initializeCamerasFromConfig();
+
+      const query = options.query ?? baseEventQuery;
+      engine.getEvents.mockResolvedValue(new Map([[query, baseEventQueryResults]]));
+      engine.generateMediaFromEvents.mockReturnValue(options.media ?? []);
+
+      const extension = await manager.extendMediaQueries(
+        [query],
+        options.results ?? [],
+        options.direction,
+        time,
+        chunkSize,
+      );
+      return { engine, extension };
+    };
 
     it('should handle missing hass', async () => {
       const engine = mock<CameraManagerEngine>();
       vi.mocked(engine.getEngineType).mockReturnValue(Engine.Generic);
 
       const manager = createCameraManager(createCardAPI(), engine);
-      expect(await manager.extendMediaQueries([baseEventQuery], [], 'later')).toBeNull();
+      expect(
+        await manager.extendMediaQueries([baseEventQuery], [], 'later', time, 1),
+      ).toBeNull();
     });
 
     it.each([
-      ['empty query and results', new Map(), [], [], [], null],
-      [
-        'query without existing media',
-        new Map([[baseEventQuery, baseEventQueryResults]]),
-        [],
-        [{ ...baseEventQuery, limit: 50 }],
-        generateViewMediaArray({ count: 5 }),
-        {
-          queries: [{ ...baseEventQuery, limit: 50 }],
-          results: sortItems(generateViewMediaArray({ count: 5 })),
-        },
-      ],
-      [
-        'query that extends existing results',
-        new Map([[baseEventQuery, baseEventQueryResults]]),
-        generateViewMediaArray({ count: 5, cameraIDs: ['kitchen'] }),
-        [{ ...baseEventQuery, limit: 50 }],
-        generateViewMediaArray({ count: 5, cameraIDs: ['office'] }),
-        {
-          queries: [{ ...baseEventQuery, limit: 50 }],
-          results: sortItems(mediaTwoCameras),
-        },
-      ],
-      [
-        'query with existing media but no new media',
-        new Map([[baseEventQuery, baseEventQueryResults]]),
-        mediaTwoCameras,
-        [
-          {
-            ...baseEventQuery,
-            limit: 50,
-          },
-        ],
-
-        // Fetch identical media again.
-        mediaTwoCameras,
-
-        // Returns null to signify nothing new.
-        null,
-      ],
-      [
-        'query fetching later',
-        new Map([[{ ...baseEventQuery, start: dateBase }, baseEventQueryResults]]),
-        mediaMixedStart,
-        [
-          {
-            ...baseEventQuery,
-            limit: 50,
-            start: add(dateBase, { days: 2 }),
-          },
-        ],
-        mediaTwoCameras,
-        {
-          queries: [{ ...baseEventQuery, limit: 50, start: dateBase }],
-          results: sortItems(mediaMixedStart.concat(mediaTwoCameras)),
-        },
-        'later' as const,
-      ],
-      [
-        'query fetching earlier',
-        new Map([[{ ...baseEventQuery, start: dateBase }, baseEventQueryResults]]),
-        mediaMixedStart,
-        [
-          {
-            ...baseEventQuery,
-            limit: 50,
-            end: dateBase,
-          },
-        ],
-        mediaTwoCameras,
-        {
-          queries: [{ ...baseEventQuery, limit: 50, start: dateBase }],
-          results: sortItems(mediaMixedStart.concat(mediaTwoCameras)),
-        },
-        'earlier' as const,
-      ],
+      ['earlier' as const, { end: earlierEnd, order: 'newest-first' }],
+      ['later' as const, { start: laterStart, order: 'oldest-first' }],
     ])(
-      'handles %s',
-      async (
-        _name: string,
-        // The previously submitted query & results.
-        inputQueries: Map<EventQuery, EventQueryResults>,
+      'should fetch the nearest %s media, including the whole second of the given time',
+      async (direction, range) => {
+        const { engine } = await extend({ direction });
 
-        // The previously received media.
-        inputResults: ViewItem[],
-
-        // The queries expected to be dispatched.
-        newChunkQueries: EventQuery[],
-
-        // The media received from the new queries.
-        outputMediaResults: ViewMedia[],
-
-        // The expect extended queries and results.
-        expected?: {
-          queries: EventQuery[];
-          results: ViewItem[];
-        } | null,
-        direction?: 'earlier' | 'later',
-      ) => {
-        const engine = mock<CameraManagerEngine>();
-        vi.mocked(engine.getEngineType).mockReturnValue(Engine.Generic);
-
-        const api = createCardAPI();
-        vi.mocked(api.getHASSManager().getHASS).mockReturnValue(createHASS());
-
-        const manager = createCameraManager(api, engine);
-        await manager.initializeCamerasFromConfig();
-
-        engine.getEvents.mockResolvedValue(inputQueries);
-        engine.generateMediaFromEvents.mockReturnValue(outputMediaResults);
-
-        expect(
-          await manager.extendMediaQueries(
-            [...inputQueries.keys()],
-            inputResults,
-            direction ?? 'later',
-          ),
-        ).toEqual(expected);
-
-        // Make sure the issued queries are correct.
-        for (const query of newChunkQueries) {
-          expect(engine.getEvents).toHaveBeenCalledWith(
-            expect.anything(),
-            expect.anything(),
-            query,
-            undefined,
-          );
-        }
+        expect(engine.getEvents).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.anything(),
+          { ...baseEventQuery, ...range, limit: chunkSize },
+          undefined,
+        );
       },
     );
+
+    it.each([
+      [
+        'earlier' as const,
+        [
+          // In the same second as `time`.
+          createMedia('2026-11-20T10:00:00.400'),
+          createMedia('2026-11-20T10:00:00.900'),
+
+          // After `earlierEnd`.
+          createMedia('2026-11-20T10:05:00'),
+        ],
+        2,
+      ],
+      [
+        'later' as const,
+        [
+          // Ended before `laterStart`.
+          createMedia('2026-11-20T09:00:00', { endTime: '2026-11-20T09:01:00' }),
+
+          // Still running at `laterStart`.
+          createMedia('2026-11-20T09:00:00', { endTime: '2026-11-20T10:30:00' }),
+          createMedia('2026-11-20T09:30:00', { inProgress: true }),
+
+          // In the same second as `time`.
+          createMedia('2026-11-20T10:00:00.400'),
+        ],
+        3,
+      ],
+    ])(
+      'should fetch %s media for a chunk plus the existing results it fetches again',
+      async (direction, results, existingInRange) => {
+        const { engine } = await extend({
+          direction,
+          results: [
+            ...results,
+
+            // Neither a folder nor media without a start is fetched again.
+            new ViewFolder(createFolder(), []),
+            new TestViewMedia(),
+          ],
+        });
+
+        expect(engine.getEvents).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.anything(),
+          expect.objectContaining({ limit: chunkSize + existingInRange }),
+          undefined,
+        );
+      },
+    );
+
+    it.each([
+      [
+        'earlier' as const,
+        'an end after 10:00:01',
+        { start: new Date('2026-11-01T00:00:00'), end: new Date('2026-11-21T00:00:00') },
+        {
+          start: new Date('2026-11-01T00:00:00'),
+          end: earlierEnd,
+          order: 'newest-first',
+        },
+      ],
+      [
+        'earlier' as const,
+        'an end before 10:00:01',
+        { end: new Date('2026-11-20T10:00:00.700') },
+        { end: new Date('2026-11-20T10:00:00.700'), order: 'newest-first' },
+      ],
+      [
+        'later' as const,
+        'a start before 09:59:59',
+        { start: new Date('2026-11-01T00:00:00'), end: new Date('2026-11-21T00:00:00') },
+        {
+          start: laterStart,
+          end: new Date('2026-11-21T00:00:00'),
+          order: 'oldest-first',
+        },
+      ],
+      [
+        'later' as const,
+        'a start after 09:59:59',
+        { start: new Date('2026-11-20T09:59:59.500') },
+        { start: new Date('2026-11-20T09:59:59.500'), order: 'oldest-first' },
+      ],
+    ])(
+      'should fetch %s media within a query with %s',
+      async (direction, _name, range, expected) => {
+        const { engine } = await extend({
+          direction,
+          query: { ...baseEventQuery, ...range },
+        });
+
+        expect(engine.getEvents).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.anything(),
+          { ...baseEventQuery, ...expected, limit: chunkSize },
+          undefined,
+        );
+      },
+    );
+
+    it('should remove fetched media that is already in the existing results', async () => {
+      const existing = new TestViewMedia({ id: 'existing', startTime: time });
+      const fetched = new TestViewMedia({ id: 'fetched', startTime: time });
+      const { extension } = await extend({
+        direction: 'earlier',
+        results: [existing],
+        media: [existing, fetched],
+      });
+
+      expect(extension).toEqual([fetched]);
+    });
+
+    it('should keep fetched media that has no ID', async () => {
+      const fetched = new TestViewMedia({ id: null, startTime: time });
+      const { extension } = await extend({
+        direction: 'earlier',
+        results: [new TestViewMedia({ id: null, startTime: time })],
+        media: [fetched],
+      });
+
+      expect(extension).toEqual([fetched]);
+    });
+
+    it('should return all the fetched media', async () => {
+      const media = [
+        createMedia('2026-11-20T09:00:00'),
+        createMedia('2026-11-20T08:00:00'),
+      ];
+      const { extension } = await extend({ direction: 'earlier', media });
+
+      expect(extension).toEqual(sortItems(media));
+    });
   });
 
   describe('should get media download path', () => {

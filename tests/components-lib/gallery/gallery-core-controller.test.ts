@@ -32,14 +32,14 @@ describe('GalleryCoreController', () => {
     getSlot?: () => HTMLSlotElement | null;
     getSentinelBottom?: () => HTMLElement | null;
     showLoaderTopCallback?: (show: boolean) => void;
-    showSentinelBottomCallback?: (show: boolean) => void;
+    showLoaderBottomCallback?: (show: boolean) => void;
   }) => {
     return new GalleryCoreController(
       options?.host ?? createLitElement(),
       options?.getSlot ?? (() => null),
       options?.getSentinelBottom ?? (() => null),
       options?.showLoaderTopCallback ?? (() => null),
-      options?.showSentinelBottomCallback ?? (() => null),
+      options?.showLoaderBottomCallback ?? (() => null),
     );
   };
 
@@ -489,6 +489,52 @@ describe('GalleryCoreController', () => {
         expect(showLoaderTop).not.toHaveBeenCalled();
       });
 
+      it('should pause after an extension up that finishes quickly', async () => {
+        const host = createLitElement();
+        host.scrollTop = 0;
+        const controller = createController({ host });
+
+        controller.setOptions({ extendUp: true });
+        controller.hostConnected();
+
+        host.addEventListener('advanced-camera-card:gallery:extend:up', (ev: Event) =>
+          (ev as CustomEvent<GalleryExtendEvent>).detail.resolve(),
+        );
+
+        host.dispatchEvent(new WheelEvent('wheel', { deltaY: -100 }));
+
+        await flushPromises();
+        expect(sleep).toHaveBeenCalled();
+      });
+
+      it('should not start a second extension up while one is in flight', async () => {
+        vi.useFakeTimers();
+
+        const host = createLitElement();
+        host.scrollTop = 0;
+        const controller = createController({ host });
+
+        controller.setOptions({ extendUp: true });
+        controller.hostConnected();
+
+        const extendUpCallback = vi.fn();
+        host.addEventListener(
+          'advanced-camera-card:gallery:extend:up',
+          extendUpCallback,
+        );
+
+        host.dispatchEvent(new WheelEvent('wheel', { deltaY: -100 }));
+
+        // Wait out the throttle on upward gestures, so that only the extension
+        // in flight can stop the second gesture.
+        vi.advanceTimersByTime(10000);
+        host.dispatchEvent(new WheelEvent('wheel', { deltaY: -100 }));
+
+        expect(extendUpCallback).toHaveBeenCalledTimes(1);
+
+        vi.useRealTimers();
+      });
+
       it('should not artifically sleep if extend up call takes too long', async () => {
         vi.useFakeTimers();
 
@@ -523,12 +569,12 @@ describe('GalleryCoreController', () => {
     });
 
     describe('should extend gallery down', () => {
-      it('should extend down when sentinel intersects', async () => {
+      it('should extend down when the sentinel comes into view', async () => {
         const host = createLitElement();
-        const showSentinelBottom = vi.fn();
+        const showLoaderBottom = vi.fn();
         const controller = createController({
           host,
-          showSentinelBottomCallback: showSentinelBottom,
+          showLoaderBottomCallback: showLoaderBottom,
         });
 
         controller.setOptions({ extendDown: true });
@@ -537,7 +583,7 @@ describe('GalleryCoreController', () => {
         const extendDownCallback = vi
           .fn()
           .mockImplementation((ev: CustomEvent<GalleryExtendEvent>) => {
-            expect(showSentinelBottom).toHaveBeenLastCalledWith(false);
+            expect(showLoaderBottom).toHaveBeenLastCalledWith(true);
 
             ev.detail.resolve();
           });
@@ -546,42 +592,101 @@ describe('GalleryCoreController', () => {
           extendDownCallback,
         );
 
-        callIntersectionHandler(true);
+        await callIntersectionHandler(true);
 
-        await flushPromises();
-        expect(showSentinelBottom).toHaveBeenLastCalledWith(false);
+        expect(extendDownCallback).toHaveBeenCalledTimes(1);
+        expect(showLoaderBottom).toHaveBeenLastCalledWith(false);
       });
 
-      it('should not extend down when sentinel does not intersect', async () => {
+      it('should not pause after an extension down', async () => {
         const host = createLitElement();
-        const showSentinelBottom = vi.fn();
-        const controller = createController({
-          host,
-          showSentinelBottomCallback: showSentinelBottom,
-        });
+        const controller = createController({ host });
 
-        controller.setOptions({ extendUp: true });
+        controller.setOptions({ extendDown: true });
         controller.hostConnected();
 
-        callIntersectionHandler(false);
+        host.addEventListener('advanced-camera-card:gallery:extend:down', (ev: Event) =>
+          (ev as CustomEvent<GalleryExtendEvent>).detail.resolve(),
+        );
 
-        expect(showSentinelBottom).not.toHaveBeenCalled();
+        await callIntersectionHandler(true);
+
+        expect(sleep).not.toHaveBeenCalled();
+      });
+
+      it('should not start a second extension down while one is in flight', async () => {
+        const host = createLitElement();
+        const controller = createController({ host });
+
+        controller.setOptions({ extendDown: true });
+        controller.hostConnected();
+
+        const events: CustomEvent<GalleryExtendEvent>[] = [];
+        host.addEventListener('advanced-camera-card:gallery:extend:down', (ev: Event) =>
+          events.push(ev as CustomEvent<GalleryExtendEvent>),
+        );
+
+        const firstExtension = callIntersectionHandler(true);
+        await callIntersectionHandler(true);
+
+        expect(events).toHaveLength(1);
+
+        // Once the extension in flight finishes, the sentinel coming into view
+        // extends again.
+        events[0].detail.resolve();
+        await firstExtension;
+
+        const secondExtension = callIntersectionHandler(true);
+        expect(events).toHaveLength(2);
+
+        events[1].detail.resolve();
+        await secondExtension;
+      });
+
+      it('should not extend down when the sentinel is not in view', async () => {
+        const host = createLitElement();
+        const showLoaderBottom = vi.fn();
+        const controller = createController({
+          host,
+          showLoaderBottomCallback: showLoaderBottom,
+        });
+
+        controller.setOptions({ extendDown: true });
+        controller.hostConnected();
+
+        await callIntersectionHandler(false);
+
+        expect(showLoaderBottom).not.toHaveBeenCalled();
       });
 
       it('should not extend when extending down is disabled', async () => {
         const host = createLitElement();
-        const showSentinelBottom = vi.fn();
+        const showLoaderBottom = vi.fn();
         const controller = createController({
           host,
-          showSentinelBottomCallback: showSentinelBottom,
+          showLoaderBottomCallback: showLoaderBottom,
         });
 
-        controller.setOptions({ extendUp: false });
+        controller.setOptions({ extendDown: false });
         controller.hostConnected();
 
-        callIntersectionHandler(true);
+        await callIntersectionHandler(true);
 
-        expect(showSentinelBottom).not.toHaveBeenCalled();
+        expect(showLoaderBottom).not.toHaveBeenCalled();
+      });
+
+      it('should not extend down without options', async () => {
+        const host = createLitElement();
+        const showLoaderBottom = vi.fn();
+        const controller = createController({
+          host,
+          showLoaderBottomCallback: showLoaderBottom,
+        });
+        controller.hostConnected();
+
+        await callIntersectionHandler(true);
+
+        expect(showLoaderBottom).not.toHaveBeenCalled();
       });
     });
   });
@@ -696,22 +801,45 @@ describe('GalleryCoreController', () => {
       });
     });
 
-    it('should show bottom sentintel if contents change', async () => {
+    it('should observe the bottom sentinel afresh when the contents change', async () => {
+      const slot = createSlot();
+      const host = createSlotHost({
+        slot,
+      });
+      const sentinel = document.createElement('div');
+
+      const controller = createController({
+        host,
+        getSlot: () => slot,
+        getSentinelBottom: () => sentinel,
+      });
+
+      controller.updateContents();
+
+      const observer = vi.mocked(IntersectionObserver).mock.results[0].value;
+      expect(observer.unobserve).toHaveBeenCalledWith(sentinel);
+      expect(observer.observe).toHaveBeenCalledWith(sentinel);
+      expect(observer.unobserve.mock.invocationCallOrder[0]).toBeLessThan(
+        observer.observe.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('should not observe without a bottom sentinel when the contents change', async () => {
       const slot = createSlot();
       const host = createSlotHost({
         slot,
       });
 
-      const showSentinelBottom = vi.fn();
       const controller = createController({
         host,
         getSlot: () => slot,
-        showSentinelBottomCallback: showSentinelBottom,
       });
 
       controller.updateContents();
 
-      expect(showSentinelBottom).toHaveBeenCalledWith(true);
+      expect(
+        vi.mocked(IntersectionObserver).mock.results[0].value.observe,
+      ).not.toHaveBeenCalled();
     });
 
     it('should do nothing without slot', async () => {
@@ -719,16 +847,18 @@ describe('GalleryCoreController', () => {
       const host = createSlotHost({
         slot,
       });
+      const sentinel = document.createElement('div');
 
-      const showSentinelBottom = vi.fn();
       const controller = createController({
         host,
-        showSentinelBottomCallback: showSentinelBottom,
+        getSentinelBottom: () => sentinel,
       });
 
       controller.updateContents();
 
-      expect(showSentinelBottom).not.toHaveBeenCalled();
+      expect(
+        vi.mocked(IntersectionObserver).mock.results[0].value.observe,
+      ).not.toHaveBeenCalled();
       expect(scrollIntoView).not.toHaveBeenCalled();
     });
   });

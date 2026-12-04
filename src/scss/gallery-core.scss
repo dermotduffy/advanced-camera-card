@@ -34,9 +34,15 @@
   display: none;
 }
 
-advanced-camera-card-progress-indicator.top {
-  // The top loading progress indicator should span the whole width.
-  grid-column: 1/-1;
+// The bottom sentinel (element after the grid). WebKit does not report an
+// element without height as coming into view.
+.grid + div {
+  min-height: 1px;
+}
+
+// The top and bottom loading progress indicators, above and below the grid.
+advanced-camera-card-progress-indicator {
+  height: auto;
   box-sizing: border-box;
   padding: 5px 0px 5px 0px;
 }

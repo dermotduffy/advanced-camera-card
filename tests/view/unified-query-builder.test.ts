@@ -128,8 +128,8 @@ describe('UnifiedQueryBuilder', () => {
         type: QueryType.Event,
         start,
         end,
-        limit: 25,
       });
+      expect(query.getLimit()).toBe(25);
     });
   });
 
@@ -188,10 +188,8 @@ describe('UnifiedQueryBuilder', () => {
       });
 
       assert(query);
-      expect(query.getNodes()[0]).toMatchObject({
-        type: QueryType.Recording,
-        limit: 10,
-      });
+      expect(query.getNodes()[0]).toMatchObject({ type: QueryType.Recording });
+      expect(query.getLimit()).toBe(10);
     });
   });
 
@@ -210,6 +208,15 @@ describe('UnifiedQueryBuilder', () => {
 
       assert(query);
       expect(query.getNodes()[0]).toMatchObject({ type: QueryType.Review });
+    });
+
+    it('should apply limit option', () => {
+      const { cameraManager, foldersManager } = createMocks();
+      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const query = builder.buildReviewsQuery(new Set(['camera1']), { limit: 20 });
+
+      assert(query);
+      expect(query.getLimit()).toBe(20);
     });
 
     it('should apply reviewed option', () => {
@@ -367,13 +374,13 @@ describe('UnifiedQueryBuilder', () => {
         type: QueryType.Event,
         start,
         end,
-        limit: 5,
         favorite: true,
         tags,
         what,
         where,
         reviewed: false,
       });
+      expect(query.getLimit()).toBe(5);
     });
 
     it('should apply reviewed option to reviews query', () => {
@@ -503,6 +510,21 @@ describe('UnifiedQueryBuilder', () => {
       expect(foldersManager.getFolder).toHaveBeenCalledWith('folder1');
     });
 
+    it('should limit the query', () => {
+      const { cameraManager, foldersManager } = createMocks();
+      const folder = createFolder({ id: 'folder1', title: 'Test' });
+
+      foldersManager.getFolder.mockReturnValue(folder);
+      foldersManager.getDefaultQueryParameters.mockReturnValue(
+        createFolderQueryParams(folder, [{}]),
+      );
+
+      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const query = builder.buildDefaultFolderQuery('folder1', { limit: 50 });
+
+      expect(query?.getLimit()).toBe(50);
+    });
+
     it('should return empty query when folder not found', () => {
       const { cameraManager, foldersManager } = createMocks();
       foldersManager.getFolder.mockReturnValue(null);
@@ -534,6 +556,17 @@ describe('UnifiedQueryBuilder', () => {
       const query = builder.buildFolderQuery(node);
 
       expect(query.getNodes()).toEqual([node]);
+      expect(query.getLimit()).toBeNull();
+    });
+
+    it('should limit the query', () => {
+      const { cameraManager, foldersManager } = createMocks();
+      const folder = createFolder({ id: 'folder1', title: 'Test' });
+      const node = createFolderQueryParams(folder, [{}]);
+
+      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+
+      expect(builder.buildFolderQuery(node, 50).getLimit()).toBe(50);
     });
   });
 
@@ -547,6 +580,20 @@ describe('UnifiedQueryBuilder', () => {
       builder.buildDefaultCameraQuery('camera.office');
 
       expect(store.getAllDependentCameras).toHaveBeenCalledWith('camera.office');
+    });
+
+    it('should apply limit option', () => {
+      const { cameraManager, foldersManager, store } = createMocks();
+      store.getAllDependentCameras.mockReturnValue(new Set(['camera.office']));
+      cameraManager.getCameraCapabilities.mockReturnValue(
+        createCapabilities({ clips: true }),
+      );
+
+      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const query = builder.buildDefaultCameraQuery('camera.office', { limit: 35 });
+
+      assert(query);
+      expect(query.getLimit()).toBe(35);
     });
 
     it('should not include folders that the camera does not reference', () => {
@@ -911,10 +958,8 @@ describe('UnifiedQueryBuilder', () => {
       const query = builder.buildDefaultQuery({ limit: 15 });
 
       assert(query);
-      expect(query.getNodes()[0]).toMatchObject({
-        type: QueryType.Recording,
-        limit: 15,
-      });
+      expect(query.getNodes()[0]).toMatchObject({ type: QueryType.Recording });
+      expect(query.getLimit()).toBe(15);
     });
 
     it('should return null when camera has no capabilities', () => {
@@ -1034,30 +1079,6 @@ describe('UnifiedQueryBuilder', () => {
         source: QuerySource.Folder,
         folder: expect.objectContaining({ id: 'folder1' }),
       });
-    });
-
-    it('should not limit a folder query built for folder media type', () => {
-      const { cameraManager, foldersManager, store } = createMocks();
-      store.getCameraIDs.mockReturnValue(new Set(['camera.office']));
-      store.getCameraConfig.mockReturnValue(
-        createCameraConfig({ media: { type: 'folder', folders: ['folder1'] } }),
-      );
-
-      cameraManager.getCameraCapabilities.mockReturnValue(createCapabilities());
-
-      const folder = createFolder({ id: 'folder1', title: 'Test Folder' });
-      const path: [FolderPathLevel] = [{}];
-
-      foldersManager.getFolder.mockReturnValue(folder);
-      foldersManager.getDefaultQueryParameters.mockReturnValue(
-        createFolderQueryParams(folder, path),
-      );
-
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
-      const query = builder.buildDefaultQuery({ limit: 50 });
-
-      assert(query);
-      expect(query.getNodes()[0]).not.toHaveProperty('limit');
     });
 
     it('should build default folder query for folder media type without specific folders', () => {
@@ -1214,10 +1235,8 @@ describe('UnifiedQueryBuilder', () => {
       });
 
       assert(query);
-      expect(query.getNodes()[0]).toMatchObject({
-        type: QueryType.Recording,
-        limit: 30,
-      });
+      expect(query.getNodes()[0]).toMatchObject({ type: QueryType.Recording });
+      expect(query.getLimit()).toBe(30);
     });
 
     it('should return null when no capable cameras', () => {

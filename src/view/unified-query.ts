@@ -9,11 +9,28 @@ import type { ViewMediaType } from '../types.js';
 
 export type QueryNode = MediaQuery | FolderQuery;
 
+interface UnifiedQueryOptions {
+  nodes?: QueryNode[];
+  limit?: number | null;
+}
+
 export class UnifiedQuery {
   private _nodes: QueryNode[];
 
-  constructor(nodes?: QueryNode[]) {
-    this._nodes = nodes ? [...nodes] : [];
+  // The most items the query returns, or null for no limit.
+  private _limit: number | null;
+
+  constructor(options?: UnifiedQueryOptions) {
+    this._nodes = options?.nodes ? [...options.nodes] : [];
+    this._limit = options?.limit ?? null;
+  }
+
+  public getLimit(): number | null {
+    return this._limit;
+  }
+
+  public mapNodes(transform: (node: QueryNode) => QueryNode): UnifiedQuery {
+    return new UnifiedQuery({ nodes: this._nodes.map(transform), limit: this._limit });
   }
 
   public addNode(node: QueryNode): this {
@@ -23,10 +40,6 @@ export class UnifiedQuery {
 
   public getNodes(): QueryNode[] {
     return this._nodes;
-  }
-
-  public getNodeCount(): number {
-    return this._nodes.length;
   }
 
   public hasNodes(): boolean {
@@ -60,10 +73,6 @@ export class UnifiedQuery {
 
   public hasFolderQueries(folderID?: string): boolean {
     return this.getFolderQueries(folderID).length > 0;
-  }
-
-  public getNonMediaQueries(): QueryNode[] {
-    return this._nodes.filter((node) => !this._isMediaQuery(node));
   }
 
   public hasMediaQueriesOfType(type: QueryType): boolean {
@@ -105,18 +114,22 @@ export class UnifiedQuery {
   }
 
   public clone(): UnifiedQuery {
-    return new UnifiedQuery(cloneDeep(this._nodes));
+    return this.cloneWithLimit(this._limit);
+  }
+
+  public cloneWithLimit(limit: number | null): UnifiedQuery {
+    return new UnifiedQuery({ nodes: cloneDeep(this._nodes), limit });
   }
 
   public isEqual(that: UnifiedQuery): boolean {
-    return isEqual(this._nodes, that._nodes);
+    return this._limit === that._limit && isEqual(this._nodes, that._nodes);
   }
 
   /**
    * Check if this query is a superset of another query.
-   * A query is a superset if each node of the other is covered by one of its
-   * own: a node that is identical apart from its time range, which spans at
-   * least the other node's time range.
+   * A query is a superset if it has the same limit, and each node of the other
+   * is covered by one of its own: a node that is identical apart from its time
+   * range, which spans at least the other node's time range.
    */
   public isSupersetOf(that: UnifiedQuery): boolean {
     const nodeCovers = (thisNode: QueryNode, thatNode: QueryNode): boolean => {
@@ -150,8 +163,11 @@ export class UnifiedQuery {
       );
     };
 
-    return that._nodes.every((thatNode) =>
-      this._nodes.some((thisNode) => nodeCovers(thisNode, thatNode)),
+    return (
+      this._limit === that._limit &&
+      that._nodes.every((thatNode) =>
+        this._nodes.some((thisNode) => nodeCovers(thisNode, thatNode)),
+      )
     );
   }
 

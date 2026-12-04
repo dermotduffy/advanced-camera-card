@@ -1,5 +1,4 @@
 import { sub, type Duration } from 'date-fns';
-import { uniq } from 'lodash-es';
 
 import type { TimeBasedDataQuery } from '../../../query-source';
 
@@ -7,15 +6,14 @@ import type { TimeBasedDataQuery } from '../../../query-source';
 const MEDIA_MAX_DURATION: Duration = { hours: 24 };
 
 /**
- * Filter sibling folders to those that *may* contain media within a time range.
+ * Filter folders to those that *may* contain media within a time range.
  *
- * A folder only has a start date, so it is assumed to contain media that starts
- * at any time until the *next* later folder starts, or at any time after its
- * own start for the most recent folder. Media is assumed to last at most 24
- * hours, so media starting up to 24 hours before the time range may still meet
- * the time criteria. The function returns:
+ * Media in a folder is assumed to start between the folder's start time and its
+ * assumed end time (see `getFolderEndTimes`). Media is also assumed to last at
+ * most 24 hours, so media starting up to 24 hours before the time range may
+ * still meet the time criteria. The function returns:
  *
- * - Folders without a start date.
+ * - Folders without a start time.
  * - Folders that *may* contain media starting between 24 hours before the time
  *   range starts and when it ends.
  *
@@ -24,39 +22,28 @@ const MEDIA_MAX_DURATION: Duration = { hours: 24 };
  * assumed to end before the 25th, and `26` starts after the time range ends, so
  * only `24` and `25` are included.
  *
- * Folders that share a start date are included or excluded together. Without a
- * time range, every folder is included.
+ * Without a time range, every folder is included.
  */
 export const filterFoldersByTimeRange = <T>(
   folders: T[],
   timeRange: Partial<TimeBasedDataQuery>,
-  getStartDate: (folder: T) => Date | null,
+  getStartTime: (folder: T) => Date | null,
+  getEndTime: (folder: T) => Date | null,
 ): T[] => {
   const { start, end } = timeRange;
   if (!start && !end) {
     return folders;
   }
 
-  const startTimes = folders.map((folder) => getStartDate(folder)?.getTime() ?? null);
-  const sortedStartTimes = uniq(
-    startTimes.filter((time): time is number => time !== null),
-  ).sort((a, b) => a - b);
+  const earliestMediaStart = start ? sub(start, MEDIA_MAX_DURATION) : null;
 
-  // A folder's media starts before the next later folder starts.
-  const getNextStartTime = (time: number): number =>
-    sortedStartTimes.find((other) => other > time) ?? Infinity;
-
-  const earliestMediaStart = start
-    ? sub(start, MEDIA_MAX_DURATION).getTime()
-    : -Infinity;
-  const latestMediaStart = end?.getTime() ?? Infinity;
-
-  return folders.filter((_folder, index) => {
-    const time = startTimes[index];
+  return folders.filter((folder) => {
+    const folderStart = getStartTime(folder);
+    const folderEnd = getEndTime(folder);
     return (
-      // Without a start time, the item is automatically included.
-      time === null ||
-      (time <= latestMediaStart && getNextStartTime(time) > earliestMediaStart)
+      !folderStart ||
+      ((!end || folderStart <= end) &&
+        (!earliestMediaStart || !folderEnd || folderEnd > earliestMediaStart))
     );
   });
 };

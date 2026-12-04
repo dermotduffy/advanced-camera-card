@@ -11,6 +11,8 @@ const GALLERY_MIN_EXTENSION_SECONDS = 0.5;
 
 export type GalleryColumnCountRoundMethod = 'ceil' | 'floor';
 
+type GalleryExtendDirection = 'up' | 'down';
+
 interface GalleryCoreOptions {
   columnWidth?: number;
   columnCountRoundMethod?: GalleryColumnCountRoundMethod;
@@ -29,7 +31,7 @@ export class GalleryCoreController implements ReactiveController {
 
   // Wheel / touch events may be voluminous, throttle extension calls.
   private _throttledExtendUp = throttle(
-    this._extendUp.bind(this),
+    () => this._extend('up'),
     GALLERY_MIN_EXTENSION_SECONDS * 1000,
     {
       leading: true,
@@ -37,10 +39,13 @@ export class GalleryCoreController implements ReactiveController {
     },
   );
 
+  // The directions with an extension in flight, so that neither starts again
+  // before it finishes.
+  private _extending = new Set<GalleryExtendDirection>();
+
   private _getSlot: () => HTMLSlotElement | null;
-  private _getSentintelBottom: () => HTMLElement | null;
-  private _showLoaderTop: (show: boolean) => void;
-  private _showSentinelBottom: (show: boolean) => void;
+  private _getSentinelBottom: () => HTMLElement | null;
+  private _showLoader: Record<GalleryExtendDirection, (show: boolean) => void>;
 
   private _wasEverNonEmpty = false;
 
@@ -49,21 +54,23 @@ export class GalleryCoreController implements ReactiveController {
     getSlot: () => HTMLSlotElement | null,
     getSentinelBottom: () => HTMLElement | null,
     showLoaderTopCallback: (show: boolean) => void,
-    showSentinelBottomCallback: (show: boolean) => void,
+    showLoaderBottomCallback: (show: boolean) => void,
   ) {
     this._host = host;
     this._host.addController(this);
 
     this._getSlot = getSlot;
-    this._getSentintelBottom = getSentinelBottom;
-    this._showLoaderTop = showLoaderTopCallback;
-    this._showSentinelBottom = showSentinelBottomCallback;
+    this._getSentinelBottom = getSentinelBottom;
+    this._showLoader = {
+      up: showLoaderTopCallback,
+      down: showLoaderBottomCallback,
+    };
 
     this._resizeObserver = new ResizeObserver(() => this._setColumnCount());
     this._intersectionObserver = new IntersectionObserver(
       async (entries: IntersectionObserverEntry[]): Promise<void> => {
         if (entries.some((entry) => entry.isIntersecting)) {
-          await this._extendDown();
+          await this._extend('down');
         }
       },
     );
@@ -106,7 +113,7 @@ export class GalleryCoreController implements ReactiveController {
   }
 
   public hostUpdated(): void {
-    const sentinel = this._getSentintelBottom();
+    const sentinel = this._getSentinelBottom();
 
     // Avoid redundant observer disconnect/reconnect on every Lit update cycle
     // when the sentinel element hasn't changed.
@@ -166,18 +173,23 @@ export class GalleryCoreController implements ReactiveController {
     }
   };
 
-  private async _extendUp(): Promise<void> {
-    if (!this._options?.extendUp) {
+  private _canExtend(direction: GalleryExtendDirection): boolean {
+    return !!(direction === 'up' ? this._options?.extendUp : this._options?.extendDown);
+  }
+
+  private async _extend(direction: GalleryExtendDirection): Promise<void> {
+    if (!this._canExtend(direction) || this._extending.has(direction)) {
       return;
     }
 
-    this._showLoaderTop(true);
+    this._extending.add(direction);
+    this._showLoader[direction](true);
 
     const start = new Date();
-    await this._waitForExtend('up');
+    await this._waitForExtend(direction);
     const delta = new Date().getTime() - start.getTime();
 
-    if (delta < GALLERY_MIN_EXTENSION_SECONDS * 1000) {
+    if (direction === 'up' && delta < GALLERY_MIN_EXTENSION_SECONDS * 1000) {
       // Hidden gem: "legitimate" (?!) use of sleep() :-) These calls can return
       // very quickly even with caching disabled since the time window
       // constraints on the query will usually be very narrow and the backend
@@ -187,28 +199,27 @@ export class GalleryCoreController implements ReactiveController {
       // visual feedback to the user that lasts long enough they can 'feel' the
       // fetch has happened.
       //
-      // This is only applied on the 'up' extend since the 'down' extend may be
-      // called multiple times for large card sizes (e.g. fullscreen) where a
-      // delay is not desirable.
+      // Downwards extensions are not paused, so that a gallery that is not yet
+      // full can extend again without undue delay.
       await sleep(GALLERY_MIN_EXTENSION_SECONDS - delta / 1000);
     }
-    this._showLoaderTop(false);
+
+    this._showLoader[direction](false);
+    this._extending.delete(direction);
   }
 
-  private async _extendDown(): Promise<void> {
-    if (!this._options?.extendDown) {
-      return;
+  // The observer reports the sentinel only when it comes into view, so the
+  // sentinel is observed afresh to learn whether it is still in view after the
+  // contents change (e.g. a page that ends above the bottom of the gallery).
+  private _reobserveSentinelBottom(): void {
+    const sentinel = this._getSentinelBottom();
+    if (sentinel) {
+      this._intersectionObserver.unobserve(sentinel);
+      this._intersectionObserver.observe(sentinel);
     }
-
-    this._showSentinelBottom(false);
-
-    await this._waitForExtend('down');
-
-    // Sentinel will be re-shown next time the contents changes, see:
-    // updateContents() .
   }
 
-  private async _waitForExtend(direction: 'up' | 'down'): Promise<void> {
+  private async _waitForExtend(direction: GalleryExtendDirection): Promise<void> {
     await new Promise<void>((resolve) => {
       fireAdvancedCameraCardEvent<GalleryExtendEvent>(
         this._host,
@@ -259,8 +270,8 @@ export class GalleryCoreController implements ReactiveController {
       this._wasEverNonEmpty = true;
     }
 
-    // Always render the bottom sentinel when the contents changes, in order to allow
-    // the gallery to be extended downwards.
-    this._showSentinelBottom(true);
+    // New contents may leave the bottom of the gallery still in view, in which
+    // case the gallery is extended further.
+    this._reobserveSentinelBottom();
   }
 }

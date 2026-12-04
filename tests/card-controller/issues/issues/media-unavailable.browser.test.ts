@@ -597,7 +597,7 @@ describe('MediaUnavailableIssue', () => {
   it('should trigger an issue for a camera snapshot that falls back to a stock image', async () => {
     // A camera-mode image that cannot be fetched swaps in a bundled stock
     // picture, so something is always on screen. That substitute must not be
-    // announced as the camera's media arriving, or the failure it replaced
+    // reported as the camera's loaded media, or the failure it replaced
     // would be reported as recovered.
     const card = await MountedCardFactory.createFromSource(
       createStillImageCardConfig({
@@ -672,7 +672,7 @@ describe('MediaUnavailableIssue', () => {
 
     expect(isLiveMediaShowing(card.card)).toBe(true);
 
-    // Cameras that fetch each second must not announce failures each second.
+    // Cameras that fetch each second must not trigger an issue each second.
     expect(card.events.getEntries('advanced-camera-card:issue:trigger')).toHaveLength(1);
   });
 

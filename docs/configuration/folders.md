@@ -102,6 +102,46 @@ type: date
 | `since.months`  | 0       | Media no older than this many months ago.  |
 | `since.years`   | 0       | Media no older than this many years ago.   |
 
+**Matching folders**: a folder matches when it _may_ contain media that started
+`since` then, even if the folder itself started earlier. For example, a folder
+titled with today's date starts at midnight, yet at `15:00` it matches
+`since: { hours: 12 }` as it may hold media from the last 12 hours. A matcher on
+folders therefore chooses which folders the card _opens_, and does not itself
+check the media inside them. See [Timeline and dated
+folders](#timeline-and-dated-folders) for what a dated folder is assumed to
+contain.
+
+> [!TIP]
+> Each folder the card opens is a request to Home Assistant, which may be slow.
+> Adding the same `date` matcher at both the folder and the media level opens
+> the fewest folders and returns only the matching media:
+>
+> ```yaml
+> path:
+>   - id: media-source://media_source/local/recordings
+>   # Day folders: opens only those that may hold media from the
+>   # last 7 days.
+>   - parsers:
+>       - type: date
+>         format: yyyy-MM-dd
+>     matchers:
+>       - type: date
+>         since:
+>           days: 7
+>   # Files: returns only those that started in the last 7 days.
+>   - parsers:
+>       - type: startdate
+>         regexp: '^\d{2}:\d{2}:\d{2}'
+>         format: HH:mm:ss
+>     matchers:
+>       - type: date
+>         since:
+>           days: 7
+> ```
+>
+> Without the matcher on the day folders, the same media is returned, but every
+> day folder is opened to retrieve them (which is possibly slower).
+
 ##### Matcher: `or`
 
 Match if any single matcher matches.
@@ -168,6 +208,13 @@ type: date
 | `format`  | A [`date-fns` format string](https://date-fns.org/docs/parse). If unspecified, [`any-date-parser`](https://www.npmjs.com/package/any-date-parser) is used to parse a date and/or time which covers many common cases. In the event of missing or inaccurate metadata, specifying a precise format may help. |
 | `regexp`  | An optional regular expression to first match the title against before parsing. May be used to match against a subset of the string, see [tip below](#regular-expression-matching).                                                                                                                         |
 
+A title may hold only part of a date (e.g. `11` or `10:30:00`). The rest of the
+date is taken from the nearest dated folder above it, or from today's date when
+there is none, e.g. a title with no year, and also no year in a folder above it,
+is assumed to be from this year. The folder that an `id` or `url` names is not
+itself parsed, so start the `path` above any folder whose title holds part of
+the date.
+
 ##### Parser `enddate`
 
 Parses an end date from a media title. Without an end date, media is shown as
@@ -229,6 +276,8 @@ Multiple `thumbnail` parsers may be specified. Each is applied in turn to media
 that does not yet have a thumbnail, so a later parser acts as a fallback for
 media an earlier one did not match.
 
+An image that serves as the thumbnail of media in the same folder is automatically hidden from inclusion in media views.
+
 > [!NOTE]
 > Folders may be given thumbnails in the same way as media, e.g. a folder named
 > `2026-08-28` is matched with an image named `2026-08-28.jpg` in the same
@@ -245,6 +294,15 @@ media an earlier one did not match.
 > so thumbnails may be kept in an entirely separate directory to the media they
 > depict if desired. That directory must be under a [Home Assistant media
 > directory](https://www.home-assistant.io/more-info/local-media/setup-media/#using-custom-folders). Resulting media must be an image.
+
+> [!IMPORTANT]
+> A thumbnail is only hidden when it is in the same folder as its media. If the
+> card also browses the folder that holds the thumbnails (e.g. a card showing
+> `front-door` with thumbnails in `front-door/thumbnails/`), each thumbnail is
+> also shown as media in its own right when that folder is navigated to. To
+> avoid this, either keep thumbnails somewhere the card does not browse, or exclude
+> them with a [matcher](#matchers) (see [worked
+> example](../examples.md?id=thumbnails-in-a-subfolder-of-the-media)).
 
 ###### Thumbnail examples
 
@@ -321,7 +379,9 @@ it (e.g. a folder `25` inside `2026/11` is opened when the timeline is panned
 through `2026/11/25`).
 
 A dated folder is assumed to contain media that starts between its own date and
-the date of the next folder alongside it. Media is also assumed to last at most
+the date of the next folder alongside it, and no later than the dated folder it
+is inside does (e.g. `31` inside `2026/10` contains media that starts before
+`2026/11`). Media is also assumed to last at most
 24 hours, so a folder is opened if its media _may_ have started up to 24 hours
 before the time being shown (e.g. a recording that crosses midnight).
 
@@ -333,10 +393,34 @@ far back the timeline can show.
 Folders themselves (as distinct from the media within them), and media without
 any date, cannot be placed on the timeline, and are omitted.
 
+The [gallery](./media-gallery.md) loads media a page at a time (see
+[`media_chunk_size`](./performance.md)). Dated folders (folders whose titles are
+parsed as dates by the [`date` parser](#parser-date-startdate)) are opened
+newest first until there is a page's worth of media, and loading more opens
+folders as needed. Folders without a parsed date are always opened to find dated
+media within them. Folders and media without any date are shown after all dated
+media.
+
 > [!IMPORTANT]
-> For media to be shown on the timeline, ensure each folder's title (together
-> with the titles of the folders above it) give the date its media starts from,
-> and that no single media item lasts longer than 24 hours.
+> For media to be shown on the timeline, and in dated order in the gallery, ensure
+> each folder's title (together with the titles of the folders above it) give
+> the date its media starts from, and that no single media item lasts longer
+> than 24 hours.
+
+If your folders don't fit these assumptions and you can't change them (e.g.
+using an integration with a fixed structure), you can stop the card reading
+dates from those folder titles, which treats them as undated and always opens
+them (slower). Either remove the `date` parser from that folder
+level, or give it a [`regexp`](#regular-expression-matching) that only matches
+file names so that it's not parsed from folders, e.g.:
+
+```yaml
+parsers:
+  - type: date
+    regexp: '(?<value>.*)\.mp4'
+```
+
+Those folders are then shown with the undated items.
 
 ### Understanding Media Source IDs and "parent folders"
 

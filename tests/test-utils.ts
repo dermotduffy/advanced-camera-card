@@ -731,6 +731,9 @@ export const createBrowseMedia = (media?: Partial<BrowseMedia>): BrowseMedia => 
   };
 };
 
+export const createBrowseMediaFolder = (media?: Partial<BrowseMedia>): BrowseMedia =>
+  createBrowseMedia({ can_expand: true, can_play: false, ...media });
+
 export const createRichBrowseMedia = (
   media?: Partial<RichBrowseMedia<BrowseMediaMetadata>>,
 ): RichBrowseMedia<BrowseMediaMetadata> => {
@@ -738,8 +741,8 @@ export const createRichBrowseMedia = (
     ...createBrowseMedia(media),
     _metadata: media?._metadata ?? {
       cameraID: 'camera.test',
-      startDate: new Date('2024-11-19T07:23:00'),
-      endDate: new Date('2025-11-19T07:24:00'),
+      startTime: new Date('2024-11-19T07:23:00'),
+      endTime: new Date('2025-11-19T07:24:00'),
     },
   };
 };

@@ -219,6 +219,19 @@ describe('FakeFrigate', () => {
 
       expect(await getEventIDs(hass, { limit: 1 })).toEqual(['newer']);
     });
+
+    it('should return the oldest events first when sorted by ascending date', async () => {
+      const { hass } = createFrigate([
+        createEvent('oldest', { start_time: EARLIER }),
+        createEvent('middle', { start_time: EARLIER + 1 }),
+        createEvent('newest', { start_time: LATER }),
+      ]);
+
+      expect(await getEventIDs(hass, { limit: 2, sort: 'date_asc' })).toEqual([
+        'oldest',
+        'middle',
+      ]);
+    });
   });
 
   describe('media', () => {

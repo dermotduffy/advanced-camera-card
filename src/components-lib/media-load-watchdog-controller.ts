@@ -1,8 +1,12 @@
 import type { ReactiveController, ReactiveControllerHost } from 'lit';
 
-import type { MediaLoadedInfoEventDetail } from '../types';
+import type { MediaLoadedInfoEventDetail, UnsubscribeCallback } from '../types';
 import { onAbort } from '../utils/abort-signal';
 import { Generation } from '../utils/concurrency/generation';
+import {
+  sharedDocumentVisibility,
+  type DocumentVisibility,
+} from '../utils/document-visibility';
 import { Timer } from '../utils/timer';
 import {
   resolveMediaUnavailableIssue,
@@ -35,6 +39,10 @@ interface MediaLoadWatchdogConfig {
  * Loads are observed from the host's own bubble path, so a `media:loaded`
  * dispatched by any descendant player ends the wait, and that media going away
  * (its event's abort signal) restarts it if a load is still expected.
+ *
+ * The wait only runs while the document is visible. A player may stop its media
+ * while the document is hidden and load it again once visible (Home Assistant's
+ * native players do), which is not a load that failed to arrive.
  *
  * A host may be reused for a succession of targets (a viewer slide swiped from
  * one media item to the next), so everything learned is scoped to the target it
@@ -75,24 +83,34 @@ export class MediaLoadWatchdogController implements ReactiveController {
   // waited on.
   private _connected = false;
 
+  private _documentVisibility: DocumentVisibility;
+  private _unsubscribeDocumentVisibility: UnsubscribeCallback | null = null;
+
   constructor(
     host: ReactiveControllerHost & HTMLElement,
     config: MediaLoadWatchdogConfig,
+    documentVisibility?: DocumentVisibility,
   ) {
     this._host = host;
     this._config = config;
+    this._documentVisibility = documentVisibility ?? sharedDocumentVisibility;
     host.addController(this);
   }
 
   public hostConnected(): void {
     this._connected = true;
     this._host.addEventListener(MEDIA_LOADED_EVENT, this._onMediaLoaded);
+    this._unsubscribeDocumentVisibility = this._documentVisibility.subscribe(() =>
+      this._evaluate(),
+    );
     this._evaluate();
   }
 
   public hostDisconnected(): void {
     this._connected = false;
     this._host.removeEventListener(MEDIA_LOADED_EVENT, this._onMediaLoaded);
+    this._unsubscribeDocumentVisibility?.();
+    this._unsubscribeDocumentVisibility = null;
     this._timer.stop();
   }
 
@@ -174,7 +192,12 @@ export class MediaLoadWatchdogController implements ReactiveController {
 
     this._syncAttempt();
 
-    if (!this._targetID || this._mediaLoaded || !this._config.isLoadExpected()) {
+    if (
+      !this._targetID ||
+      this._mediaLoaded ||
+      !this._config.isLoadExpected() ||
+      !this._documentVisibility.isVisible()
+    ) {
       this._fired = false;
       this._timer.stop();
       return;

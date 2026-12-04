@@ -12,11 +12,17 @@ import type {
   FrigateReviewSeverity,
 } from './types';
 
-// A review starts at the moment of detection, so playback without padding opens
-// with the subject already in frame. Five seconds matches the padding the
-// Frigate integration applies to event clips:
+// Playback starts this many seconds before the media starts, so the subject is
+// not already in frame. This matches the padding the Frigate integration adds:
 // https://github.com/blakeblackshear/frigate-hass-integration/blob/v5.15.4/custom_components/frigate/const.py#L71
-const FRIGATE_REVIEW_PADDING_SECONDS = 5;
+const FRIGATE_PLAYBACK_PADDING_SECONDS = 5;
+
+/**
+ * Get the time playback of an event clip starts at, as the Frigate integration
+ * builds the clip from whole seconds.
+ */
+export const getEventClipPlaybackStartTime = (event: FrigateEvent): Date =>
+  fromUnixTime(Math.floor(event.start_time - FRIGATE_PLAYBACK_PADDING_SECONDS));
 
 /**
  * Given an event generate a title.
@@ -177,7 +183,7 @@ export const getReviewPlaybackStartTime = (
   timeZone: string,
 ): Date => {
   const startTime = fromUnixTime(review.start_time);
-  const paddedStartTime = subSeconds(startTime, FRIGATE_REVIEW_PADDING_SECONDS);
+  const paddedStartTime = subSeconds(startTime, FRIGATE_PLAYBACK_PADDING_SECONDS);
   const recordingStartTime = startOfHourInTimeZone(startTime, timeZone);
 
   // Frigate stores recordings in one-hour files, so ensure the padding never

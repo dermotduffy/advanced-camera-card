@@ -1,4 +1,4 @@
-import { add } from 'date-fns';
+import { add, max, min, startOfSecond, sub } from 'date-fns';
 import { cloneDeep, omit, sum } from 'lodash-es';
 import PQueue from 'p-queue';
 
@@ -11,7 +11,7 @@ import type {
   PTZPanTiltAction,
 } from '../config/schema/actions/custom/ptz.js';
 import type { CameraConfig, Rotation } from '../config/schema/cameras.js';
-import { MEDIA_CHUNK_SIZE_DEFAULT } from '../const.js';
+import type { Limited, QueryOrder } from '../query-source.js';
 import type { Endpoint } from '../types.js';
 import {
   allPromises,
@@ -26,7 +26,7 @@ import { Generation } from '../utils/concurrency/generation.js';
 import { log } from '../utils/debug.js';
 import { ViewItemClassifier } from '../view/item-classifier.js';
 import type { ViewItem, ViewMedia } from '../view/item.js';
-import type { ViewItemCapabilities } from '../view/types.js';
+import type { QueryExtendDirection, ViewItemCapabilities } from '../view/types.js';
 import type { Camera } from './camera.js';
 import { Capabilities } from './capabilities.js';
 import { CameraManagerEngineFactory } from './engine-factory.js';
@@ -127,11 +127,6 @@ export class QueryResultClassifier {
   ): queryResults is ReviewQueryResults {
     return queryResults?.type === QueryResultsType.Review;
   }
-}
-
-interface ExtendedMediaQueryResult<T extends MediaQuery> {
-  queries: T[];
-  results: ViewItem[];
 }
 
 export class CameraManager {
@@ -518,7 +513,7 @@ export class CameraManager {
   }
 
   public async executeMediaQueries<T extends MediaQuery>(
-    queries: T[],
+    queries: Limited<T>[],
     engineOptions?: EngineOptions,
   ): Promise<ViewMedia[] | null> {
     return this._convertQueryResultsToMedia(
@@ -558,92 +553,59 @@ export class CameraManager {
     return Array.from(groups.values());
   }
 
-  public async extendMediaQueries<T extends MediaQuery>(
-    queries: T[],
-    results: ViewItem[],
-    direction: 'earlier' | 'later',
+  /**
+   * Fetch, for each query, `chunkSize` media from before or after `time`. The
+   * results are de-duplicated against `existingResults`.
+   */
+  public async extendMediaQueries(
+    queries: MediaQuery[],
+    existingResults: ViewItem[],
+    direction: QueryExtendDirection,
+    time: Date,
+    chunkSize: number,
     engineOptions?: EngineOptions,
-  ): Promise<ExtendedMediaQueryResult<T> | null> {
+  ): Promise<ViewMedia[] | null> {
     const hass = this._api.getHASSManager().getHASS();
     if (!hass) {
       return null;
     }
 
-    const getTimeFromResults = (want: 'earliest' | 'latest'): Date | null => {
-      let output: Date | null = null;
-      for (const result of results) {
-        if (!ViewItemClassifier.isMedia(result)) {
-          continue;
-        }
-        const startTime = result.getStartTime();
-        if (
-          startTime &&
-          (!output ||
-            (want === 'earliest' && startTime < output) ||
-            (want === 'latest' && startTime > output))
-        ) {
-          output = startTime;
-        }
-      }
-      return output;
-    };
+    // Some engines compare whole seconds only, and leave out media at the bound
+    // itself. So for a `time` of 10:00:00.400, earlier media is fetched from
+    // before 10:00:01, and later media from after 09:59:59. All media starting
+    // in the second 10:00:00 is then fetched.
+    const second = startOfSecond(time);
+    const bound =
+      direction === 'earlier'
+        ? { end: add(second, { seconds: 1 }) }
+        : { start: sub(second, { seconds: 1 }) };
 
-    const chunkSize =
-      this._api.getConfigManager().getCardWideConfig()?.performance?.features
-        .media_chunk_size ?? MEDIA_CHUNK_SIZE_DEFAULT;
+    const existingInRange = existingResults.filter(
+      (item) => ViewItemClassifier.isMedia(item) && item.overlaps(bound),
+    ).length;
 
-    // The queries associated with the chunk to fetch.
-    const newChunkQueries: T[] = [];
+    // The media nearest `time` is the newest before it, or the oldest after it.
+    const order: QueryOrder = direction === 'earlier' ? 'newest-first' : 'oldest-first';
 
-    // The re-constituted combined query.
-    const extendedQueries: T[] = [];
+    const newChunkQueries = queries.map((query) => ({
+      ...query,
+      ...(bound.end && { end: query.end ? min([query.end, bound.end]) : bound.end }),
+      ...(bound.start && {
+        start: query.start ? max([query.start, bound.start]) : bound.start,
+      }),
+      limit: chunkSize + existingInRange,
+      order,
+    }));
 
-    for (const query of queries) {
-      const newChunkQuery = { ...query };
-
-      /* v8 ignore else: the else path cannot be reached -- @preserve */
-      if (direction === 'later') {
-        const latestResult = getTimeFromResults('latest');
-        if (latestResult) {
-          newChunkQuery.start = latestResult;
-          delete newChunkQuery.end;
-        }
-      } else if (direction === 'earlier') {
-        const earliestResult = getTimeFromResults('earliest');
-        if (earliestResult) {
-          newChunkQuery.end = earliestResult;
-          delete newChunkQuery.start;
-        }
-      }
-      newChunkQuery.limit = chunkSize;
-
-      extendedQueries.push({
-        ...query,
-        limit: (query.limit ?? 0) + chunkSize,
-      });
-      newChunkQueries.push(newChunkQuery);
-    }
-
-    const newChunkMedia = this._convertQueryResultsToMedia(
+    const existingIDs = new Set(existingResults.map((item) => item.getID()));
+    const media = this._convertQueryResultsToMedia(
       await this._handleQuery(newChunkQueries, engineOptions),
     );
 
-    if (!newChunkMedia.length) {
-      return null;
-    }
-
-    const outputMedia = sortItems(results.concat(newChunkMedia));
-
-    // If the media did not _ACTUALLY_ get longer, there is no new media despite
-    // the increased limit, so just return null.
-    if (outputMedia.length === results.length) {
-      return null;
-    }
-
-    return {
-      queries: extendedQueries,
-      results: outputMedia,
-    };
+    return media.filter((item) => {
+      const id = item.getID();
+      return id === null || !existingIDs.has(id);
+    });
   }
 
   public async getMediaDownloadPath(media: ViewMedia): Promise<Endpoint | null> {

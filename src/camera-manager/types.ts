@@ -45,16 +45,11 @@ export interface CameraQuery {
 }
 export type PartialCameraQuery = Partial<CameraQuery>;
 
-interface LimitedDataQuery {
-  limit: number;
-}
-
 export interface MediaQuery
   extends BaseQuery,
     CameraQuery,
     QueryFilters,
-    Partial<TimeBasedDataQuery>,
-    Partial<LimitedDataQuery> {
+    Partial<TimeBasedDataQuery> {
   source: QuerySource.Camera;
 }
 

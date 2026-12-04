@@ -12,6 +12,7 @@ import {
 } from './dom';
 import type { FakeEntityOptions, FakeHASS } from './fake-hass';
 import { defineHAElementStubs } from './ha-element-stubs';
+import { flushPromises } from './test-utils';
 
 // Home Assistant's masonry columns are `max-width: 500px`, so this is the width
 // a card usually gets. The card derives height from the media it is showing.
@@ -182,9 +183,9 @@ const getControlName = (element: Element): string | null => {
 };
 
 /**
- * Records the card events named at construction.
+ * Records the events named at construction that reach the target.
  */
-class EventLedger {
+export class EventLedger {
   private _entries: EventEntry[] = [];
   private _target: EventTarget;
   private _types: string[];
@@ -465,7 +466,24 @@ export class MountedCard {
     this._expectedConsoleErrors = options?.expectedConsoleErrors ?? [];
     this._toleratedConsoleErrors = options?.toleratedConsoleErrors ?? [];
 
-    onTestFinished(() => this._onTestFinished());
+    onTestFinished(async () => {
+      // Wait for the browser to finish any rendering update in progress (the
+      // step in which it lays out the page and runs `ResizeObserver`
+      // callbacks) before destroying the card. A test can end partway through
+      // one, e.g. when the last thing it waited for was a response to a
+      // resize. Destroying the card then makes WebKit report a `ResizeObserver
+      // loop` error later, in whichever test runs next.
+      //
+      // `flushPromises` waits on a timer, which the browser runs only after
+      // the update. A faked timer never runs, so a test that fakes timers must
+      // restore them in `afterEach` (which runs before this), not in an
+      // `onTestFinished` registered before the card was mounted (which runs
+      // after this).
+      //
+      // See: https://github.com/dermotduffy/advanced-camera-card/issues/2939
+      await flushPromises();
+      this._onTestFinished();
+    });
   }
 
   /**

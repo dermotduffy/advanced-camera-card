@@ -158,6 +158,14 @@ export class FakeHASS {
   }
 
   /**
+   * The handler registered for a WebSocket command, so that a test can replace
+   * it and later put it back.
+   */
+  public getCommandHandler(type: string): WSCommandHandler | null {
+    return this._handlers.get(type) ?? null;
+  }
+
+  /**
    * Register a handler for the paths an authenticated fetch may ask for. The
    * first pattern registered that matches answers.
    */

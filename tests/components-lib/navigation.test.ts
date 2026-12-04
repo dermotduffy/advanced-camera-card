@@ -78,10 +78,12 @@ const createHarness = (options?: {
   return { api, foldersManager, navigationParameters };
 };
 
+const getNavigatedQuery = (api: ReturnType<typeof createCardAPI>): UnifiedQuery | null =>
+  vi.mocked(api.getViewManager().setViewByParametersWithExistingQuery).mock.calls[0][0]
+    ?.params?.query ?? null;
+
 const getNavigatedNode = (api: ReturnType<typeof createCardAPI>): unknown => {
-  const query = vi.mocked(api.getViewManager().setViewByParametersWithExistingQuery).mock
-    .calls[0][0]?.params?.query;
-  const nodes = query?.getNodes();
+  const nodes = getNavigatedQuery(api)?.getNodes();
   expect(nodes).toHaveLength(1);
   return nodes?.[0];
 };
@@ -206,6 +208,24 @@ describe('navigateDownIntoFolder', () => {
       folder,
       path: downQuery.path,
     });
+  });
+
+  it('should limit the folder navigated into to the default query limit', () => {
+    const folder = createFolder();
+    const item = new ViewFolder(folder, [{}]);
+    const { api, navigationParameters } = createHarness({
+      query: createFolderQuery(folder),
+      downQuery: {
+        source: QuerySource.Folder,
+        folder,
+        path: [{ folder: item }, {}],
+      },
+    });
+    vi.mocked(api.getViewManager().getDefaultQueryLimit).mockReturnValue(50);
+
+    navigateDownIntoFolder(item, navigationParameters);
+
+    expect(getNavigatedQuery(api)?.getLimit()).toBe(50);
   });
 });
 
