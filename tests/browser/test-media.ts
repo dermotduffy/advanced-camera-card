@@ -3,6 +3,7 @@ import { setupWorker } from 'msw/browser';
 import { beforeAll } from 'vitest';
 
 import { createFixtureURL, SNAPSHOT_FIXTURE_FILENAME } from './fixtures';
+import { startMockServiceWorker } from './mock-service-worker';
 
 const HTTP_NOT_FOUND = 404;
 const HTTP_OK = 200;
@@ -203,9 +204,16 @@ const worker = setupWorker(
  */
 export const useTestMedia = (): void => {
   beforeAll(async () => {
-    // Everything the page loads for itself -- modules, styles, the fixture
-    // above -- is left alone.
-    await worker.start({ onUnhandledRequest: 'bypass', quiet: true });
+    await startMockServiceWorker(worker);
     inUse = true;
+
+    // Check that this page's requests do reach the worker. Without this
+    // check, a camera meant to recover, stall or go quiet would simply fail
+    // instead, and the tests would time out far from the cause.
+    const probe = createFailingMediaURL();
+    await fetch(probe);
+    if (getTestMediaRequestCount(probe) !== 1) {
+      throw new Error("The test media worker is not receiving this page's requests.");
+    }
   });
 };

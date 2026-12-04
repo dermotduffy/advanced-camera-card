@@ -1,6 +1,10 @@
 {
   "$schema": "./node_modules/knip/schema-jsonc.json",
 
+  // The browser tests' service worker. Nothing imports it: the browser loads it
+  // by URL. See `tests/browser/mock-service-worker.ts`.
+  "entry": ["tests/browser/public/mock-service-worker.js"],
+
   // Vendored docsify assets, loaded by `<script src>` tags in `docs/index.html`.
   "ignore": ["docs/js/**"],
 
