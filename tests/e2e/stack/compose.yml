@@ -37,6 +37,10 @@ services:
     init: true
     ipc: host
 
+    # Memory limits to prevent a runaway browser from taking down the host.
+    mem_limit: 2g
+    memswap_limit: 2g
+
     working_dir: /work
     environment:
       # Default home is '/' which cannot be written to.

@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page } from 'playwright/test';
+import { expect, test, type Locator, type Page } from 'playwright/test';
 
 import type { RawAdvancedCameraCardConfig } from '../../src/config/types';
 import type { HomeAssistant } from '../../src/ha/types';
@@ -103,4 +103,70 @@ export const showCard = async (
   const card = page.locator('advanced-camera-card');
   await expect(card).toBeVisible();
   return card;
+};
+
+/**
+ * Extend the current test's time limit by `seconds`, for a wait that would
+ * otherwise use up most of the default test timeout (30s).
+ */
+const extendTestTimeout = (seconds: number): void => {
+  const testInfo = test.info();
+  testInfo.setTimeout(testInfo.timeout + seconds * 1000);
+};
+
+// A stream should show its first frame within this time, the same limit
+// Playwright gives `expect` by default.
+const FIRST_FRAME_TIMEOUT_SECONDS = 5;
+
+export interface PlaybackWatch {
+  watchSeconds: number;
+  frameTimeoutSeconds: number;
+}
+
+// Resolves true on the surface's next frame, or false if `seconds` pass without
+// one.
+//
+// Caution: Each call misses any frame drawn in the few milliseconds before the
+// call reaches the page.
+//
+const waitForNextFrame = async (surface: Locator, seconds: number): Promise<boolean> =>
+  await surface.evaluate(
+    async (element: Element, timeoutSeconds: number) =>
+      await new Promise<boolean>((resolve) => {
+        window.setTimeout(() => resolve(false), timeoutSeconds * 1000);
+        if (element instanceof HTMLVideoElement) {
+          element.requestVideoFrameCallback(() => resolve(true));
+          new MutationObserver(() => resolve(true)).observe(element, {
+            // The `go2rtc` provider shows MP4/MJPEG frames as a new `poster`.
+            attributeFilter: ['poster'],
+          });
+        } else {
+          element.addEventListener('load', () => resolve(true), { once: true });
+        }
+      }),
+    seconds,
+  );
+
+/**
+ * Wait for the first frame, then fail if `frameTimeoutSeconds` pass without a new
+ * frame within `watchSeconds`.
+ */
+export const expectToPlay = async (
+  surface: Locator,
+  watch: PlaybackWatch,
+): Promise<void> => {
+  extendTestTimeout(watch.watchSeconds);
+
+  expect(
+    await waitForNextFrame(surface, FIRST_FRAME_TIMEOUT_SECONDS),
+    `a first frame within ${FIRST_FRAME_TIMEOUT_SECONDS} s`,
+  ).toBe(true);
+
+  const endTime = new Date(new Date().getTime() + watch.watchSeconds * 1000);
+  while (new Date() < endTime) {
+    expect(
+      await waitForNextFrame(surface, watch.frameTimeoutSeconds),
+      `a new frame within ${watch.frameTimeoutSeconds} s`,
+    ).toBe(true);
+  }
 };
