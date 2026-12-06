@@ -34,8 +34,12 @@ class HAPlayerStandIn extends LitElement {
   }
 
   // Home Assistant's players react to the page being hidden or shown through
-  // this handler, listening from connect to disconnect. Tests set it.
+  // this handler, listening from connect to disconnect.
   protected _handleVisibilityChange?: () => void;
+
+  public setVisibilityHandler(handleVisibilityChange: () => void): void {
+    this._handleVisibilityChange = handleVisibilityChange;
+  }
 
   connectedCallback(): void {
     super.connectedCallback();
@@ -334,6 +338,18 @@ const defineElement = (name: string, constructor: CustomElementConstructor): voi
 export const stopHAPlayerStream = (player: Element): void => {
   assert(player instanceof HAPlayerStandIn);
   player.stopStream();
+};
+
+/**
+ * Set the handler that a player calls when the page is hidden or shown. A
+ * player starts to listen when it is connected, so set the handler before then.
+ */
+export const setHAPlayerVisibilityHandler = (
+  player: Element,
+  handler: () => void,
+): void => {
+  assert(player instanceof HAPlayerStandIn);
+  player.setVisibilityHandler(handler);
 };
 
 /**

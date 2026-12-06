@@ -58,8 +58,8 @@ declare class HaHlsPlayerElement extends LitElement {
   protected _loadedData(): void;
   protected _cleanUp(): void;
 
-  // Reacts to the page being hidden or shown; an own arrow-function field in
-  // the frontends that have it (not known for every version).
+  // Reacts to the page being hidden or shown. Home Assistant frontends before
+  // 2025.8 do not have it.
   protected _handleVisibilityChange?: () => void;
 
   // Plays the stream with hls.js, constructing the given hls.js class.
@@ -92,8 +92,8 @@ declare class HaWebRtcPlayerElement extends LitElement {
   protected _cleanUp(): void;
   protected _loadedData(): void;
 
-  // Reacts to the page being hidden or shown; an own arrow-function field in
-  // the frontends that have it (not known for every version).
+  // Reacts to the page being hidden or shown. Home Assistant frontends before
+  // 2025.8 do not have it.
   protected _handleVisibilityChange?: () => void;
 }
 

@@ -1,38 +1,27 @@
 import type { UnsubscribeCallback } from '../types.js';
-import {
-  sharedDocumentVisibility,
-  type DocumentVisibility,
-} from '../utils/document-visibility.js';
-
-// The frontend's handler, a protected member of its players.
-interface VisibilityHandlerHolder {
-  _handleVisibilityChange?: unknown;
-}
+import { sharedDocumentVisibility } from '../utils/document-visibility.js';
 
 /**
- * Drive a Home Assistant camera player's own visibility handler from the card's
- * document visibility rather than from every `visibilitychange`.
+ * Call a Home Assistant player's visibility handler when `DocumentVisibility`
+ * reports a change, in place of the player's own `visibilitychange` listener.
  *
- * Home Assistant's players stop their stream as soon as the page is hidden in
- * the companion apps (frontend#55887), and start a new one when it is shown.
- * Android WebView hides the page for a moment while it enters fullscreen, so
- * the stream would restart; the card's visibility ignores that moment.
+ * In the companion apps, the handler stops the stream when the page is hidden
+ * and starts a new one when the page is shown. See:
+ * https://github.com/home-assistant/frontend/pull/55887
  *
- * Call after the player's own `connectedCallback`, which adds the listener this
- * replaces. Only a handler the player holds as its own function (as the
- * frontend does) is taken over; any other player is left as it is.
+ * Android WebView hides the page for a moment as it enters fullscreen.
+ * `DocumentVisibility` counts the page as visible for that moment, so the
+ * stream keeps playing.
+ *
+ * Call after the player's own `connectedCallback`, which adds the listener that
+ * this removes.
  */
-export const drivePlayerVisibilityFromCard = (
-  player: HTMLElement,
-  documentVisibility: DocumentVisibility = sharedDocumentVisibility,
+export const subscribeToDocumentVisibility = (
+  handler?: () => void,
 ): UnsubscribeCallback | null => {
-  const holder = player as unknown as VisibilityHandlerHolder;
-  const handler = Object.prototype.hasOwnProperty.call(holder, '_handleVisibilityChange')
-    ? holder._handleVisibilityChange
-    : undefined;
-  if (typeof handler !== 'function') {
+  if (!handler) {
     return null;
   }
-  document.removeEventListener('visibilitychange', handler as EventListener);
-  return documentVisibility.subscribe(() => handler());
+  document.removeEventListener('visibilitychange', handler);
+  return sharedDocumentVisibility.subscribe(() => handler());
 };

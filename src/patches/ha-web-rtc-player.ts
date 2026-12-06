@@ -43,7 +43,7 @@ import {
   dispatchMediaPlayEvent,
   dispatchMediaVolumeChangeEvent,
 } from '../utils/media-info.js';
-import { drivePlayerVisibilityFromCard } from './ha-player-visibility.js';
+import { subscribeToDocumentVisibility } from './ha-player-visibility.js';
 import type {
   AdvancedCameraCardHaWebRtcPlayerElement,
   ConstructableHaWebRtcPlayer,
@@ -79,7 +79,9 @@ void customElements.whenDefined('ha-web-rtc-player').then(() => {
 
     public connectedCallback(): void {
       super.connectedCallback();
-      this._unsubscribeVisibility = drivePlayerVisibilityFromCard(this);
+      this._unsubscribeVisibility = subscribeToDocumentVisibility(
+        this._handleVisibilityChange,
+      );
     }
 
     public disconnectedCallback(): void {
