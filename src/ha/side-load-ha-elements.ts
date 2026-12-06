@@ -29,6 +29,7 @@ export const SIDE_LOADED_ELEMENTS = [
   'ha-icon-button-prev',
   'ha-icon-button',
   'ha-icon',
+  'ha-relative-time',
   'ha-selector',
   'ha-sortable',
   'ha-spinner',

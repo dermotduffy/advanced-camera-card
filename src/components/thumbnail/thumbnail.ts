@@ -12,6 +12,7 @@ import type { CameraManager } from '../../camera-manager/manager.js';
 import type { FoldersManager } from '../../card-controller/folders/manager.js';
 import type { ViewItemManager } from '../../card-controller/view/item-manager.js';
 import type { ViewManagerEpoch } from '../../card-controller/view/types.js';
+import { LazyLoadController } from '../../components-lib/lazy-load-controller.js';
 import { getMediaSeverity } from '../../components-lib/media/format.js';
 import { getThumbnailShorterSide } from '../../components-lib/thumbnail/dimensions.js';
 import type { ResolvedThumbnailStyle } from '../../components-lib/thumbnail/resolve-style.js';
@@ -20,6 +21,7 @@ import { THUMBNAIL_SIZE_DEFAULT } from '../../config/schema/common/controls/thum
 import type { HomeAssistant } from '../../ha/types.js';
 import thumbnailStyle from '../../scss/thumbnail.scss?inline';
 import { setOrRemoveAttribute } from '../../utils/basic.js';
+import { isValidDate } from '../../utils/date/validity.js';
 import { ViewItemClassifier } from '../../view/item-classifier.js';
 import type { ViewItem } from '../../view/item.js';
 
@@ -64,6 +66,9 @@ export class AdvancedCameraCardThumbnail extends LitElement {
   public aspectRatio?: number[];
 
   @property({ attribute: true, type: Boolean })
+  public show_age = false;
+
+  @property({ attribute: true, type: Boolean })
   public show_favorite_control = false;
 
   @property({ attribute: true, type: Boolean })
@@ -93,6 +98,8 @@ export class AdvancedCameraCardThumbnail extends LitElement {
   @property({ attribute: true, type: Boolean, reflect: true })
   public selected = false;
 
+  private _ageVisibility?: LazyLoadController;
+
   constructor() {
     super();
     this.addEventListener('keydown', (ev: KeyboardEvent) => this._keydown(ev));
@@ -110,6 +117,19 @@ export class AdvancedCameraCardThumbnail extends LitElement {
   }
 
   protected willUpdate(changedProperties: PropertyValues): void {
+    if (changedProperties.has('show_age')) {
+      if (this.show_age) {
+        this._ageVisibility = new LazyLoadController(this);
+        this._ageVisibility.setConfiguration({
+          lazyUnloadConditions: ['hidden', 'unselected'],
+        });
+      } else {
+        this._ageVisibility?.destroy();
+        this._ageVisibility?.removeController();
+        this._ageVisibility = undefined;
+      }
+    }
+
     if (changedProperties.has('clickable') || changedProperties.has('item')) {
       if (this.clickable) {
         this.setAttribute('tabindex', '0');
@@ -153,6 +173,11 @@ export class AdvancedCameraCardThumbnail extends LitElement {
     // beside a square image of the same `size`.
     const panelTier = getThumbnailTier(this.size);
 
+    const start =
+      this._ageVisibility?.isLoaded() && ViewItemClassifier.isMedia(this.item)
+        ? this.item.getStartTime()
+        : null;
+
     return html`
       <advanced-camera-card-thumbnail-feature
         .cameraManager=${this.cameraManager}
@@ -170,6 +195,13 @@ export class AdvancedCameraCardThumbnail extends LitElement {
         .filterReviewed=${this.filterReviewed}
         .filterFavorite=${this.filterFavorite}
       >
+        ${this.hass && start && isValidDate(start)
+          ? html`<ha-relative-time
+              .hass=${this.hass}
+              .datetime=${start}
+              format="short"
+            ></ha-relative-time>`
+          : ''}
       </advanced-camera-card-thumbnail-feature>
       ${this.thumbnailStyle === 'overlay' || this.thumbnailStyle === 'hover'
         ? html`<advanced-camera-card-thumbnail-details-overlay

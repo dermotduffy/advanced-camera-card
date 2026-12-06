@@ -55,6 +55,29 @@
   outline: none;
 }
 
+ha-relative-time {
+  position: absolute;
+  inset-inline-start: 4px;
+  max-width: calc(100% - 8px);
+  box-sizing: border-box;
+  padding: 1px 4px;
+  border-radius: var(--advanced-camera-card-border-radius-final);
+  background: var(--advanced-camera-card-thumbnail-details-overlay-background);
+  color: var(--advanced-camera-card-thumbnail-details-overlay-color);
+  font-size: calc(0.8 * var(--advanced-camera-card-thumbnail-text-size));
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+// Keep the bottom clear for details when they overlay the image.
+:host([thumbnail-style='plain']) ha-relative-time,
+:host([thumbnail-style='panel']) ha-relative-time {
+  inset-block-end: 4px;
+}
+
 .ring {
   position: absolute;
   inset: 0;

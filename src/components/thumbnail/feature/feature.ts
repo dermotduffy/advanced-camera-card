@@ -128,6 +128,7 @@ export class AdvancedCameraCardThumbnailFeature extends LitElement {
               ></advanced-camera-card-icon>`
             : ''}
         <div class="favorite"></div>
+        <slot></slot>
       </div>
       <advanced-camera-card-thumbnail-controls
         .hass=${this.hass}
