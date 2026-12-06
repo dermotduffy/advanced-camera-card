@@ -58,6 +58,10 @@ declare class HaHlsPlayerElement extends LitElement {
   protected _loadedData(): void;
   protected _cleanUp(): void;
 
+  // Reacts to the page being hidden or shown. Home Assistant frontends before
+  // 2025.8 do not have it.
+  protected _handleVisibilityChange?: () => void;
+
   // Plays the stream with hls.js, constructing the given hls.js class.
   protected _renderHLSPolyfill(
     videoEl: HTMLVideoElement,
@@ -87,6 +91,10 @@ declare class HaWebRtcPlayerElement extends LitElement {
   protected _addTrack: (event: RTCTrackEvent) => Promise<void>;
   protected _cleanUp(): void;
   protected _loadedData(): void;
+
+  // Reacts to the page being hidden or shown. Home Assistant frontends before
+  // 2025.8 do not have it.
+  protected _handleVisibilityChange?: () => void;
 }
 
 // https://github.com/home-assistant/frontend/blob/dev/src/components/ha-camera-stream.ts
