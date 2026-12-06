@@ -6,8 +6,9 @@
     // it by URL. See `tests/browser/mock-service-worker.ts`.
     "tests/browser/public/mock-service-worker.js",
 
-    // Playwright loads the end-to-end tests' config and global setup by path,
-    // so nothing imports them.
+    // Playwright and Allure load these configs and the end-to-end tests' global
+    // setup by path, so nothing imports them.
+    "allurerc.mjs",
     "playwright.e2e.config.ts",
     "tests/e2e/global-setup.ts",
   ],
@@ -34,5 +35,8 @@
     // Referenced from the `release` block in `package.json`.
     "@semantic-release/github",
     "conventional-changelog-conventionalcommits",
+
+    // Only `scripts/e2e-test.sh` runs it.
+    "allure",
   ],
 }

@@ -1,4 +1,4 @@
-import { test, type Page } from 'playwright/test';
+import type { Page } from 'playwright/test';
 
 import type { Go2RTCMode, LiveProvider } from '../../../src/config/schema/cameras';
 import { expectToPlay, showCard, type PlaybackWatch } from '../test-utils';
@@ -46,19 +46,10 @@ export const expectGo2RTCToPlay = async (
         go2rtc: { url: 'http://go2rtc:1984', stream, modes: [mode] },
       },
     ],
-
-    // The loading screen fades out over the playing video, so turn it off to
-    // keep it out of the screenshot.
-    performance: { features: { card_loading_indicator: false } },
   });
 
   await expectToPlay(
     card.locator(`advanced-camera-card-live-${provider} ${surface}`),
     GO2RTC_WATCHES[mode],
   );
-
-  await test.info().attach('card', {
-    body: await card.screenshot(),
-    contentType: 'image/png',
-  });
 };

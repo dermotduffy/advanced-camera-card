@@ -1,5 +1,7 @@
 import { defineConfig } from 'playwright/test';
 
+const VIEWPORT = { width: 1280, height: 800 };
+
 // These tests only run inside their Docker stack, which `yarn test:e2e` starts:
 // a real Home Assistant serving the built card, and a browser sharing the
 // network with Home Assistant.
@@ -15,9 +17,21 @@ export default defineConfig({
 
   outputDir: '.playwright/results',
 
-  // Without `open: 'never'`, Playwright serves the report after a failure and
-  // waits, from inside the container where the host cannot reach it.
-  reporter: [['list'], ['html', { outputFolder: '.playwright/report', open: 'never' }]],
+  reporter: [
+    ['list'],
+    [
+      'allure-playwright',
+      {
+        // Allure never deletes old results, so keep them inside `outputDir`,
+        // which Playwright empties at the start of each run.
+        resultsDir: '.playwright/results/allure-results',
+
+        // Allure otherwise lists every Playwright call, hook and fixture as a
+        // step, which buries the test's own steps.
+        detail: false,
+      },
+    ],
+  ],
 
   use: {
     // Home Assistant reloads the page once its service worker finishes
@@ -26,9 +40,11 @@ export default defineConfig({
 
     browserName: 'chromium',
     baseURL: 'http://localhost:8123',
-    viewport: { width: 1280, height: 800 },
+    viewport: VIEWPORT,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
-    video: 'retain-on-failure',
+
+    // Playwright otherwise scales the video down to fit 800x800.
+    video: { mode: 'retain-on-failure', size: VIEWPORT },
   },
 });

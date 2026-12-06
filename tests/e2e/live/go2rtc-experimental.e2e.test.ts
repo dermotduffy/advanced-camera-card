@@ -1,5 +1,4 @@
-import { test } from 'playwright/test';
-
+import { test } from '../fixtures';
 import { expectGo2RTCToPlay } from './test-utils';
 
 test('should play with MJPEG', async ({ page }) => {

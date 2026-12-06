@@ -45,9 +45,31 @@ run() {
   trap down EXIT
   "${COMPOSE[@]}" --progress quiet up --detach home-assistant go2rtc
 
+  local status=0
+
   # The host user, not root, should own the test output in the repository.
   "${COMPOSE[@]}" --progress quiet run --rm --user "$(id -u):$(id -g)" runner \
-    node_modules/.bin/playwright test --config playwright.e2e.config.ts "$@"
+    node_modules/.bin/playwright test --config playwright.e2e.config.ts "$@" ||
+    status=$?
+
+  generate_report
+  return "$status"
+}
+
+# Writes the last run's report to `.playwright/e2e-test-report.html`.
+generate_report() {
+  local results=.playwright/results/allure-results
+  local output=.playwright/results/allure-report
+
+  # Allure fails if Playwright never ran and so never created the results.
+  if [[ ! -d "$results" ]]; then
+    return 0
+  fi
+  node_modules/.bin/allure generate "$results" --output "$output"
+
+  # Rename Allure's `index.html`, because GitHub names an unarchived artifact
+  # after its file.
+  mv "$output/index.html" .playwright/e2e-test-report.html
 }
 
 down() {

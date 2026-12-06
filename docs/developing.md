@@ -62,13 +62,10 @@ generated test stream, and a container that runs Playwright. The first run
 downloads about 2 GB of images; after that, starting a stack takes about 5
 seconds.
 
-After a failure, Playwright writes a report to `.playwright/report/`, and a
-trace and video of each failed test to `.playwright/results/`:
-
-```sh
-$ npx playwright show-report .playwright/report
-$ npx playwright show-trace .playwright/results/<test>/trace.zip
-```
+Each run writes a report to `.playwright/e2e-test-report.html`. For each failed
+test, the report shows the card's video and diagnostics, the error, a
+screenshot, a video of the whole page and a Playwright trace. In CI, a failed
+run uploads the report as an artifact.
 
 ## Releasing
 
