@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   getItemsPastCursor,
+  getTimeRangePastCursor,
   hasUnsupportedFilters,
   sortByKey,
   sortByKeyWithLimit,
@@ -257,6 +258,57 @@ describe('getItemsPastCursor', () => {
       ).toEqual(expected);
     },
   );
+});
+
+describe('getTimeRangePastCursor', () => {
+  const cursorTime = new Date('2026-11-30T10:00:00.400');
+  const cursor: SortKey = { startTime: cursorTime, isFolder: false, id: 'cursor' };
+  const start = new Date('2026-11-01T00:00:00');
+  const end = new Date('2026-12-01T00:00:00');
+
+  it('should keep the time range of a query without a cursor', () => {
+    expect(getTimeRangePastCursor({ start, end })).toEqual({ start, end });
+  });
+
+  it.each([
+    ['newest-first' as const, { start, end: cursorTime }],
+    ['oldest-first' as const, { start: cursorTime, end }],
+  ])('should narrow the time range to the cursor, %s', (order, expected) => {
+    expect(getTimeRangePastCursor({ start, end, order, cursor })).toEqual(expected);
+  });
+
+  it('should narrow the time range to the cursor, newest-first by default', () => {
+    expect(getTimeRangePastCursor({ cursor })).toEqual({ end: cursorTime });
+  });
+
+  it.each([
+    ['newest-first' as const, { end: new Date('2026-11-30T10:00:00.300') }],
+    ['oldest-first' as const, { start: new Date('2026-11-30T10:00:00.500') }],
+  ])('should keep a start or end already closer to the cursor, %s', (order, range) => {
+    expect(getTimeRangePastCursor({ ...range, order, cursor })).toEqual(range);
+  });
+
+  it('should return null for a cursor without a start time, newest-first', () => {
+    expect(
+      getTimeRangePastCursor({
+        start,
+        end,
+        order: 'newest-first',
+        cursor: { ...cursor, startTime: null },
+      }),
+    ).toBeNull();
+  });
+
+  it('should keep the time range for a cursor without a start time, oldest-first', () => {
+    expect(
+      getTimeRangePastCursor({
+        start,
+        end,
+        order: 'oldest-first',
+        cursor: { ...cursor, startTime: null },
+      }),
+    ).toEqual({ start, end });
+  });
 });
 
 describe('sortByKeyWithLimit', () => {

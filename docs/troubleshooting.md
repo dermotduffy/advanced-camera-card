@@ -336,6 +336,15 @@ providers](./configuration/cameras/live-provider.md) such as `image` or `jsmpeg`
 The card will only show the fullscreen menu button when fullscreen can usefully
 be activated, which means for certain views on the iPhone it will be absent.
 
+### Gallery skips some Frigate events or reviews
+
+Frigate can only fetch media a whole second at a time. When the
+[gallery](./configuration/media-gallery.md) loads more media from Frigate, some
+may end up skipped if more than 20 events or reviews start in the same second,
+or if more than 20 reviews are in progress at the same time. Only loading _more_
+is affected: the gallery's first page and the
+[timeline](./configuration/timeline.md) show every media.
+
 ### Custom `go2rtc` server only works on Home Network
 
 This card runs in your browser, and (if configured) attempts to opens a direct

@@ -811,6 +811,56 @@ describe('ReolinkCameraManagerEngine', () => {
 
         expect(getTitles(results)).toEqual(['09:00:00 0:00:30', '08:00:00', '10:00:00']);
       });
+
+      it.each([
+        ['newest-first' as const, '09:00:00', [6, 5], ['08:00:00', '10:00:00']],
+        ['oldest-first' as const, '08:00:00', [6], ['09:00:00 0:00:30']],
+      ])(
+        'should fetch only the media after the cursor, %s',
+        async (order, cursorTime, days, titles) => {
+          const engine = createPopulatedEngine();
+          const store = await createStoreWithReolinkCamera(engine);
+          const { requested } = mockDays();
+
+          const results = await engine.getEvents(createHASS(), store, {
+            source: QuerySource.Camera,
+            type: QueryType.Event,
+            cameraIDs: new Set(['office']),
+            limit: titles.length,
+            order,
+            // The cursor is taken from a file on day 6.
+            cursor: {
+              startTime: new Date(`2024-11-06T${cursorTime}`),
+              isFolder: false,
+              id: `office/2024-11-06 ${cursorTime}`,
+            },
+          });
+
+          expect(requested).toEqual([
+            TEST_CAMERAS.media_content_id,
+            DAYS_ROOT,
+            ...days.map(getDayID),
+          ]);
+          expect(getTitles(results)).toEqual(titles);
+        },
+      );
+
+      it('should not fetch media older than a cursor without a start time', async () => {
+        const engine = createPopulatedEngine();
+        const store = await createStoreWithReolinkCamera(engine);
+        const { requested } = mockDays();
+
+        expect(
+          await engine.getEvents(createHASS(), store, {
+            source: QuerySource.Camera,
+            type: QueryType.Event,
+            cameraIDs: new Set(['office']),
+            order: 'newest-first',
+            cursor: { startTime: null, isFolder: false, id: 'cursor' },
+          }),
+        ).toBeNull();
+        expect(requested).toEqual([]);
+      });
     });
 
     describe('file times', () => {

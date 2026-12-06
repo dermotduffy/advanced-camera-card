@@ -1047,6 +1047,61 @@ describe('MotionEyeCameraManagerEngine', () => {
       ]);
     });
 
+    it.each([
+      [
+        'newest-first' as const,
+        '21:00:00',
+        [DAY_14, DAY_13],
+        ['20-15-00.mp4', '10-00-00.mp4'],
+      ],
+      ['oldest-first' as const, '20:15:00', [DAY_14], ['21-00-00.mp4']],
+    ])(
+      'should fetch only the media after the cursor, %s',
+      async (order, cursorTime, days, titles) => {
+        const engine = createEngine();
+        const store = await createMotionEyeStore(engine);
+        const { requested } = mockMovieDays();
+
+        const result = await engine.getEvents(
+          createHASS(),
+          store,
+          createDefaultEventQuery({
+            hasClip: true,
+            limit: titles.length,
+            order,
+            // The cursor is taken from a movie on the 14th.
+            cursor: {
+              startTime: new Date(`2026-03-14T${cursorTime}`),
+              isFolder: false,
+              id: `camera-1/2026-03-14 ${cursorTime}`,
+            },
+          }),
+        );
+
+        expect(requested).toEqual([MOVIES_ROOT, ...days]);
+        expect(getTitles(result)).toEqual(titles);
+      },
+    );
+
+    it('should not fetch media older than a cursor without a start time', async () => {
+      const engine = createEngine();
+      const store = await createMotionEyeStore(engine);
+      const { requested } = mockMovieDays();
+
+      expect(
+        await engine.getEvents(
+          createHASS(),
+          store,
+          createDefaultEventQuery({
+            hasClip: true,
+            order: 'newest-first',
+            cursor: { startTime: null, isFolder: false, id: 'cursor' },
+          }),
+        ),
+      ).toBeNull();
+      expect(requested).toEqual([]);
+    });
+
     it('should open the newest hour first and stop once it has `limit` media', async () => {
       const HOUR_13_10 = `${DAY_13}/10`;
       const HOUR_14_20 = `${DAY_14}/20`;

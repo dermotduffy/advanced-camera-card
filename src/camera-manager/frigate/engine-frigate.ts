@@ -8,10 +8,14 @@ import { getEntityTitle } from '../../ha/get-entity-title';
 import type { EntityRegistryManager } from '../../ha/registry/entity/types';
 import type { HomeAssistant } from '../../ha/types';
 import {
+  getItemsPastCursor,
+  getTimeRangePastCursor,
   hasUnsupportedFilters,
   QuerySource,
   sortByKeyWithLimit,
   type Limited,
+  type LimitedDataQuery,
+  type SortKey,
 } from '../../query-source.js';
 import type { Endpoint } from '../../types';
 import { allPromises, prettifyTitle, runWhenIdleIfSupported } from '../../utils/basic';
@@ -78,10 +82,12 @@ import {
 } from './requests';
 import {
   FRIGATE_SEVERITY_MAP,
+  type FrigateEvent,
   type FrigateEventQueryResults,
   type FrigateRecording,
   type FrigateRecordingQueryResults,
   type FrigateRecordingSegmentsQueryResults,
+  type FrigateReview,
   type FrigateReviewQueryResults,
 } from './types';
 import { getRecordingID } from './util';
@@ -91,6 +97,50 @@ const EVENT_REQUEST_CACHE_MAX_AGE_SECONDS = 60;
 const RECORDING_SUMMARY_REQUEST_CACHE_MAX_AGE_SECONDS = 60;
 const MEDIA_METADATA_REQUEST_CACHE_AGE_SECONDS = 60;
 const REVIEW_REQUEST_CACHE_MAX_AGE_SECONDS = 60;
+
+// The Frigate integration takes event bounds in whole seconds, and Frigate
+// leaves out media at either bound, so the engine rounds each bound "wider" to
+// keep all the media within the range.
+const getNativeAfter = (start: Date): number => Math.ceil(start.getTime() / 1000) - 1;
+const getNativeBefore = (end: Date): number => Math.floor(end.getTime() / 1000) + 1;
+
+const getEventOrReviewSortKey = (media: FrigateEvent | FrigateReview): SortKey => ({
+  startTime: fromUnixTime(media.start_time),
+  isFolder: false,
+  id: media.id,
+});
+
+// Frigate also returns media that do not come after a cursor (e.g. media that
+// start in the cursor's own second, and reviews still in progress), so a query
+// with a cursor asks Frigate for this many more than its limit to lower the
+// risk of missing results. A query can still miss results when Frigate returns
+// more such media than this, as Frigate has no way to page within one second
+// (e.g. to ask for "the next 50 media that start at 10:00:00").
+//
+// The allowance of 20 is several times the most cases seen on a 10+ camera
+// installation, significantly lowering (although not eliminating) the risk of
+// loss.
+const REPEATED_MEDIA_ALLOWANCE = 20;
+
+/**
+ * Fetch the media of `query` that come after its cursor.
+ */
+const fetchMediaPastCursor = async <T extends FrigateEvent | FrigateReview>(
+  query: Partial<LimitedDataQuery>,
+  fetch: (limit?: number) => Promise<T[]>,
+): Promise<T[]> => {
+  if (!query.cursor) {
+    return await fetch(query.limit);
+  }
+
+  const limit = query.limit ?? QUERY_LIMIT_DEFAULT;
+  return getItemsPastCursor(
+    await fetch(limit + REPEATED_MEDIA_ALLOWANCE),
+    getEventOrReviewSortKey,
+    query.cursor,
+    query.order ?? 'newest-first',
+  );
+};
 
 // Frigate returns the newest media by default, so only an oldest-first query
 // sends the `sort` parameter. Every other request then still works with a
@@ -465,6 +515,11 @@ export class FrigateCameraManagerEngine
       return null;
     }
 
+    const range = getTimeRangePastCursor(query);
+    if (!range) {
+      return null;
+    }
+
     const output: EventQueryResultsMap = new Map();
 
     const processInstanceQuery = async (
@@ -492,21 +547,23 @@ export class FrigateCameraManagerEngine
         ...(query.what && { labels: Array.from(query.what) }),
         ...(query.where && { zones: Array.from(query.where) }),
         ...(query.tags && { sub_labels: Array.from(query.tags) }),
-        ...(query.end && { before: Math.floor(query.end.getTime() / 1000) }),
-        ...(query.start && { after: Math.floor(query.start.getTime() / 1000) }),
-        ...(query.limit && { limit: query.limit }),
+        ...(range.end && { before: getNativeBefore(range.end) }),
+        ...(range.start && { after: getNativeAfter(range.start) }),
         ...(query.hasClip && { has_clip: query.hasClip }),
         ...(query.hasSnapshot && { has_snapshot: query.hasSnapshot }),
         ...(query.favorite && { favorites: query.favorite }),
         ...getNativeSort(query),
-        limit: query?.limit ?? QUERY_LIMIT_DEFAULT,
       };
+
+      const events = await fetchMediaPastCursor(query, (limit) =>
+        getEvents(hass, { ...nativeQuery, limit: limit ?? QUERY_LIMIT_DEFAULT }),
+      );
 
       const result: FrigateEventQueryResults = {
         type: QueryResultsType.Event,
         engine: Engine.Frigate,
         instanceID: instanceID,
-        events: await getEvents(hass, nativeQuery),
+        events,
         expiry: add(new Date(), { seconds: EVENT_REQUEST_CACHE_MAX_AGE_SECONDS }),
         cached: false,
       };
@@ -545,6 +602,11 @@ export class FrigateCameraManagerEngine
       return null;
     }
 
+    const range = getTimeRangePastCursor(query);
+    if (!range) {
+      return null;
+    }
+
     const output: ReviewQueryResultsMap = new Map();
 
     const processInstanceQuery = async (
@@ -574,18 +636,18 @@ export class FrigateCameraManagerEngine
         // Frigate does not support a 'low' severity.
         .filter((severity) => severity !== 'low')
         .map((severity) => (!!severity ? FRIGATE_SEVERITY_MAP[severity] : undefined))
-        .map(
-          async (frigateSeverity) =>
-            await getReviews(hass, {
+        .map((frigateSeverity) =>
+          fetchMediaPastCursor(query, (limit) =>
+            getReviews(hass, {
               instance_id: instanceID,
               cameras: Array.from(
                 this._getFrigateCameraNamesForCameraIDs(store, cameraIDs),
               ),
               ...(query.what && { labels: Array.from(query.what) }),
               ...(query.where && { zones: Array.from(query.where) }),
-              ...(query.end && { before: Math.floor(query.end.getTime() / 1000) }),
+              ...(range.end && { before: getNativeBefore(range.end) }),
               after: Math.max(
-                query.start ? Math.floor(query.start.getTime() / 1000) : 0,
+                range.start ? getNativeAfter(range.start) : 0,
                 // Frigate deliberately substitutes the last 24 hours for a
                 // missing or zero `after`, so an unbounded query sends the
                 // earliest non-zero time:
@@ -594,11 +656,12 @@ export class FrigateCameraManagerEngine
                 1,
               ),
 
-              ...(query.limit && { limit: query.limit }),
+              ...(limit && { limit }),
               severity: frigateSeverity,
               ...(query.reviewed !== undefined && { reviewed: query.reviewed }),
               ...getNativeSort(query),
             }),
+          ),
         );
 
       const result: FrigateReviewQueryResults = {
@@ -692,18 +755,25 @@ export class FrigateCameraManagerEngine
         }
       }
 
+      const getRecordingSortKey = (recording: FrigateRecording): SortKey => ({
+        startTime: recording.startTime,
+        isFolder: false,
+        id: getRecordingID(cameraConfig, recording),
+      });
+
+      if (query.cursor) {
+        recordings = getItemsPastCursor(
+          recordings,
+          getRecordingSortKey,
+          query.cursor,
+          query.order ?? 'newest-first',
+        );
+      }
+
       if (query.limit !== undefined) {
         // Frigate does not natively support a way to limit recording searches so
         // this simulates it.
-        recordings = sortByKeyWithLimit(
-          recordings,
-          (recording) => ({
-            startTime: recording.startTime,
-            isFolder: false,
-            id: getRecordingID(cameraConfig, recording),
-          }),
-          query,
-        );
+        recordings = sortByKeyWithLimit(recordings, getRecordingSortKey, query);
       }
 
       const result: FrigateRecordingQueryResults = {
