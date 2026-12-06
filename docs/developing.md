@@ -34,6 +34,42 @@ This writes to `dist/` just like a normal build so that Home Assistant reading
 the card from a path on disk picks each rebuild up. To have Home Assistant read
 from a URL instead, use `yarn preview` which serves `dist/` on port 10001.
 
+## Testing
+
+```sh
+$ yarn run test           # Unit tests.
+$ yarn run coverage       # Unit tests, with a coverage report.
+$ yarn run test:browser   # Component tests in real browsers.
+```
+
+### End-to-end tests
+
+The end-to-end tests run the built card on a real Home Assistant, in Docker.
+They test whatever `dist/` holds, so keep `yarn start` running or run
+`yarn run build` first.
+
+```sh
+$ yarn run test:e2e          # Start a stack, run the tests, remove the stack.
+$ yarn run test:e2e -g MSE   # Arguments go to Playwright.
+$ yarn run test:e2e:down     # Remove a stack left by a killed run.
+
+# Against the Home Assistant beta.
+$ E2E_HOME_ASSISTANT_IMAGE=homeassistant/home-assistant:beta yarn run test:e2e
+```
+
+Each worktree gets its own stack: a new Home Assistant, a go2rtc serving a
+generated test stream, and a container that runs Playwright. The first run
+downloads about 2 GB of images; after that, starting a stack takes about 5
+seconds.
+
+After a failure, Playwright writes a report to `.playwright/report/`, and a
+trace and video of each failed test to `.playwright/results/`:
+
+```sh
+$ npx playwright show-report .playwright/report
+$ npx playwright show-trace .playwright/results/<test>/trace.zip
+```
+
 ## Releasing
 
 ### Release Philosophy

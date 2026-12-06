@@ -6,3 +6,11 @@ updates:
     schedule:
       interval: daily
     target-branch: 'dev'
+
+  # Dependabot opens a PR for each new Home Assistant or go2rtc release, so CI
+  # runs the end-to-end tests against it.
+  - package-ecosystem: docker-compose
+    directory: /tests/e2e/stack
+    schedule:
+      interval: weekly
+    target-branch: 'dev'

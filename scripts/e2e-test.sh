@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# Runs the end-to-end tests, or removes their stack:
+# Runs the end-to-end tests, or removes a stack that was left behind:
 #
 #   e2e-test.sh run [Playwright arguments]
 #   e2e-test.sh down
@@ -8,7 +8,22 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-readonly COMPOSE=(docker compose --file tests/e2e/stack/compose.yml --profile runner)
+# Each worktree gets its own stack, so a run in one worktree can't replace the
+# containers of a run in another. Docker accepts only lowercase letters, digits,
+# dashes and underscores in the name.
+worktree="$(basename "$PWD")"
+worktree="${worktree,,}"
+readonly PROJECT="acc-e2e-test-${worktree//[^a-z0-9_-]/-}"
+
+# Playwright only runs browsers built for its own version, so the runner image
+# starts from Playwright's image of the installed version.
+PLAYWRIGHT_VERSION="$(node -p "require('./node_modules/playwright/package.json').version")"
+export PLAYWRIGHT_VERSION
+
+readonly COMPOSE=(
+  docker compose --file tests/e2e/stack/compose.yml --project-name "$PROJECT"
+  --profile runner
+)
 
 run() {
   if [[ ! -f dist/advanced-camera-card.js ]]; then
@@ -16,20 +31,22 @@ run() {
     exit 1
   fi
 
-  # The quiet commands below would otherwise download missing images for
-  # minutes without showing progress.
+  # The quiet commands below would otherwise download/build missing images
+  # without showing progress.
   local images
   mapfile -t images < <("${COMPOSE[@]}" config --images)
   if ! docker image inspect "${images[@]}" >/dev/null 2>&1; then
-    "${COMPOSE[@]}" pull --policy missing
+    "${COMPOSE[@]}" pull --policy missing --ignore-buildable
+    "${COMPOSE[@]}" build
   fi
 
-  "${COMPOSE[@]}" --progress quiet up --detach \
-    acc-e2e-test-home-assistant acc-e2e-test-go2rtc
+  # Removing the stack when the run ends, even on Ctrl-C. A new stack adds only
+  # seconds to the next run.
+  trap down EXIT
+  "${COMPOSE[@]}" --progress quiet up --detach home-assistant go2rtc
 
   # The host user, not root, should own the test output in the repository.
-  "${COMPOSE[@]}" --progress quiet run --rm --user "$(id -u):$(id -g)" \
-    --name acc-e2e-test-runner acc-e2e-test-runner \
+  "${COMPOSE[@]}" --progress quiet run --rm --user "$(id -u):$(id -g)" runner \
     node_modules/.bin/playwright test --config playwright.e2e.config.ts "$@"
 }
 

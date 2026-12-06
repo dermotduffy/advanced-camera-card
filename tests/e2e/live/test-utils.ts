@@ -43,7 +43,7 @@ export const expectGo2RTCToPlay = async (
     cameras: [
       {
         live_provider: provider,
-        go2rtc: { url: 'http://acc-e2e-test-go2rtc:1984', stream, modes: [mode] },
+        go2rtc: { url: 'http://go2rtc:1984', stream, modes: [mode] },
       },
     ],
 

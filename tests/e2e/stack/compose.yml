@@ -1,9 +1,6 @@
-name: acc-e2e-test
-
 services:
-  acc-e2e-test-home-assistant:
-    container_name: acc-e2e-test-home-assistant
-    image: homeassistant/home-assistant:2026.11.0
+  home-assistant:
+    image: ${E2E_HOME_ASSISTANT_IMAGE:-homeassistant/home-assistant:2026.11.0}
     volumes:
       - ./home-assistant/configuration.yaml:/config/configuration.yaml:ro
       - type: bind
@@ -14,14 +11,20 @@ services:
           # Refuse a missing `dist/` folder instead of creating it.
           create_host_path: false
 
-  acc-e2e-test-go2rtc:
-    container_name: acc-e2e-test-go2rtc
+  go2rtc:
     image: alexxit/go2rtc:1.9.14
     volumes:
       - ./go2rtc/go2rtc.yaml:/config/go2rtc.yaml:ro
 
-  acc-e2e-test-runner:
-    image: mcr.microsoft.com/playwright:v1.62.0-noble
+  runner:
+    build:
+      context: runner
+      args:
+        # `scripts/e2e-test.sh` sets the version from the installed `playwright` package.
+        PLAYWRIGHT_VERSION: ${PLAYWRIGHT_VERSION:?Run the tests with yarn test:e2e}
+
+    # Rebuild the image on every run.
+    pull_policy: build
 
     # The profile keeps a bare `docker compose up` from starting this service.
     profiles: [runner]
@@ -29,10 +32,10 @@ services:
     # This container shares Home Assistant's network, so the browser reaches
     # Home Assistant as `localhost`: a secure context, and an address Home
     # Assistant trusts without a login.
-    network_mode: service:acc-e2e-test-home-assistant
+    network_mode: service:home-assistant
     depends_on:
-      - acc-e2e-test-home-assistant
-      - acc-e2e-test-go2rtc
+      - home-assistant
+      - go2rtc
 
     init: true
     ipc: host
