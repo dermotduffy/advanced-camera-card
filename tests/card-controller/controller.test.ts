@@ -22,6 +22,7 @@ import type { HASSManager } from '../../src/card-controller/hass/hass-manager';
 import { InitializationManager } from '../../src/card-controller/initialization/initialization-manager';
 import { InteractionManager } from '../../src/card-controller/interaction-manager';
 import { IssueManager } from '../../src/card-controller/issues/issue-manager';
+import type { IssueReadOnlyState } from '../../src/card-controller/issues/types';
 import { KeyboardStateManager } from '../../src/card-controller/keyboard-state-manager';
 import { LockManager } from '../../src/card-controller/lock/manager';
 import { MediaLoadedInfoManager } from '../../src/card-controller/media-info-manager';
@@ -41,6 +42,8 @@ import { AdvancedCameraCardEditor } from '../../src/editor';
 import { DeviceRegistryManager } from '../../src/ha/registry/device';
 import { EntityRegistryManagerLive } from '../../src/ha/registry/entity';
 import { ResolvedMediaCache } from '../../src/ha/resolved-media';
+import { getDiagnostics } from '../../src/utils/diagnostics';
+import { createHASS } from '../test-utils';
 import { createSubscriptionHealth } from './test-utils';
 
 vi.mock('../../src/camera-manager/manager');
@@ -78,6 +81,7 @@ vi.mock('../../src/condition-trigger/conditions/state-manager');
 vi.mock('../../src/ha/registry/device');
 vi.mock('../../src/ha/registry/entity');
 vi.mock('../../src/ha/resolved-media');
+vi.mock('../../src/utils/diagnostics');
 
 const createCardElement = (): CardHTMLElement => {
   const element = document.createElement('div') as unknown as CardHTMLElement;
@@ -353,6 +357,55 @@ describe('CardController', () => {
     it('should return getViewManager', () => {
       expect(createController().getViewManager()).toBe(
         vi.mocked(ViewManager).mock.instances[0],
+      );
+    });
+  });
+
+  describe('getDiagnostics', () => {
+    it('should pass the card state to the diagnostics', async () => {
+      const hass = createHASS();
+      const hassManager = createMockHASSManager();
+      hassManager.getHASS.mockReturnValue(hass);
+      const controller = createController(hassManager);
+
+      const rawConfig = { type: 'custom:advanced-camera-card', cameras: [] };
+      vi.mocked(controller.getConfigManager().getRawConfig).mockReturnValue(rawConfig);
+
+      const issues = new Map();
+      vi.mocked(controller.getIssueManager().getStateManager).mockReturnValue(
+        mock<IssueReadOnlyState>({ getIssuePresence: () => issues }),
+      );
+
+      const microphoneDiagnostics = { settings: { echoCancellation: true } };
+      vi.mocked(controller.getMicrophoneManager().getDiagnostics).mockReturnValue(
+        microphoneDiagnostics,
+      );
+
+      await controller.getDiagnostics();
+
+      expect(getDiagnostics).toHaveBeenCalledWith({
+        hass,
+        deviceRegistryManager: controller.getDeviceRegistryManager(),
+        rawConfig,
+        issues,
+        microphoneDiagnostics,
+      });
+    });
+
+    it('should get diagnostics without Home Assistant, a config or a microphone', async () => {
+      const controller = createController();
+      vi.mocked(controller.getIssueManager().getStateManager).mockReturnValue(
+        mock<IssueReadOnlyState>({ getIssuePresence: () => new Map() }),
+      );
+
+      await controller.getDiagnostics();
+
+      expect(getDiagnostics).toHaveBeenCalledWith(
+        expect.objectContaining({
+          hass: undefined,
+          rawConfig: undefined,
+          microphoneDiagnostics: undefined,
+        }),
       );
     });
   });
