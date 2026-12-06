@@ -65,6 +65,7 @@ import cardStyle from './scss/card.scss?inline';
 import type { MediaLoadedInfoEventDetail } from './types.js';
 import { hasAction } from './utils/action.js';
 import { getReleaseVersion } from './utils/build-info.js';
+import type { Diagnostics } from './utils/diagnostics.js';
 
 // ***************************************************************************
 //                         General Card-Wide Notes
@@ -191,6 +192,11 @@ export class AdvancedCameraCard extends LitElement {
 
   public setConfig(config: RawAdvancedCameraCardConfig): void {
     this._controller.getConfigManager().setConfig(config);
+  }
+
+  // Tests and the browser console call this through `window.advancedCameraCards`.
+  public async getDiagnostics(): Promise<Diagnostics> {
+    return await this._controller.getDiagnostics();
   }
 
   public connectedCallback(): void {

@@ -8,6 +8,7 @@ import { EntityRegistryManagerLive } from '../ha/registry/entity';
 import { EntityCache, type EntityRegistryManager } from '../ha/registry/entity/types';
 import { ResolvedMediaCache } from '../ha/resolved-media';
 import type { LovelaceCardEditor } from '../ha/types';
+import { getDiagnostics, type Diagnostics } from '../utils/diagnostics';
 import { ActionsManager } from './actions/actions-manager';
 import { AutomationsManager } from './automations-manager';
 import { CallManager } from './call/manager';
@@ -229,6 +230,16 @@ export class CardController
 
   public getDeviceRegistryManager(): DeviceRegistryManager {
     return this._deviceRegistryManager;
+  }
+
+  public async getDiagnostics(): Promise<Diagnostics> {
+    return await getDiagnostics({
+      hass: this._hassManager.getHASS() ?? undefined,
+      deviceRegistryManager: this._deviceRegistryManager,
+      rawConfig: this._configManager.getRawConfig() ?? undefined,
+      issues: this._issueManager.getStateManager().getIssuePresence(),
+      microphoneDiagnostics: this._microphoneManager.getDiagnostics() ?? undefined,
+    });
   }
 
   public getEffectsManager(): EffectsManager {

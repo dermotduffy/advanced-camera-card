@@ -22,7 +22,7 @@ interface IntegrationDiagnostics {
   version?: string;
 }
 
-interface Diagnostics {
+export interface Diagnostics {
   card_version: string;
   browser: string;
   date: Date;
