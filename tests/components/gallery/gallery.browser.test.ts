@@ -533,6 +533,67 @@ describe('AdvancedCameraCardGallery', () => {
       );
     });
 
+    it('should show every event when a camera has events that start in the same second', async () => {
+      const busyCamera = 'camera.busy';
+      const quietCamera = 'camera.quiet';
+
+      const hass = createCameraHASS([
+        createFrigateCameraDescription(busyCamera),
+        createFrigateCameraDescription(quietCamera),
+      ]);
+
+      // The busy camera has two events in the same second every minute, and the
+      // quiet camera's events are older than all of them. Different labels result
+      // in each camera having its own request.
+      const busyEvents = Array.from({ length: PAGE_SIZE + 5 }, (_, minute) =>
+        [0, 0.5].map((seconds) =>
+          createTestFrigateEvent(
+            `busy-${minute}-${seconds}`,
+            EVENT_TIME_OLDER + minute * 60 + seconds,
+            { camera: getTestFrigateCameraName(busyCamera), label: 'person' },
+          ),
+        ),
+      ).flat();
+      const quietEvents = [1, 2, 3].map((days) =>
+        createTestFrigateEvent(`quiet-${days}`, EVENT_TIME_OLDER - days * 86400, {
+          camera: getTestFrigateCameraName(quietCamera),
+          label: 'car',
+        }),
+      );
+      new FakeFrigate(hass).setEvents([...busyEvents, ...quietEvents]);
+
+      const card = await MountedCardFactory.createFromSource(
+        createStillImageCardConfig({
+          cameras: [
+            {
+              ...createStillImageCameraConfig(busyCamera),
+              frigate: { labels: ['person'] },
+              dependencies: { all_cameras: true },
+            },
+            {
+              ...createStillImageCameraConfig(quietCamera),
+              frigate: { labels: ['car'] },
+            },
+          ],
+          view: { default: 'clips' },
+        }),
+        hass,
+      );
+
+      await waitForThumbnails(card, PAGE_SIZE);
+      scrollToBottom(card);
+      await card.waitForRender(
+        () => getThumbnails(card.card).length > PAGE_SIZE || null,
+        'the second chunk',
+      );
+      scrollToBottom(card);
+      await waitForThumbnails(card, busyEvents.length + quietEvents.length);
+
+      expect(getThumbnails(card.card)).toHaveLength(
+        busyEvents.length + quietEvents.length,
+      );
+    });
+
     it('should load older media when scrolled to the bottom', async () => {
       const { card } = await mountGallery(createEvents(EVENT_COUNT));
 

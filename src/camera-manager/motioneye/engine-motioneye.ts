@@ -29,12 +29,15 @@ import type { BrowseMediaTargetConfig } from '../../ha/browse-media/walker';
 import { isMediaWithinDates } from '../../ha/browse-media/within-dates';
 import type { HomeAssistant } from '../../ha/types';
 import {
+  getItemsPastCursor,
+  getTimeRangePastCursor,
   hasUnsupportedFilters,
   sortByKeyWithLimit,
   type Limited,
 } from '../../query-source.js';
 import { allPromises } from '../../utils/basic';
 import { formatISODate } from '../../utils/date/iso';
+import type { PartialDateRange } from '../../utils/date/range';
 import { isValidDate } from '../../utils/date/validity';
 import type { ViewMedia } from '../../view/item';
 import { BrowseMediaCameraManagerEngine } from '../browse-media/engine-browse-media';
@@ -230,10 +233,7 @@ export class MotionEyeCameraManagerEngine extends BrowseMediaCameraManagerEngine
   private _getDirectoryConfig(
     cameraID: string,
     directoryPattern: string,
-    matchOptions?: {
-      start?: Date;
-      end?: Date;
-    },
+    matchOptions?: PartialDateRange,
     fileConfig?: BrowseMediaTargetConfig<BrowseMediaMetadata>,
   ): BrowseMediaTargetConfig<BrowseMediaMetadata> {
     const parts = directoryPattern.split('/');
@@ -276,9 +276,12 @@ export class MotionEyeCameraManagerEngine extends BrowseMediaCameraManagerEngine
     query: Limited<EventQuery>,
     engineOptions?: EngineOptions,
   ): Promise<EventQueryResultsMap | null> {
-    if (hasUnsupportedFilters(query)) {
+    const range = getTimeRangePastCursor(query);
+    if (hasUnsupportedFilters(query) || !range) {
       return null;
     }
+    const cursor = query.cursor;
+    const order = query.order ?? 'newest-first';
 
     const output: EventQueryResultsMap = new Map();
     const getEventsForCamera = async (cameraID: string): Promise<void> => {
@@ -331,6 +334,10 @@ export class MotionEyeCameraManagerEngine extends BrowseMediaCameraManagerEngine
         matcher: (media: RichBrowseMedia<BrowseMediaMetadata>) =>
           !media.can_expand &&
           isMediaWithinDates(media, perCameraQuery.start, perCameraQuery.end),
+        ...(cursor && {
+          childrenFilter: (files: RichBrowseMedia<BrowseMediaMetadata>[]) =>
+            getItemsPastCursor(files, getBrowseMediaSortKey, cursor, order),
+        }),
       };
       const openingOrder = createOpeningOrder(perCameraQuery);
 
@@ -344,7 +351,7 @@ export class MotionEyeCameraManagerEngine extends BrowseMediaCameraManagerEngine
               this._getDirectoryConfig(
                 cameraID,
                 root.directoryPattern,
-                perCameraQuery,
+                range,
                 fileConfig,
               ),
               {

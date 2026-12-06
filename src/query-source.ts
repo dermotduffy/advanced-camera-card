@@ -1,7 +1,9 @@
+import { max, min } from 'date-fns';
 import { orderBy, uniqBy } from 'lodash-es';
 
 import { QUERY_LIMIT_DEFAULT } from './const';
 import type { Severity } from './severity';
+import type { PartialDateRange } from './utils/date/range';
 
 export enum QuerySource {
   // Camera queries are handled by CameraManager.
@@ -141,6 +143,34 @@ export const getItemsPastCursor = <T>(
   );
 
   return entries.filter((entry) => past.has(entry)).map(({ item }) => item);
+};
+
+/**
+ * The time range of the results of `query` that may come after its cursor, or
+ * null when no result with a start time comes after the cursor.
+ */
+export const getTimeRangePastCursor = (
+  query: Partial<TimeBasedDataQuery> & Partial<LimitedDataQuery>,
+): PartialDateRange | null => {
+  const range = { start: query.start, end: query.end };
+  if (!query.cursor) {
+    return range;
+  }
+
+  const cursorTime = query.cursor.startTime;
+  if (query.order === 'oldest-first') {
+    // A cursor without a start time counts as the oldest, so every result with
+    // a start time comes after it.
+    return cursorTime
+      ? { ...range, start: range.start ? max([range.start, cursorTime]) : cursorTime }
+      : range;
+  }
+
+  // A cursor without a start time counts as the oldest, so no result with a
+  // start time comes after it.
+  return cursorTime
+    ? { ...range, end: range.end ? min([range.end, cursorTime]) : cursorTime }
+    : null;
 };
 
 /**

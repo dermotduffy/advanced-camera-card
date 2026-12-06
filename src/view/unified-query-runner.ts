@@ -1,13 +1,12 @@
 import type { CameraManager } from '../camera-manager/manager';
 import type { FoldersManager } from '../card-controller/folders/manager';
 import {
-  getClosestItems,
   getFurthestItem,
   getViewItemSortKey,
   sortItems,
 } from '../card-controller/view/sort';
 import type { ConditionStateManagerReadonlyInterface } from '../condition-trigger/conditions/types';
-import { sortByKeyWithLimit, type QueryOrder } from '../query-source';
+import { sortByKeyWithLimit, type LimitedDataQuery } from '../query-source';
 import type { ViewItem } from '../view/item';
 import type { QueryExtendDirection } from '../view/types';
 import type { UnifiedQuery } from '../view/unified-query';
@@ -108,32 +107,24 @@ export class UnifiedQueryRunner {
     }
 
     const items: ViewItem[] = [];
+    const chunkQuery: LimitedDataQuery = {
+      limit: chunkSize,
+      order: direction === 'earlier' ? 'newest-first' : 'oldest-first',
+      cursor: getViewItemSortKey(furthest),
+    };
 
-    // The camera manager can only page from a start time.
     const mediaQueries = query.getMediaQueries();
-    const furthestTime = furthest.getStartTime();
-
-    if (mediaQueries.length && furthestTime) {
-      const media = await this._cameraManager.extendMediaQueries(
-        mediaQueries,
-        existingResults,
-        direction,
-        furthestTime,
-        chunkSize,
+    if (mediaQueries.length) {
+      const media = await this._cameraManager.executeMediaQueries(
+        mediaQueries.map((node) => ({ ...node, ...chunkQuery })),
         { allowCached: options?.allowCached },
       );
       items.push(...(media ?? []));
     }
 
-    const order: QueryOrder = direction === 'earlier' ? 'newest-first' : 'oldest-first';
     for (const folderQuery of query.getFolderQueries()) {
       const folderItems = await this._foldersManager.expandFolder(
-        {
-          ...folderQuery,
-          limit: chunkSize,
-          order,
-          cursor: getViewItemSortKey(furthest),
-        },
+        { ...folderQuery, ...chunkQuery },
         this._conditionStateManager.getState(),
         { allowCached: options?.allowCached },
       );
@@ -142,25 +133,15 @@ export class UnifiedQueryRunner {
 
     // Only the `chunkSize` items nearest to `furthest` are added. Each query
     // stops at its own limit: `chunkSize` is applied here across all of them.
-    const chunk = getClosestItems(items, furthest, direction, chunkSize);
-
-    // New items that are not past `furthest` are all added, as a previous fetch
-    // may have missed them (e.g. several media started in the same second, but
-    // the previous fetch only returned some of them due to its limit).
-    const missed = getClosestItems(
-      items,
-      furthest,
-      direction === 'earlier' ? 'later' : 'earlier',
-    );
-
-    if (!chunk.length && !missed.length) {
+    const chunk = sortByKeyWithLimit(items, getViewItemSortKey, chunkQuery);
+    if (!chunk.length) {
       return null;
     }
 
     const limit = query.getLimit();
     return {
       query: limit === null ? query : query.cloneWithLimit(limit + chunkSize),
-      results: sortItems([...existingResults, ...missed, ...chunk]),
+      results: sortItems([...existingResults, ...chunk]),
     };
   }
 }

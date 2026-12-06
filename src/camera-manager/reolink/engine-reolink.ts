@@ -23,12 +23,15 @@ import type { EntityRegistryManager } from '../../ha/registry/entity/types';
 import type { ResolvedMediaCache } from '../../ha/resolved-media';
 import type { HomeAssistant } from '../../ha/types';
 import {
+  getItemsPastCursor,
+  getTimeRangePastCursor,
   hasUnsupportedFilters,
   sortByKeyWithLimit,
   type Limited,
 } from '../../query-source.js';
 import { allPromises } from '../../utils/basic';
 import { formatISODate } from '../../utils/date/iso';
+import type { PartialDateRange } from '../../utils/date/range';
 import { isValidDate } from '../../utils/date/validity';
 import type { ViewMedia } from '../../view/item';
 import { BrowseMediaCameraManagerEngine } from '../browse-media/engine-browse-media';
@@ -231,10 +234,7 @@ export class ReolinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
   // Without a file config, the walker returns the day folders themselves.
   private _getDayFolderConfig(
     cameraID: string,
-    matchOptions?: {
-      start?: Date;
-      end?: Date;
-    },
+    matchOptions?: PartialDateRange,
     fileConfig?: BrowseMediaTargetConfig<BrowseMediaMetadata>,
   ): BrowseMediaTargetConfig<BrowseMediaMetadata> {
     return {
@@ -253,9 +253,12 @@ export class ReolinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
     query: Limited<EventQuery>,
     engineOptions?: EngineOptions,
   ): Promise<EventQueryResultsMap | null> {
-    if (hasUnsupportedFilters(query) || query.hasSnapshot) {
+    const range = getTimeRangePastCursor(query);
+    if (hasUnsupportedFilters(query) || query.hasSnapshot || !range) {
       return null;
     }
+    const cursor = query.cursor;
+    const order = query.order ?? 'newest-first';
 
     const output: EventQueryResultsMap = new Map();
     const getEventsForCamera = async (cameraID: string): Promise<void> => {
@@ -280,12 +283,16 @@ export class ReolinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
         ? await this._browseMediaWalker.walk(
             hass,
             [root],
-            this._getDayFolderConfig(cameraID, perCameraQuery, {
+            this._getDayFolderConfig(cameraID, range, {
               metadataGenerator: (media: BrowseMedia) =>
                 this._reolinkFileMetadataGenerator(cameraID, media),
               matcher: (media: RichBrowseMedia<BrowseMediaMetadata>) =>
                 !media.can_expand &&
                 isMediaWithinDates(media, perCameraQuery.start, perCameraQuery.end),
+              ...(cursor && {
+                childrenFilter: (files: RichBrowseMedia<BrowseMediaMetadata>[]) =>
+                  getItemsPastCursor(files, getBrowseMediaSortKey, cursor, order),
+              }),
             }),
             {
               cache: this._cache,

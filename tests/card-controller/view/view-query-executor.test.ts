@@ -214,7 +214,7 @@ describe('ViewQueryExecutor', () => {
           'earlier',
         ),
       ).toBeNull();
-      expect(api.getCameraManager().extendMediaQueries).not.toHaveBeenCalled();
+      expect(api.getCameraManager().executeMediaQueries).not.toHaveBeenCalled();
     });
 
     it('should return null without results', async () => {
@@ -226,12 +226,12 @@ describe('ViewQueryExecutor', () => {
           'earlier',
         ),
       ).toBeNull();
-      expect(api.getCameraManager().extendMediaQueries).not.toHaveBeenCalled();
+      expect(api.getCameraManager().executeMediaQueries).not.toHaveBeenCalled();
     });
 
     it('should return null when there is no more media', async () => {
       const api = createPopulatedAPI();
-      vi.mocked(api.getCameraManager().extendMediaQueries).mockResolvedValue(null);
+      vi.mocked(api.getCameraManager().executeMediaQueries).mockResolvedValue(null);
 
       expect(
         await new ViewQueryExecutor(api).getExtendedQueryModifiers(
@@ -245,7 +245,7 @@ describe('ViewQueryExecutor', () => {
       const api = createPopulatedAPI();
       const shown = createMedia('shown', '2026-11-30T10:00:00');
       const newer = createMedia('newer', '2026-11-30T11:00:00');
-      vi.mocked(api.getCameraManager().extendMediaQueries).mockResolvedValue([newer]);
+      vi.mocked(api.getCameraManager().executeMediaQueries).mockResolvedValue([newer]);
       const view = createViewWithResults([shown]);
 
       const modifiers = await new ViewQueryExecutor(api).getExtendedQueryModifiers(
@@ -267,7 +267,7 @@ describe('ViewQueryExecutor', () => {
       ['later' as const, false],
     ])('should fetch %s media with allowCached %s', async (direction, allowCached) => {
       const api = createPopulatedAPI();
-      vi.mocked(api.getCameraManager().extendMediaQueries).mockResolvedValue(null);
+      vi.mocked(api.getCameraManager().executeMediaQueries).mockResolvedValue(null);
       const shown = createMedia('shown', '2026-11-30T10:00:00');
       const results = [shown];
 
@@ -276,12 +276,8 @@ describe('ViewQueryExecutor', () => {
         direction,
       );
 
-      expect(api.getCameraManager().extendMediaQueries).toHaveBeenCalledWith(
-        expect.anything(),
-        results,
-        direction,
-        shown.getStartTime(),
-        MEDIA_CHUNK_SIZE_DEFAULT,
+      expect(api.getCameraManager().executeMediaQueries).toHaveBeenCalledWith(
+        [expect.objectContaining({ limit: MEDIA_CHUNK_SIZE_DEFAULT })],
         { allowCached },
       );
     });
