@@ -11,6 +11,8 @@ interface ResolvedMediaControllerOptions {
   // (e.g. the host is not yet showing this media).
   contentID?: string | null;
 
+  // Where to record the resolved media, for whatever else acts on the media
+  // being shown (e.g. a download).
   cache?: ResolvedMediaCache | null;
 }
 
@@ -68,20 +70,18 @@ export class ResolvedMediaController implements ReactiveController {
 
     this._targetContentID = contentID;
     this._targetCache = targetCache;
-
-    // Read the cache here rather than leaving it to resolveMedia below, so a
-    // hit can return without waiting.
-    const cached = targetCache?.get(contentID) ?? null;
-    if (cached) {
-      this._requestGeneration.invalidate();
-      this._value = cached;
-      return;
-    }
-
     this._value = null;
 
+    // Always resolve afresh rather than play what the cache holds: a resolved
+    // URL is only good for a while (Home Assistant signs it for a limited
+    // time), and for some media sources only until other media is resolved
+    // (e.g. Reolink allows one playback per NVR/hub, and each resolution starts
+    // a new one).
     const requestID = this._requestGeneration.next();
-    const resolved = await resolveMedia(hass, contentID, targetCache);
+    const resolved = await resolveMedia(hass, contentID, {
+      cache: targetCache,
+      allowCached: false,
+    });
     if (!this._requestGeneration.isCurrent(requestID)) {
       return;
     }

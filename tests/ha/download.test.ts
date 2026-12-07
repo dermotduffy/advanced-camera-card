@@ -31,7 +31,9 @@ describe('getMediaDownloadPath', () => {
     vi.mocked(resolveMedia).mockResolvedValueOnce(null);
 
     expect(await getMediaDownloadPath(hass, 'id-1', resolvedMediaCache)).toBeNull();
-    expect(resolveMedia).toHaveBeenCalledWith(hass, 'id-1', resolvedMediaCache);
+    expect(resolveMedia).toHaveBeenCalledWith(hass, 'id-1', {
+      cache: resolvedMediaCache,
+    });
   });
 
   it('returns endpoint if resolveMedia returns a url', async () => {
@@ -45,6 +47,8 @@ describe('getMediaDownloadPath', () => {
     expect(await getMediaDownloadPath(hass, 'id-1', resolvedMediaCache)).toEqual({
       endpoint: 'canonicalized:/media/path.mp4',
     });
-    expect(resolveMedia).toHaveBeenCalledWith(hass, 'id-1', resolvedMediaCache);
+    expect(resolveMedia).toHaveBeenCalledWith(hass, 'id-1', {
+      cache: resolvedMediaCache,
+    });
   });
 });

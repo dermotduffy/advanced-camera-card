@@ -11,6 +11,8 @@ export const getMediaDownloadPath = async (
   if (!contentID) {
     return null;
   }
-  const resolvedMedia = await resolveMedia(hass, contentID, resolvedMediaCache);
+  const resolvedMedia = await resolveMedia(hass, contentID, {
+    cache: resolvedMediaCache,
+  });
   return resolvedMedia ? { endpoint: canonicalizeHAURL(hass, resolvedMedia.url) } : null;
 };

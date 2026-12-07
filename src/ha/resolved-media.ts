@@ -16,19 +16,28 @@ export class ResolvedMediaCache extends LRUCache<string, ResolvedMedia> {
   }
 }
 
+interface ResolveMediaOptions {
+  cache?: ResolvedMediaCache | null;
+
+  // Whether to allow reading from the cache.
+  allowCached?: boolean;
+}
+
 /**
  * Resolve a given media source item.
  * @param hass The Home Assistant object.
  * @param mediaContentID The media content ID.
- * @param cache An optional ResolvedMediaCache object.
+ * @param options An optional cache, and whether it may be read from.
  * @returns The resolved media or `null`.
  */
 export const resolveMedia = async (
   hass: HomeAssistant,
   mediaContentID: string,
-  cache?: ResolvedMediaCache | null,
+  options?: ResolveMediaOptions,
 ): Promise<ResolvedMedia | null> => {
-  const cachedValue = cache?.get(mediaContentID) ?? null;
+  const cache = options?.cache ?? null;
+  const cachedValue =
+    options?.allowCached !== false ? cache?.get(mediaContentID) ?? null : null;
   if (cachedValue) {
     return cachedValue;
   }

@@ -46,7 +46,7 @@ describe('resolveMedia', () => {
   it('returns cached value if present', async () => {
     const cache = new ResolvedMediaCache();
     cache.set(mediaContentID, resolvedMedia);
-    const result = await resolveMedia(createHASS(), mediaContentID, cache);
+    const result = await resolveMedia(createHASS(), mediaContentID, { cache });
     expect(result).toBe(resolvedMedia);
     expect(homeAssistantWSRequest).not.toHaveBeenCalled();
   });
@@ -56,7 +56,7 @@ describe('resolveMedia', () => {
 
     const hass = createHASS();
     const cache = new ResolvedMediaCache();
-    const result = await resolveMedia(hass, mediaContentID, cache);
+    const result = await resolveMedia(hass, mediaContentID, { cache });
 
     expect(homeAssistantWSRequest).toHaveBeenCalledWith(
       hass,
@@ -70,12 +70,31 @@ describe('resolveMedia', () => {
     expect(cache.get(mediaContentID)).toEqual(resolvedMedia);
   });
 
+  it('fetches rather than returning a cached value when not allowed to', async () => {
+    const freshResolvedMedia: ResolvedMedia = {
+      mime_type: 'video/mp4',
+      url: 'http://fresh-media',
+    };
+    vi.mocked(homeAssistantWSRequest).mockResolvedValueOnce(freshResolvedMedia);
+
+    const cache = new ResolvedMediaCache();
+    cache.set(mediaContentID, resolvedMedia);
+
+    const result = await resolveMedia(createHASS(), mediaContentID, {
+      cache,
+      allowCached: false,
+    });
+
+    expect(result).toBe(freshResolvedMedia);
+    expect(cache.get(mediaContentID)).toBe(freshResolvedMedia);
+  });
+
   it('returns null and logs error if request fails', async () => {
     const error = new Error('fail');
     vi.mocked(homeAssistantWSRequest).mockRejectedValueOnce(error);
 
     const cache = new ResolvedMediaCache();
-    const result = await resolveMedia(createHASS(), mediaContentID, cache);
+    const result = await resolveMedia(createHASS(), mediaContentID, { cache });
     expect(result).toBeNull();
     expect(errorToConsole).toHaveBeenCalledWith(error);
   });
@@ -83,7 +102,7 @@ describe('resolveMedia', () => {
   it('does not cache null results', async () => {
     vi.mocked(homeAssistantWSRequest).mockResolvedValueOnce(null);
     const cache = new ResolvedMediaCache();
-    const result = await resolveMedia(createHASS(), mediaContentID, cache);
+    const result = await resolveMedia(createHASS(), mediaContentID, { cache });
     expect(result).toBeNull();
     expect(cache.get(mediaContentID)).toBeNull();
   });

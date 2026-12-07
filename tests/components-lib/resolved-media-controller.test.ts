@@ -50,7 +50,10 @@ describe('ResolvedMediaController', () => {
 
     await controller.hostUpdate();
 
-    expect(resolveMedia).toHaveBeenCalledWith(hass, CONTENT_ID, cache);
+    expect(resolveMedia).toHaveBeenCalledWith(hass, CONTENT_ID, {
+      cache: cache,
+      allowCached: false,
+    });
     expect(controller.getValue()).toBe(resolvedMedia);
     expect(host.requestUpdate).toHaveBeenCalled();
   });
@@ -67,7 +70,10 @@ describe('ResolvedMediaController', () => {
 
     await controller.hostUpdate();
 
-    expect(resolveMedia).toHaveBeenCalledWith(hass, CONTENT_ID, null);
+    expect(resolveMedia).toHaveBeenCalledWith(hass, CONTENT_ID, {
+      cache: null,
+      allowCached: false,
+    });
   });
 
   it('should not resolve media without hass', async () => {
@@ -178,54 +184,25 @@ describe('ResolvedMediaController', () => {
     expect(controller.getValue()).toBeNull();
   });
 
-  it('should apply a cached value without awaiting', () => {
-    const host = mock<ReactiveControllerHost>();
+  it('should resolve afresh rather than reuse an earlier resolution', async () => {
     const cache = new ResolvedMediaCache();
-    const resolvedMedia = createResolvedMedia();
-    cache.set(CONTENT_ID, resolvedMedia);
-
-    const controller = new ResolvedMediaController(host, () => ({
-      hass: createHASS(),
-      contentID: CONTENT_ID,
-      cache: cache,
-    }));
-
-    controller.hostUpdate();
-
-    expect(controller.getValue()).toBe(resolvedMedia);
-    expect(resolveMedia).not.toHaveBeenCalled();
-  });
-
-  it('should ignore a slow result superseded by a cached value', async () => {
-    const cache = new ResolvedMediaCache();
-    const cached = createResolvedMedia('http://cached');
-    cache.set(OTHER_CONTENT_ID, cached);
-
-    const options = { hass: createHASS(), contentID: CONTENT_ID, cache: cache };
-    const deferred: { respond?: (value: ResolvedMedia) => void } = {};
-    vi.mocked(resolveMedia).mockReturnValueOnce(
-      new Promise<ResolvedMedia>((resolve) => {
-        deferred.respond = resolve;
-      }),
-    );
+    cache.set(CONTENT_ID, createResolvedMedia('http://earlier'));
+    const fresh = createResolvedMedia('http://fresh');
+    vi.mocked(resolveMedia).mockResolvedValue(fresh);
 
     const controller = new ResolvedMediaController(
       mock<ReactiveControllerHost>(),
-      () => options,
+      () => ({
+        hass: createHASS(),
+        contentID: CONTENT_ID,
+        cache: cache,
+      }),
     );
 
-    const slowUpdate = controller.hostUpdate();
+    await controller.hostUpdate();
 
-    options.contentID = OTHER_CONTENT_ID;
-    controller.hostUpdate();
-    expect(controller.getValue()).toBe(cached);
-
-    assert(deferred.respond);
-    deferred.respond(createResolvedMedia('http://slow'));
-    await slowUpdate;
-    await flushPromises();
-
-    expect(controller.getValue()).toBe(cached);
+    expect(resolveMedia).toHaveBeenCalledTimes(1);
+    expect(controller.getValue()).toBe(fresh);
   });
 
   it('should treat an absent cache and a null cache as the same inputs', async () => {
