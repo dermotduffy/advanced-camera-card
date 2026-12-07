@@ -24,7 +24,7 @@ describe('getConditionStateManagerViaEvent', () => {
     expect(getConditionStateManagerViaEvent(element)).toBe(stateManager);
   });
 
-  it('should dispatch event and retrieve state manager', () => {
+  it('should return null when no listener provides a state manager', () => {
     const element = document.createElement('div');
 
     const handler = vi.fn();

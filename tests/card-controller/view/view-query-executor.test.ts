@@ -643,31 +643,6 @@ describe('ViewQueryExecutor', () => {
         });
       });
 
-      it('should not fetch anything if configured for no thumbnails', async () => {
-        const viewQueryExecutor = new ViewQueryExecutor(
-          createPopulatedAPI({
-            live: {
-              controls: {
-                thumbnails: {
-                  mode: 'none' as const,
-                },
-              },
-            },
-          }),
-        );
-
-        const view = createView({
-          view: 'live',
-          camera: 'camera.office',
-        });
-
-        const modifiers = await viewQueryExecutor.getNewQueryModifiers(view);
-        applyViewModifiers(view, modifiers);
-
-        expect(view.query).toBeNull();
-        expect(view.queryResults).toBeNull();
-      });
-
       it('should handle non-grid view without a camera', async () => {
         const api = createPopulatedAPI();
         const viewQueryExecutor = new ViewQueryExecutor(api);

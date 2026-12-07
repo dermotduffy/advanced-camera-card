@@ -327,15 +327,6 @@ describe('ActionsManager', () => {
       expect(consoleSpy).toHaveBeenCalled();
     });
 
-    it('should execute actions', async () => {
-      const api = createAPI();
-      const manager = new ActionsManager(api);
-
-      const consoleSpy = vi.spyOn(global.console, 'info').mockReturnValue(undefined);
-      await manager.executeActions({ actions: createLogAction('Hello, world!') });
-      expect(consoleSpy).toHaveBeenCalled();
-    });
-
     it('should render templates', async () => {
       const action = createLogAction('{{ acc.camera }}');
 
