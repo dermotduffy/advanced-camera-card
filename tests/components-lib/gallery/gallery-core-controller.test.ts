@@ -71,14 +71,6 @@ describe('GalleryCoreController', () => {
     expect(host.removeController).toHaveBeenCalledWith(controller);
   });
 
-  it('should remove controller', () => {
-    const host = createLitElement();
-    const controller = createController({ host });
-    expect(controller).toBeInstanceOf(GalleryCoreController);
-    controller.removeController();
-    expect(host.removeController).toHaveBeenCalledWith(controller);
-  });
-
   describe('should observe sentintel when host updated', () => {
     it('should disconnect and observe sentinel when valid sentinel exists', () => {
       const sentinel = document.createElement('div');

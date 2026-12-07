@@ -1,0 +1,97 @@
+import { execFile } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
+import { promisify } from 'node:util';
+
+import { descriptionHtml } from 'allure-js-commons';
+import { dump } from 'js-yaml';
+import { escape } from 'lodash-es';
+import { test as base } from 'playwright/test';
+
+/**
+ * Playwright's `test`, which describes each failed test in the report with the
+ * card's video and diagnostics.
+ *
+ * Playwright records a failure at the level of the whole page, from before
+ * Home Assistant loads. This fixture provides: a video of only the card, from
+ * when the moment it appeared, and the card's full diagnostics.
+ */
+export const test = base.extend<{ failureDescription: void }>({
+  failureDescription: [
+    async ({ page }, use, testInfo) => {
+      // Playwright's video starts with the whole page which is created just
+      // before this fixture.
+      const start = new Date();
+
+      // Note when the card first becomes visible.
+      const card = page.locator('advanced-camera-card');
+      const dateShownPromise = card
+        .waitFor({ timeout: 0 })
+        .then(() => new Date())
+        .catch(() => null);
+
+      await use();
+
+      const video = page.video();
+      if (testInfo.status === testInfo.expectedStatus || !video) {
+        return;
+      }
+
+      const box = await card.boundingBox({ timeout: 1000 }).catch(() => null);
+      const diagnostics = await page
+        .evaluate(() => window.advancedCameraCards?.[0]?.getDiagnostics() ?? null)
+        .catch(() => null);
+
+      // Playwright finishes the video when the page closes, which also ends the
+      // wait for a card that never appeared.
+      await page.close();
+      const dateShown = await dateShownPromise;
+
+      const description: string[] = [];
+      if (box && dateShown) {
+        // Cut Playwright's video down to the card from when it first appeared.
+        const path = testInfo.outputPath('card.webm');
+        await promisify(execFile)('ffmpeg', [
+          ...['-hide_banner', '-loglevel', 'error'],
+
+          // ffmpeg seeks in the input when `-ss` comes before `-i`.
+          ...['-ss', String((dateShown.getTime() - start.getTime()) / 1000)],
+          ...['-i', await video.path()],
+
+          // Trim video to the card's box.
+          ...[
+            '-vf',
+            `crop=${Math.round(box.width)}:${Math.round(box.height)}:` +
+              `${Math.round(box.x)}:${Math.round(box.y)}`,
+          ],
+
+          // Encode VP8 (motivation: more widely supported, incl. vscode itself)
+          ...['-c:v', 'libvpx'],
+
+          // Raise libvpx's bitrate cap from its 256 kbit/s default, which would
+          // override the `-crf` quality and lose detail from Playwright's video.
+          ...['-crf', '10', '-b:v', '4M'],
+          path,
+        ]);
+
+        const data = (await readFile(path)).toString('base64');
+        description.push(
+          `<video src="data:video/webm;base64,${data}" autoplay loop muted controls></video>`,
+        );
+      }
+
+      if (diagnostics) {
+        description.push(`<pre>${escape(dump(diagnostics))}</pre>`);
+      }
+
+      // Put the video and diagnostics in the test's description, not its
+      // attachments, as we want the card video / diagnostics as the leading
+      // (not trailing) items in the report.
+      if (description.length) {
+        await descriptionHtml(description.join('\n'));
+      }
+    },
+
+    // Automatically run for every test using this fixture.
+    { auto: true },
+  ],
+});

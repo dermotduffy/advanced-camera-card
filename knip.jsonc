@@ -1,9 +1,17 @@
 {
   "$schema": "./node_modules/knip/schema-jsonc.json",
 
-  // The browser tests' service worker. Nothing imports it: the browser loads it
-  // by URL. See `tests/browser/mock-service-worker.ts`.
-  "entry": ["tests/browser/public/mock-service-worker.js"],
+  "entry": [
+    // The browser tests' service worker. Nothing imports it: the browser loads
+    // it by URL. See `tests/browser/mock-service-worker.ts`.
+    "tests/browser/public/mock-service-worker.js",
+
+    // Playwright and Allure load these configs and the end-to-end tests' global
+    // setup by path, so nothing imports them.
+    "allurerc.mjs",
+    "playwright.e2e.config.ts",
+    "tests/e2e/global-setup.ts",
+  ],
 
   // Vendored docsify assets, loaded by `<script src>` tags in `docs/index.html`.
   "ignore": ["docs/js/**"],
@@ -27,5 +35,8 @@
     // Referenced from the `release` block in `package.json`.
     "@semantic-release/github",
     "conventional-changelog-conventionalcommits",
+
+    // Vitest loads this as a reporter, so nothing imports it directly.
+    "allure-vitest",
   ],
 }
