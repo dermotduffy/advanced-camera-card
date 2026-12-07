@@ -26,9 +26,7 @@
 
 advanced-camera-card-carousel {
   // Hold the thumbnails off the drawer's edges by the same 5px (matches the 5px
-  // gap between thumbnails). The padding is on the carousel rather than the
-  // host so that, with no thumbnails (and so no carousel), the host has no size
-  // and a drawer around it hides itself.
+  // gap between thumbnails).
   box-sizing: border-box;
   padding: 5px;
 }

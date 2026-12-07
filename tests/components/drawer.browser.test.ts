@@ -40,8 +40,6 @@ describe('drawer', () => {
       'advanced-camera-card-drawer[location="right"]',
     );
 
-    // A still image camera has no media, so the carousel in the drawer holds no
-    // thumbnails and the drawer (handle included) should mark itself `empty`.
     await card.waitForRender(
       () => (drawer.hasAttribute('empty') ? drawer : null),
       'the drawer to mark itself empty',
@@ -58,7 +56,6 @@ describe('drawer', () => {
       },
     );
 
-    // Open the media viewer, whose thumbnail drawer holds the event.
     await waitForThumbnails(card, 1);
     await clickThumbnail(card.card, 0);
 
@@ -70,7 +67,6 @@ describe('drawer', () => {
       'the drawer to hold a thumbnail',
     );
 
-    // The carousel is slotted into the drawer rather than inside it.
     const carousel = deepQuery<HTMLElement>(
       card.card,
       'advanced-camera-card-thumbnail-carousel[slot="right"]',
@@ -79,7 +75,6 @@ describe('drawer', () => {
     const thumbnail = deepQuery<HTMLElement>(carousel, 'advanced-camera-card-thumbnail');
     assert(thumbnail);
 
-    // The thumbnails are held 5px off the drawer's edges.
     expect(
       thumbnail.getBoundingClientRect().left - carousel.getBoundingClientRect().left,
     ).toBe(5);
