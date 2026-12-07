@@ -36,7 +36,7 @@
     "@semantic-release/github",
     "conventional-changelog-conventionalcommits",
 
-    // Only `scripts/e2e-test.sh` runs it.
-    "allure",
+    // Vitest loads this as a reporter, so nothing imports it directly.
+    "allure-vitest",
   ],
 }

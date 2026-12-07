@@ -2,6 +2,7 @@ import { playwright } from '@vitest/browser-playwright';
 import { defineConfig } from 'vitest/config';
 
 import { svgPath } from './scripts/vite/plugins/svg-path.js';
+import { getReporters } from './scripts/vitest/allure.js';
 import { browserCommands } from './scripts/vitest/browser-commands.js';
 import { getBrowsers, type Browser } from './scripts/vitest/browsers.js';
 
@@ -137,5 +138,7 @@ export default defineConfig({
     // failing test wrote: much of what the card reports is written nowhere
     // else, and on CI nobody can look at the card themselves.
     silent: 'passed-only',
+
+    reporters: getReporters('browser'),
   },
 });

@@ -12,6 +12,10 @@ import { getSnapshotChanges } from './utils';
 type Snapshot = Map<string, PropertyDescriptor>;
 
 const EXEMPT_NAMES = new Set<string>([
+  // `allure-vitest`, which records every test for the test report.
+  '__allureVitestAsyncContext',
+  'allure',
+
   // `ha-nunjucks`, which the card imports when it first renders a template.
   'haNunjucks',
 ]);

@@ -29,6 +29,9 @@ export default defineConfig({
         // Allure otherwise lists every Playwright call, hook and fixture as a
         // step, which buries the test's own steps.
         detail: false,
+
+        // The report groups tests by this.
+        globalLabels: { layer: 'e2e' },
       },
     ],
   ],

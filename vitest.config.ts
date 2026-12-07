@@ -4,6 +4,7 @@ import { join } from 'path';
 import { defineConfig } from 'vitest/config';
 
 import { svgPath } from './scripts/vite/plugins/svg-path.js';
+import { getReporters } from './scripts/vitest/allure.js';
 
 const EXCLUSIONS = [
   '.eslintrc.cjs',
@@ -140,6 +141,8 @@ export default defineConfig({
     // - Unnecessary Lit dev-mode warnings.
     // - Various console outputs (that are expected/tested).
     onConsoleLog: () => false,
+
+    reporters: getReporters('unit'),
 
     coverage: {
       exclude: EXCLUSIONS,

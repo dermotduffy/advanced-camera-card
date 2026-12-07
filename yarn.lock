@@ -3153,6 +3153,7 @@ __metadata:
     allure: "npm:^3.33.0"
     allure-js-commons: "npm:^3.16.0"
     allure-playwright: "npm:^3.16.0"
+    allure-vitest: "npm:^3.16.0"
     any-date-parser: "npm:^2.2.0"
     browserslist: "npm:^4.29.4"
     component-emitter: "npm:^1.3.1"
@@ -3305,6 +3306,21 @@ __metadata:
   peerDependencies:
     "@playwright/test": ">=1.62.0"
   checksum: 10c0/42f77fa0ce94f587801aab491d7908e09223efa084702c1977c96500cd93965f197585752278c75ec90be6c595fda6d6093d5e82efd2bd8d63fde102746c2137
+  languageName: node
+  linkType: hard
+
+"allure-vitest@npm:^3.16.0":
+  version: 3.16.0
+  resolution: "allure-vitest@npm:3.16.0"
+  dependencies:
+    allure-js-commons: "npm:3.16.0"
+  peerDependencies:
+    "@vitest/runner": ">=1.3.0"
+    vitest: ">=1.3.0"
+  peerDependenciesMeta:
+    "@vitest/runner":
+      optional: true
+  checksum: 10c0/d6d30ee6a1df9708ca0e14834efbe98617b18c92d3c39f748d296ff74c7913eac99a2bc47165a12edb176b1371ef39cee460df8800677b7ac055cb391c9ea38b
   languageName: node
   linkType: hard
 

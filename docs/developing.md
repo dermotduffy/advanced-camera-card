@@ -36,17 +36,37 @@ from a URL instead, use `yarn preview` which serves `dist/` on port 10001.
 
 ## Testing
 
+### Unit tests
+
 ```sh
-$ yarn run test           # Unit tests.
-$ yarn run coverage       # Unit tests, with a coverage report.
-$ yarn run test:browser   # Component tests in real browsers.
+$ yarn run test       # Run the unit tests.
+$ yarn run coverage   # Run them with a coverage report.
+```
+
+### Browser tests
+
+Component tests that mount the card in real browsers: Chromium, Firefox and
+WebKit.
+
+```sh
+$ yarn run test:browser
+$ VITEST_BROWSER=chromium yarn run test:browser   # One browser only.
+```
+
+### Dist tests
+
+Tests of the built card in `dist/`, in the real browsers: Chromium, Firefox and
+WebKit. They test whatever `dist/` holds, so keep `yarn start` running or run
+`yarn run build` first.
+
+```sh
+$ yarn run test:dist
 ```
 
 ### End-to-end tests
 
 The end-to-end tests run the built card on a real Home Assistant, in Docker.
-They test whatever `dist/` holds, so keep `yarn start` running or run
-`yarn run build` first.
+Like the dist tests, they test whatever `dist/` holds.
 
 ```sh
 $ yarn run test:e2e          # Start a stack, run the tests, remove the stack.
@@ -64,8 +84,18 @@ seconds.
 
 Each run writes a report to `.playwright/e2e-test-report.html`. For each failed
 test, the report shows the card's video and diagnostics, the error, a
-screenshot, a video of the whole page and a Playwright trace. In CI, a failed
-run uploads the report as an artifact.
+screenshot, a video of the whole page and a Playwright trace.
+
+### All tests
+
+```sh
+$ yarn run test:all
+```
+
+Runs every suite above, carrying on past a failed one, and writes one report of
+them all to `.allure-report/index.html`. To report on one suite alone, run it
+under Allure, e.g. `yarn run allure run -- yarn run test`. In CI, when any suite
+fails, the `Test / Report` job uploads the unified report as an artifact.
 
 ## Releasing
 

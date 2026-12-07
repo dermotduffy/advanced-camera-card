@@ -9,11 +9,15 @@ package-lock.json
 /visualizations/
 /coverage/
 
-# Screenshots and attachments the browser test runner writes when a test fails.
+# Screenshots and attachments the browser test runner writes when a test fails,
+# and each Vitest suite's results for Allure.
 /.vitest/
 
 # The end-to-end test runner's traces, screenshots and reports.
 /.playwright/
+
+# Allure generated test reports.
+/.allure-report/
 
 # https://yarnpkg.com/getting-started/qa#which-files-should-be-gitignored
 .pnp.*
