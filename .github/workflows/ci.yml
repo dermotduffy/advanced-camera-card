@@ -272,11 +272,17 @@ jobs:
       # GitHub opens an unarchived artifact in the browser, so one click shows
       # the report.
       - name: Upload test report
+        id: upload-report
         uses: actions/upload-artifact@v7
         with:
           path: test-report.html
           archive: false
           retention-days: 7
+
+      - name: Link the test report from the run summary
+        run: >-
+          echo "[Test report](${{ steps.upload-report.outputs.artifact-url }})"
+          >> "$GITHUB_STEP_SUMMARY"
 
   build:
     name: Build
