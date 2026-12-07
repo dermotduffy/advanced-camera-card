@@ -62,6 +62,36 @@ describe('DeviceRegistryManager', () => {
       expect(hass.callWS).toHaveBeenCalledTimes(1);
     });
 
+    // See: https://github.com/dermotduffy/advanced-camera-card/issues/2949
+    it('should fetch devices from a list that includes child devices', async () => {
+      const testDevice = createRegistryDevice({ id: 'test' });
+
+      // A child device as Home Assistant serializes it: without the hardware
+      // metadata or the config entry list that a regular device has.
+      const childDevice = {
+        id: 'child',
+        parent_device_id: 'test',
+        config_entry_id: 'config-entry',
+        config_subentry_id: null,
+        area_id: null,
+        name: 'Left channel',
+        name_by_user: null,
+        labels: [],
+        identifiers: [['demo', 'left']],
+        disabled_by: null,
+        created_at: 1723987200.0,
+        modified_at: 1723987200.0,
+      };
+
+      const hass = createHASS();
+      const manager = new DeviceRegistryManager(new DeviceCache());
+      vi.mocked(hass.callWS).mockResolvedValueOnce([testDevice, childDevice]);
+
+      expect(await manager.getDevice(hass, 'test')).toEqual(testDevice);
+      expect(await manager.getDevice(hass, 'child')).toEqual({ id: 'child' });
+      expect(console.warn).not.toHaveBeenCalled();
+    });
+
     it('should return null when fetch fails', async () => {
       const hass = createHASS();
       vi.mocked(hass.callWS).mockRejectedValueOnce(new Error('Fetch error'));

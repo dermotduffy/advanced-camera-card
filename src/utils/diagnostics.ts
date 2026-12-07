@@ -86,7 +86,7 @@ export const getDiagnostics = async (options?: {
 
   const frigateVersionMap: Map<string, string> = new Map();
   frigateDevices?.forEach((device) => {
-    device.config_entries.forEach((configEntry) => {
+    device.config_entries?.forEach((configEntry) => {
       if (device.model) {
         frigateVersionMap.set(configEntry, device.model);
       }
