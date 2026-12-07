@@ -239,11 +239,11 @@ jobs:
           if-no-files-found: ignore
           retention-days: 1
 
-  # One report covering every suite, written only when a suite fails.
+  # One report covering every test suite.
   test-report:
     name: Test / Generate Report
     needs: [test-unit, test-browser, test-dist, test-e2e]
-    if: failure()
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

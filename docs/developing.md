@@ -94,8 +94,9 @@ $ yarn run test:all
 
 Runs every suite above, carrying on past a failed one, and writes one report of
 them all to `.allure-report/index.html`. To report on one suite alone, run it
-under Allure, e.g. `yarn run allure run -- yarn run test`. In CI, when any suite
-fails, the `Test / Report` job uploads the unified report as an artifact.
+under Allure, e.g. `yarn run allure run -- yarn run test`. In CI, the
+`Test / Generate Report` job uploads the unified report as an artifact on every
+run.
 
 ## Releasing
 
