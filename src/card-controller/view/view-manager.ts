@@ -229,7 +229,7 @@ export class ViewManager implements ViewManagerInterface {
 
   private async _setViewThenModifyAsync(
     viewFactoryFunc: (options?: ViewFactoryOptions) => View | null,
-    proposedQueryType: 'new' | 'existing',
+    queryType: 'new' | 'existing',
     options?: InternalViewFactoryOptions,
   ): Promise<void> {
     if (!this._isAllowedToProposeView()) {
@@ -268,16 +268,14 @@ export class ViewManager implements ViewManagerInterface {
       this._api.getIssueManager().reset('media_query');
     }
 
-    const queryExecutorOptions = options?.queryExecutorOptions;
-    const actualQueryType = this._viewTransitionPolicy.prepareQuery(
-      this._view,
-      initialView,
-      {
-        queryType: proposedQueryType,
+    const queryExecutorOptions = {
+      ...options?.queryExecutorOptions,
+      ...this._viewTransitionPolicy.prepareQuery(this._view, initialView, {
+        queryType,
         queryChunkSize: this.getQueryChunkSize(),
-        folder: queryExecutorOptions?.folder,
-      },
-    );
+        folder: options?.queryExecutorOptions?.folder,
+      }),
+    };
 
     // Mark the view as loading with the current value of _updateIndex. This is
     // used to ensure that the loading state is subsequently only removed for
@@ -293,7 +291,7 @@ export class ViewManager implements ViewManagerInterface {
       viewModifiers = await this._viewQueryExecutor.getQueryModifiers(
         initialView,
         // A new query skips the cache, so that it shows the latest media.
-        actualQueryType === 'new'
+        queryType === 'new'
           ? { allowCached: false, ...queryExecutorOptions }
           : queryExecutorOptions,
       );
@@ -327,7 +325,7 @@ export class ViewManager implements ViewManagerInterface {
       }
       this._api.getIssueManager().trigger('media_query', {
         error,
-        retry: { type: actualQueryType, queryExecutorOptions },
+        retry: { type: 'existing', queryExecutorOptions },
       });
       return;
     }
@@ -397,7 +395,7 @@ export class ViewManager implements ViewManagerInterface {
   public async setViewWithRetriedQuery(retry: QueryRetry): Promise<void> {
     if (retry.type === 'extend') {
       await this.setViewWithExtendedQuery(retry.direction);
-    } else if (retry.type === 'existing') {
+    } else {
       await this._setViewThenModifyAsync(
         this._viewFactory.getViewByParameters.bind(this._viewFactory),
         'existing',
@@ -406,12 +404,6 @@ export class ViewManager implements ViewManagerInterface {
           params: { query: this._view?.query ?? null },
           queryExecutorOptions: retry.queryExecutorOptions,
         },
-      );
-    } else {
-      await this._setViewThenModifyAsync(
-        this._viewFactory.getViewByParameters.bind(this._viewFactory),
-        'new',
-        { isRetry: true, queryExecutorOptions: retry.queryExecutorOptions },
       );
     }
   }

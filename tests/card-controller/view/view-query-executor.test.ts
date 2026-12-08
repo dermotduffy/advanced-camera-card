@@ -7,11 +7,20 @@ import type { PerformanceConfig } from '../../../src/config/schema/performance';
 import { MEDIA_CHUNK_SIZE_DEFAULT } from '../../../src/const';
 import { QuerySource } from '../../../src/query-source';
 import { QueryResults } from '../../../src/view/query-results';
-import { createLastSpan, UnifiedQuery } from '../../../src/view/unified-query';
+import {
+  createLastSpan,
+  UnifiedQuery,
+  type QuerySpan,
+} from '../../../src/view/unified-query';
 import { View } from '../../../src/view/view';
 import { createConfig, createPerformanceConfig } from '../../config/test-utils';
 import { createCardAPI } from '../../test-utils';
-import { createEventQuery, createView, TestViewMedia } from '../../view/test-utils';
+import {
+  createEventQuery,
+  createQuerySpan,
+  createView,
+  TestViewMedia,
+} from '../../view/test-utils';
 import { createPopulatedAPI } from './test-utils';
 
 describe('ViewQueryExecutor', () => {
@@ -191,6 +200,70 @@ describe('ViewQueryExecutor', () => {
 
       expect(view.queryResults).not.toBeNull();
       expect(view.queryResults?.getSelectedResult()?.getID()).toBe('test-id');
+    });
+  });
+
+  describe('default selection', () => {
+    const older = new TestViewMedia({
+      id: 'older',
+      startTime: new Date('2024-07-21T13:00:00Z'),
+    });
+    const newer = new TestViewMedia({
+      id: 'newer',
+      startTime: new Date('2024-07-21T14:00:00Z'),
+    });
+
+    const getSelectedID = async (
+      span: QuerySpan | null,
+      selectResult?: { id: string },
+    ): Promise<string | null | undefined> => {
+      const api = createPopulatedAPI();
+      vi.mocked(api.getCameraManager().executeMediaQueries).mockResolvedValue([
+        older,
+        newer,
+      ]);
+      const view = createView({
+        query: new UnifiedQuery({
+          nodes: [createEventQuery('camera.office')],
+          span,
+        }),
+      });
+
+      applyViewModifiers(
+        view,
+        await new ViewQueryExecutor(api).getQueryModifiers(view, { selectResult }),
+      );
+      return view.queryResults?.getSelectedResult()?.getID();
+    };
+
+    it('should select the newest media of a query without a span', async () => {
+      expect(await getSelectedID(null)).toBe('newer');
+    });
+
+    it('should select the newest media of the last results of a query', async () => {
+      expect(await getSelectedID(createLastSpan(10))).toBe('newer');
+    });
+
+    it('should select nothing in results around a sort key', async () => {
+      expect(
+        await getSelectedID(createQuerySpan(new Date('2024-07-21T13:30:00Z'))),
+      ).toBeUndefined();
+    });
+
+    it('should select nothing in results around a sort key without the result asked for', async () => {
+      expect(
+        await getSelectedID(createQuerySpan(new Date('2024-07-21T13:30:00Z')), {
+          id: 'missing',
+        }),
+      ).toBeUndefined();
+    });
+
+    it('should select the result asked for in results around a sort key', async () => {
+      expect(
+        await getSelectedID(createQuerySpan(new Date('2024-07-21T13:30:00Z')), {
+          id: 'older',
+        }),
+      ).toBe('older');
     });
   });
 

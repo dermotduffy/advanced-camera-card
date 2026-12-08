@@ -142,6 +142,7 @@ export class AdvancedCameraCardGallery extends LitElement {
   private _renderThumbnails(): TemplateResult | void {
     const view = this.viewManagerEpoch?.manager.getView();
     const selected = view?.queryResults?.getSelectedResult();
+    const scrollTarget = this._controller.getScrollTarget();
 
     return html`
       ${this._controller.getItems()?.map((item) => {
@@ -158,6 +159,7 @@ export class AdvancedCameraCardGallery extends LitElement {
           .item=${item}
           .viewManagerEpoch=${this.viewManagerEpoch}
           .selected=${item === selected}
+          ?data-scroll-target=${item === scrollTarget}
           .thumbnailStyle=${this._controller.getResolvedThumbnailStyle() ?? undefined}
           .size=${this.galleryConfig?.controls.thumbnails.size}
           .aspectRatio=${this.galleryConfig?.controls.thumbnails.aspect_ratio}

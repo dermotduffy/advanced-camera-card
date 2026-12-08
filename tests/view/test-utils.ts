@@ -211,12 +211,11 @@ export const createFolderQuery = (folderId: string): FolderQuery => ({
 
 export const createQuerySpan = (
   startTime: Date,
-  options?: { before?: number; after?: number },
+  options?: { id?: string | null; before?: number; after?: number },
 ): QuerySpan => ({
-  reference: { startTime, isFolder: false, id: null },
-  before: 10,
-  after: 10,
-  ...options,
+  reference: { startTime, isFolder: false, id: options?.id ?? null },
+  before: options?.before ?? 10,
+  after: options?.after ?? 10,
 });
 
 export const isEventQuery = (node: {

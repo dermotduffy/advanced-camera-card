@@ -203,7 +203,7 @@ describe('UnifiedQueryRunner', () => {
           startTime: new Date(startTime),
         });
 
-      it('should fetch the results before and after the reference', async () => {
+      it('should fetch the results before the reference, and those at or after it', async () => {
         const cameraManager = mock<CameraManager>();
         const foldersManager = mock<FoldersManager>();
         const span = createQuerySpan(referenceTime, { before: 2, after: 3 });
@@ -220,11 +220,15 @@ describe('UnifiedQueryRunner', () => {
           { allowCached: false },
         );
 
-        for (const [order, limit] of [
-          ['newest-first', 2],
-          ['oldest-first', 3],
+        const reference = { startTime: referenceTime, isFolder: false, id: null };
+        for (const request of [
+          { limit: 2, order: 'newest-first', cursor: reference },
+          {
+            limit: 3,
+            order: 'oldest-first',
+            cursor: { ...reference, inclusive: true },
+          },
         ]) {
-          const request = { limit, order, cursor: span.reference };
           expect(cameraManager.executeMediaQueries).toHaveBeenCalledWith(
             [{ ...createEventQuery('camera'), ...request }],
             { allowCached: false },

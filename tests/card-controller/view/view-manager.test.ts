@@ -665,7 +665,7 @@ describe('should handle exceptions', () => {
     ).toBe(2);
   });
 
-  it('should trigger the issue when a new query fails', async () => {
+  it('should retry a failed new query as an existing query', async () => {
     const error = new Error();
     const viewFactory = mock<ViewFactory>();
     viewFactory.getViewDefault.mockReturnValue(createView());
@@ -679,7 +679,7 @@ describe('should handle exceptions', () => {
 
     expect(api.getIssueManager().trigger).toHaveBeenCalledWith('media_query', {
       error,
-      retry: { type: 'new' },
+      retry: { type: 'existing', queryExecutorOptions: {} },
     });
   });
 
@@ -698,7 +698,7 @@ describe('should handle exceptions', () => {
 
     expect(api.getIssueManager().trigger).toHaveBeenCalledWith('media_query', {
       error,
-      retry: { type: 'new', queryExecutorOptions },
+      retry: { type: 'existing', queryExecutorOptions },
     });
   });
 
@@ -904,52 +904,6 @@ describe('should retry a failed query', () => {
       'after',
     );
     expect(viewQueryExecutor.getQueryModifiers).not.toHaveBeenCalled();
-  });
-
-  it('should run a new query again without first clearing the issue, keeping the error visible', async () => {
-    const error = new Error();
-    const viewFactory = mock<ViewFactory>();
-    viewFactory.getViewByParameters.mockReturnValue(createView());
-    const viewQueryExecutor = mock<ViewQueryExecutor>();
-    viewQueryExecutor.getQueryModifiers.mockRejectedValue(error);
-
-    const api = createInitializedCardAPI();
-    const manager = new ViewManager(api, {
-      viewFactory,
-      viewQueryExecutor,
-    });
-
-    await manager.setViewWithRetriedQuery({ type: 'new' });
-
-    // A retry re-runs the same failing query, so the existing error must not be
-    // cleared up front (it would blink away and back); the failure just
-    // re-triggers it.
-    expect(api.getIssueManager().reset).not.toHaveBeenCalledWith('media_query');
-    expect(api.getIssueManager().trigger).toHaveBeenCalledWith('media_query', {
-      error,
-      retry: { type: 'new' },
-    });
-  });
-
-  it('should run a new query again with same executor options', async () => {
-    const view = createView();
-    const viewFactory = mock<ViewFactory>();
-    viewFactory.getViewByParameters.mockReturnValue(view);
-    const viewQueryExecutor = mock<ViewQueryExecutor>();
-    viewQueryExecutor.getQueryModifiers.mockResolvedValue([]);
-
-    const manager = new ViewManager(createInitializedCardAPI(), {
-      viewFactory,
-      viewQueryExecutor,
-    });
-    const queryExecutorOptions = { folder: 'folder' };
-
-    await manager.setViewWithRetriedQuery({ type: 'new', queryExecutorOptions });
-
-    expect(viewQueryExecutor.getQueryModifiers).toHaveBeenCalledWith(view, {
-      allowCached: false,
-      ...queryExecutorOptions,
-    });
   });
 
   it('should run an existing query again with same executor options', async () => {
@@ -1410,7 +1364,7 @@ describe('should prepare views with the view transition policy', () => {
     viewQueryExecutor.getQueryChunkSize.mockReturnValue(42);
     viewQueryExecutor.getQueryModifiers.mockResolvedValue(null);
     const viewTransitionPolicy = mock<ViewTransitionPolicy>();
-    viewTransitionPolicy.prepareQuery.mockReturnValue('new');
+    viewTransitionPolicy.prepareQuery.mockReturnValue(null);
 
     const manager = new ViewManager(createInitializedCardAPI(), {
       viewFactory,
@@ -1446,7 +1400,7 @@ describe('should prepare views with the view transition policy', () => {
     });
   });
 
-  it('should run and retry an existing query when the policy returns one', async () => {
+  it('should run and retry a new query with options added by the policy', async () => {
     const error = new Error();
     const view = createView();
     const viewFactory = mock<ViewFactory>();
@@ -1454,7 +1408,7 @@ describe('should prepare views with the view transition policy', () => {
     const viewQueryExecutor = mock<ViewQueryExecutor>();
     viewQueryExecutor.getQueryModifiers.mockRejectedValue(error);
     const viewTransitionPolicy = mock<ViewTransitionPolicy>();
-    viewTransitionPolicy.prepareQuery.mockReturnValue('existing');
+    viewTransitionPolicy.prepareQuery.mockReturnValue({ selectResult: { id: 'id' } });
 
     const api = createInitializedCardAPI();
     const manager = new ViewManager(api, {
@@ -1462,13 +1416,15 @@ describe('should prepare views with the view transition policy', () => {
       viewQueryExecutor,
       viewTransitionPolicy,
     });
-    const queryExecutorOptions = { folder: 'office' };
-    await manager.setViewByParametersWithNewQuery({ queryExecutorOptions });
+    await manager.setViewByParametersWithNewQuery({
+      queryExecutorOptions: { folder: 'office' },
+    });
 
-    expect(viewQueryExecutor.getQueryModifiers).toHaveBeenCalledWith(
-      view,
-      queryExecutorOptions,
-    );
+    const queryExecutorOptions = { folder: 'office', selectResult: { id: 'id' } };
+    expect(viewQueryExecutor.getQueryModifiers).toHaveBeenCalledWith(view, {
+      allowCached: false,
+      ...queryExecutorOptions,
+    });
     expect(api.getIssueManager().trigger).toHaveBeenCalledWith('media_query', {
       error,
       retry: { type: 'existing', queryExecutorOptions },
@@ -1493,8 +1449,7 @@ describe('should prepare views with the view transition policy', () => {
     manager.setViewByParameters();
     await manager.setViewByParametersWithNewQuery();
 
-    const [view, options] = vi.mocked(viewQueryExecutor.getQueryModifiers).mock.calls[0];
+    const [view] = vi.mocked(viewQueryExecutor.getQueryModifiers).mock.calls[0];
     expect(view.query?.isEqual(galleryQuery)).toBe(true);
-    expect(options).toBeUndefined();
   });
 });

@@ -53,7 +53,15 @@ export class UnifiedQueryRunner {
       ),
       this._fetch(
         query,
-        { limit: span.after, order: 'oldest-first', cursor: span.reference },
+        {
+          limit: span.after,
+          order: 'oldest-first',
+          cursor: {
+            ...span.reference,
+            // Explicitly include the reference item, so the span covers it.
+            inclusive: true,
+          },
+        },
         options,
       ),
     ]);

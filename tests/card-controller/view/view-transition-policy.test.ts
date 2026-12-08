@@ -3,10 +3,12 @@ import { afterAll, assert, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Capabilities } from '../../../src/camera-manager/capabilities';
 import { QueryType } from '../../../src/camera-manager/types';
 import type { CardController } from '../../../src/card-controller/controller';
+import type { QueryExecutorOptions } from '../../../src/card-controller/view/types';
 import { ViewTransitionPolicy } from '../../../src/card-controller/view/view-transition-policy';
 import type { AdvancedCameraCardView } from '../../../src/config/schema/common/const';
 import { MEDIA_CHUNK_SIZE_DEFAULT } from '../../../src/const';
 import { QuerySource } from '../../../src/query-source';
+import { QueryResults } from '../../../src/view/query-results';
 import { createLastSpan, UnifiedQuery } from '../../../src/view/unified-query';
 import type { View } from '../../../src/view/view';
 import {
@@ -19,8 +21,10 @@ import { createCardAPI } from '../../test-utils';
 import {
   createEventQuery,
   createFolderQuery,
+  createQuerySpan,
   createView,
   isEventQuery,
+  TestViewMedia,
 } from '../../view/test-utils';
 import { createPopulatedAPI } from './test-utils';
 
@@ -28,7 +32,7 @@ const prepareNewQuery = (
   api: CardController,
   view: View,
   options?: { queryChunkSize?: number; folder?: string },
-): 'new' | 'existing' =>
+): QueryExecutorOptions | null =>
   new ViewTransitionPolicy(api).prepareQuery(null, view, {
     queryType: 'new',
     queryChunkSize: options?.queryChunkSize ?? MEDIA_CHUNK_SIZE_DEFAULT,
@@ -45,8 +49,8 @@ describe('ViewTransitionPolicy', () => {
       expect(view.query).toBeNull();
     });
 
-    it('should return the query type asked for', () => {
-      expect(prepareNewQuery(createPopulatedAPI(), createView())).toBe('new');
+    it('should return no options without a previous view', () => {
+      expect(prepareNewQuery(createPopulatedAPI(), createView())).toBeNull();
     });
 
     describe('with a live view', () => {
@@ -582,18 +586,19 @@ describe('ViewTransitionPolicy', () => {
       previousView: View,
       view: View,
       options?: { queryType?: 'new' | 'existing'; folder?: string },
-    ): 'new' | 'existing' =>
+    ): QueryExecutorOptions | null =>
       new ViewTransitionPolicy(createPopulatedAPI()).prepareQuery(previousView, view, {
         queryType: options?.queryType ?? 'new',
         queryChunkSize: MEDIA_CHUNK_SIZE_DEFAULT,
         folder: options?.folder,
       });
 
-    it('should run the gallery query again as an existing query', () => {
+    it('should run the gallery query again', () => {
       const galleryQuery = new UnifiedQuery({ nodes: [createEventQuery('camera')] });
       const gallery = createView({ view: 'clips' });
 
-      expect(prepare(createViewer('clips', galleryQuery), gallery)).toBe('existing');
+      prepare(createViewer('clips', galleryQuery), gallery);
+
       expect(gallery.query).toBe(galleryQuery);
     });
 
@@ -601,7 +606,8 @@ describe('ViewTransitionPolicy', () => {
       const galleryQuery = new UnifiedQuery({ nodes: [createEventQuery('camera')] });
       const gallery = createView({ view: 'snapshots' });
 
-      expect(prepare(createViewer('clips', galleryQuery), gallery)).toBe('new');
+      prepare(createViewer('clips', galleryQuery), gallery);
+
       expect(gallery.query).not.toBe(galleryQuery);
     });
 
@@ -611,7 +617,8 @@ describe('ViewTransitionPolicy', () => {
       previousView.view = 'live';
       const gallery = createView({ view: 'clips' });
 
-      expect(prepare(previousView, gallery)).toBe('new');
+      prepare(previousView, gallery);
+
       expect(gallery.query).not.toBe(galleryQuery);
     });
 
@@ -619,7 +626,8 @@ describe('ViewTransitionPolicy', () => {
       const savedQuery = new UnifiedQuery({ nodes: [createEventQuery('camera')] });
       const live = createView({ view: 'live' });
 
-      expect(prepare(createViewer('live', savedQuery), live)).toBe('new');
+      prepare(createViewer('live', savedQuery), live);
+
       expect(live.query).not.toBe(savedQuery);
     });
 
@@ -627,9 +635,8 @@ describe('ViewTransitionPolicy', () => {
       const galleryQuery = new UnifiedQuery({ nodes: [createFolderQuery('office')] });
       const gallery = createView({ view: 'folders' });
 
-      expect(
-        prepare(createViewer('folders', galleryQuery), gallery, { folder: 'office' }),
-      ).toBe('existing');
+      prepare(createViewer('folders', galleryQuery), gallery, { folder: 'office' });
+
       expect(gallery.query).toBe(galleryQuery);
     });
 
@@ -637,9 +644,8 @@ describe('ViewTransitionPolicy', () => {
       const galleryQuery = new UnifiedQuery({ nodes: [createFolderQuery('office')] });
       const gallery = createView({ view: 'folders' });
 
-      expect(
-        prepare(createViewer('folders', galleryQuery), gallery, { folder: 'garden' }),
-      ).toBe('new');
+      prepare(createViewer('folders', galleryQuery), gallery, { folder: 'garden' });
+
       expect(gallery.query).not.toBe(galleryQuery);
     });
 
@@ -647,7 +653,8 @@ describe('ViewTransitionPolicy', () => {
       const galleryQuery = new UnifiedQuery({ nodes: [createFolderQuery('office')] });
       const gallery = createView({ view: 'folders' });
 
-      expect(prepare(createViewer('folders', galleryQuery), gallery)).toBe('existing');
+      prepare(createViewer('folders', galleryQuery), gallery);
+
       expect(gallery.query).toBe(galleryQuery);
     });
 
@@ -660,7 +667,7 @@ describe('ViewTransitionPolicy', () => {
         prepare(createViewer('clips', galleryQuery), gallery, {
           queryType: 'existing',
         }),
-      ).toBe('existing');
+      ).toBeNull();
       expect(gallery.query).toBe(query);
     });
 
@@ -687,6 +694,101 @@ describe('ViewTransitionPolicy', () => {
       prepare(createView({ view: 'media' }), view, { queryType: 'existing' });
 
       expect(view.context?.viewTransition?.galleryOrigin).toBeUndefined();
+    });
+  });
+
+  describe('prepareQuery when the user opens a gallery from the viewer', () => {
+    const startTime = new Date('2024-07-21T13:22:06Z');
+    const chunkSize = 42;
+
+    const createViewer = (options?: {
+      id?: string | null;
+      galleryQuery?: UnifiedQuery;
+    }): View =>
+      createView({
+        view: 'media',
+        camera: 'camera.office',
+        queryResults: new QueryResults({
+          results: [new TestViewMedia({ id: options?.id, startTime })],
+          selectedIndex: 0,
+        }),
+        ...(options?.galleryQuery && {
+          context: {
+            viewTransition: {
+              galleryOrigin: { view: 'clips', query: options.galleryQuery },
+            },
+          },
+        }),
+      });
+
+    const prepare = (previousView: View, view: View): QueryExecutorOptions | null =>
+      new ViewTransitionPolicy(createPopulatedAPI()).prepareQuery(previousView, view, {
+        queryType: 'new',
+        queryChunkSize: chunkSize,
+      });
+
+    it('should query a chunk either side of the media shown by the viewer', () => {
+      const gallery = createView({ view: 'clips', camera: 'camera.office' });
+
+      prepare(createViewer({ id: 'id' }), gallery);
+
+      expect(gallery.query?.getSpan()).toEqual(
+        createQuerySpan(startTime, { id: 'id', before: chunkSize, after: chunkSize }),
+      );
+    });
+
+    it('should select the media shown by the viewer', () => {
+      const gallery = createView({ view: 'clips', camera: 'camera.office' });
+
+      expect(prepare(createViewer({ id: 'id' }), gallery)).toEqual({
+        selectResult: { id: 'id' },
+      });
+    });
+
+    it('should select nothing when the media shown by the viewer has no ID', () => {
+      const gallery = createView({ view: 'clips', camera: 'camera.office' });
+
+      expect(prepare(createViewer({ id: null }), gallery)).toBeNull();
+      expect(gallery.query?.getSpan()).toEqual(
+        createQuerySpan(startTime, { before: chunkSize, after: chunkSize }),
+      );
+    });
+
+    it('should query a chunk either side of the media with a copy of the saved gallery query', () => {
+      const galleryQuery = new UnifiedQuery({ nodes: [createEventQuery('camera')] });
+      const gallery = createView({ view: 'clips', camera: 'camera.office' });
+
+      prepare(createViewer({ id: 'id', galleryQuery }), gallery);
+
+      expect(gallery.query?.getNodes()).toEqual(galleryQuery.getNodes());
+      expect(gallery.query?.getSpan()).toEqual(
+        createQuerySpan(startTime, { id: 'id', before: chunkSize, after: chunkSize }),
+      );
+      expect(galleryQuery.getSpan()).toBeNull();
+    });
+
+    it('should query the last chunk when the viewer shows no media', () => {
+      const viewer = createView({ view: 'media', camera: 'camera.office' });
+      const gallery = createView({ view: 'clips', camera: 'camera.office' });
+
+      expect(prepare(viewer, gallery)).toBeNull();
+      expect(gallery.query?.getSpan()).toEqual(createLastSpan(chunkSize));
+    });
+
+    it('should query the last chunk when a gallery is opened from a gallery', () => {
+      const previousGallery = createViewer();
+      previousGallery.view = 'clips';
+      const gallery = createView({ view: 'clips', camera: 'camera.office' });
+
+      expect(prepare(previousGallery, gallery)).toBeNull();
+      expect(gallery.query?.getSpan()).toEqual(createLastSpan(chunkSize));
+    });
+
+    it('should query the last chunk when the viewer opens a view other than a gallery', () => {
+      const viewer = createView({ view: 'media', camera: 'camera.office' });
+
+      expect(prepare(createViewer(), viewer)).toBeNull();
+      expect(viewer.query?.getSpan()).toEqual(createLastSpan(chunkSize));
     });
   });
 

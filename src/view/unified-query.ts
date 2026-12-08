@@ -30,8 +30,9 @@ interface LastQuerySpan extends BaseQuerySpan {
 }
 
 interface SortKeyQuerySpan extends BaseQuerySpan {
-  // A result with the same ID as the reference is in neither `before` nor
-  // `after`.
+  // A result with the same ID as the reference is the first result of `after`,
+  // since `UnifiedQueryRunner.execute` fetches `after` with an inclusive
+  // cursor.
   reference: SortKey;
 
   // The number of results after the reference (in addition to `before`).

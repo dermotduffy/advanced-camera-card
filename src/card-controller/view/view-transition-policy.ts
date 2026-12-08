@@ -2,12 +2,19 @@ import { sub } from 'date-fns';
 
 import type { AdvancedCameraCardView } from '../../config/schema/common/const';
 import type { DateRange } from '../../utils/date/range';
+import type { ViewItem } from '../../view/item';
 import { getTimelineQueryRange } from '../../view/timeline-window';
-import { createLastSpan, type UnifiedQuery } from '../../view/unified-query';
+import {
+  createLastSpan,
+  type QuerySpan,
+  type UnifiedQuery,
+} from '../../view/unified-query';
 import { UnifiedQueryBuilder } from '../../view/unified-query-builder';
 import type { View } from '../../view/view';
 import { doesViewRequireCamera, isViewSupported } from '../../view/view-support';
 import type { CardViewAPI } from '../types';
+import { getViewItemSortKey } from './sort';
+import type { QueryExecutorOptions } from './types';
 
 interface GalleryOrigin {
   view: AdvancedCameraCardView;
@@ -48,31 +55,49 @@ export class ViewTransitionPolicy {
   }
 
   /**
-   * Set the query of a view that asks for a new query, and return whether it
-   * runs a new query or one the user already had.
+   * Set the view's query when `queryType` is `'new'`, and return any options to
+   * run it with.
    */
   public prepareQuery(
     previousView: View | null,
     view: View,
     options: PrepareQueryOptions,
-  ): QueryType {
+  ): QueryExecutorOptions | null {
     const isNewQuery = options.queryType === 'new';
     const originQuery = isNewQuery
       ? this._getOriginQuery(previousView, view, options.folder)
       : null;
     this._removeStaleOrigin(view, isNewQuery);
 
+    if (!isNewQuery) {
+      return null;
+    }
+
+    // A gallery opened from the viewer shows a chunk of results on each side of
+    // the viewer's selected media.
+    const media = this._getViewerSelectedMediaIfGalleryView(previousView, view);
+    const span: QuerySpan | null = media
+      ? {
+          reference: getViewItemSortKey(media),
+          before: options.queryChunkSize,
+          after: options.queryChunkSize,
+        }
+      : null;
+
     // Run the user's earlier query for this view again, so that it keeps what
     // they chose there (e.g. a filter or a subfolder).
     if (originQuery) {
-      view.query = originQuery;
-      return 'existing';
+      view.query = span ? originQuery.cloneWithSpan(span) : originQuery;
+    } else {
+      this._setDefaultQuery(
+        view,
+        span ?? createLastSpan(options.queryChunkSize),
+        options.folder,
+      );
     }
 
-    if (isNewQuery) {
-      this._setDefaultQuery(view, options);
-    }
-    return options.queryType;
+    const id = media?.getID();
+    return id ? { selectResult: { id } } : null;
   }
 
   /**
@@ -106,6 +131,17 @@ export class ViewTransitionPolicy {
       : null;
   }
 
+  // Get the viewer's selected media when the user opens a gallery from the
+  // viewer.
+  private _getViewerSelectedMediaIfGalleryView(
+    previousView: View | null,
+    view: View,
+  ): ViewItem | null {
+    return previousView?.isViewerView() && view.isGalleryView()
+      ? previousView.queryResults?.getSelectedResult() ?? null
+      : null;
+  }
+
   // Remember the gallery that opened the viewer.
   private _setOrigin(previousView: View | null, view: View): void {
     if (previousView?.isGalleryView() && previousView.query && view.isViewerView()) {
@@ -129,7 +165,7 @@ export class ViewTransitionPolicy {
    * Set the view's default query, open its timeline on now, and clear the
    * viewer's seek time.
    */
-  private _setDefaultQuery(view: View, options: PrepareQueryOptions): void {
+  private _setDefaultQuery(view: View, span: QuerySpan, folderID?: string): void {
     const config = this._api.getConfigManager().getConfig();
     const cameraManager = this._api.getCameraManager();
     const foldersManager = this._api.getFoldersManager();
@@ -147,7 +183,6 @@ export class ViewTransitionPolicy {
 
     const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
     const cameraID = view.isGrid() ? undefined : view.camera ?? undefined;
-    const span = createLastSpan(options.queryChunkSize);
     const buildDefaultQuery = (): UnifiedQuery | null =>
       cameraID
         ? builder.buildDefaultCameraQuery(cameraID, { span })
@@ -210,7 +245,7 @@ export class ViewTransitionPolicy {
         break;
       case 'folder':
       case 'folders': {
-        const folder = foldersManager.getFolder(options.folder);
+        const folder = foldersManager.getFolder(folderID);
         query = folder ? builder.buildDefaultFolderQuery(folder.id, { span }) : null;
         break;
       }

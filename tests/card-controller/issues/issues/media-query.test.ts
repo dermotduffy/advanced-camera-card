@@ -16,7 +16,7 @@ const createIssue = (): {
 };
 
 describe('MediaQueryIssue', () => {
-  const retry: QueryRetry = { type: 'new' };
+  const retry: QueryRetry = { type: 'existing' };
 
   it('should have correct key', () => {
     const { issue } = createIssue();

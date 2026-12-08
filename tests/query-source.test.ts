@@ -227,6 +227,55 @@ describe('getItemsPastCursor', () => {
     ).toEqual([]);
   });
 
+  it.each([
+    ['newest-first' as const, ['undated', 'middle', 'oldest']],
+    ['oldest-first' as const, ['newest', 'middle']],
+  ])(
+    'should also keep the item with the ID of an inclusive cursor, %s',
+    (order, expected) => {
+      expect(
+        getNames(
+          getItemsPastCursor(
+            [NEWEST, UNDATED, MIDDLE, OLDEST],
+            getSortKey,
+            { ...cursor, inclusive: true },
+            order,
+          ),
+        ),
+      ).toEqual(expected);
+    },
+  );
+
+  it('should keep the item with the ID of an inclusive cursor among items that start at the same time', () => {
+    const a: Item = { name: 'a', startTime: TIME };
+    const b: Item = { name: 'b', startTime: TIME };
+    const c: Item = { name: 'c', startTime: TIME };
+
+    expect(
+      getNames(
+        getItemsPastCursor(
+          [c, a, b],
+          getSortKey,
+          { ...getSortKey(b), inclusive: true },
+          'oldest-first',
+        ),
+      ),
+    ).toEqual(['c', 'b']);
+  });
+
+  it('should keep only the items after an inclusive cursor when no item has its ID', () => {
+    expect(
+      getNames(
+        getItemsPastCursor(
+          [NEWEST, OLDEST],
+          getSortKey,
+          { ...cursor, inclusive: true },
+          'oldest-first',
+        ),
+      ),
+    ).toEqual(['newest']);
+  });
+
   it('should keep an item without an ID after a cursor without an ID', () => {
     const newer: Item = { name: 'newer', startTime: NEWEST.startTime, id: null };
 

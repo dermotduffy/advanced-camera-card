@@ -39,10 +39,17 @@ export class ViewQueryExecutor {
       allowCached: queryExecutorOptions?.allowCached,
     });
 
-    const queryResults = this._applyResultSelection(
-      new QueryResults({ results: items }),
-      queryExecutorOptions,
-    );
+    const results = new QueryResults({ results: items });
+
+    // By default, the executor selects no result when the span's reference is a
+    // sort key, as the newest result may be far from the key. However,
+    // `_applyResultSelection` below may still select the result at the
+    // reference.
+    const span = view.query.getSpan();
+    if (span && span.reference !== 'last') {
+      results.resetSelectedResult();
+    }
+    const queryResults = this._applyResultSelection(results, queryExecutorOptions);
 
     return queryResults
       ? [
