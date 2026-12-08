@@ -12,7 +12,6 @@ import { actionHandler } from '../../action-handler-directive.js';
 import type { CameraManager } from '../../camera-manager/manager.js';
 import type { FoldersManager } from '../../card-controller/folders/manager.js';
 import type { ViewItemManager } from '../../card-controller/view/item-manager.js';
-import { MergeContextViewModifier } from '../../card-controller/view/modifiers/merge-context.js';
 import { RemoveContextViewModifier } from '../../card-controller/view/modifiers/remove-context.js';
 import type { ViewManagerEpoch } from '../../card-controller/view/types.js';
 import { GalleryController } from '../../components-lib/gallery/controller.js';
@@ -193,14 +192,7 @@ export class AdvancedCameraCardGallery extends LitElement {
             if (ViewItemClassifier.isMedia(item) && this.viewManagerEpoch) {
               navigateToMedia(item, {
                 viewManagerEpoch: this.viewManagerEpoch,
-                modifiers: [
-                  new RemoveContextViewModifier(['timeline', 'mediaViewer']),
-                  new MergeContextViewModifier({
-                    gallery: {
-                      originView: this.viewManagerEpoch.manager.getView()?.view,
-                    },
-                  }),
-                ],
+                modifiers: [new RemoveContextViewModifier(['timeline', 'mediaViewer'])],
               });
             } else if (ViewItemClassifier.isFolder(item)) {
               navigateDownIntoFolder(item, this._getFolderNavigationParameters());

@@ -17,6 +17,7 @@ import type {
   ViewModifier,
 } from './types';
 import { ViewQueryExecutor } from './view-query-executor';
+import { ViewTransitionPolicy } from './view-transition-policy';
 
 interface InternalViewFactoryOptions extends ViewFactoryOptions {
   // Whether this re-runs a query that failed. The error from the failure is
@@ -29,6 +30,7 @@ export class ViewManager implements ViewManagerInterface {
   private _view: View | null = null;
   private _viewFactory: ViewFactory;
   private _viewQueryExecutor: ViewQueryExecutor;
+  private _viewTransitionPolicy: ViewTransitionPolicy;
   private _api: CardViewAPI;
   private _epoch: ViewManagerEpoch = this._createEpoch();
 
@@ -41,11 +43,14 @@ export class ViewManager implements ViewManagerInterface {
     options?: {
       viewFactory?: ViewFactory;
       viewQueryExecutor?: ViewQueryExecutor;
+      viewTransitionPolicy?: ViewTransitionPolicy;
     },
   ) {
     this._api = api;
     this._viewFactory = options?.viewFactory ?? new ViewFactory(api);
     this._viewQueryExecutor = options?.viewQueryExecutor ?? new ViewQueryExecutor(api);
+    this._viewTransitionPolicy =
+      options?.viewTransitionPolicy ?? new ViewTransitionPolicy(api);
   }
 
   public getEpoch(): ViewManagerEpoch {
@@ -170,6 +175,7 @@ export class ViewManager implements ViewManagerInterface {
       return;
     }
     if (view) {
+      this._viewTransitionPolicy.prepareView(this._view, view);
       this._setView(view);
     }
   }
@@ -223,7 +229,7 @@ export class ViewManager implements ViewManagerInterface {
 
   private async _setViewThenModifyAsync(
     viewFactoryFunc: (options?: ViewFactoryOptions) => View | null,
-    queryType: 'new' | 'existing',
+    proposedQueryType: 'new' | 'existing',
     options?: InternalViewFactoryOptions,
   ): Promise<void> {
     if (!this._isAllowedToProposeView()) {
@@ -262,13 +268,16 @@ export class ViewManager implements ViewManagerInterface {
       this._api.getIssueManager().reset('media_query');
     }
 
-    if (this._view && this._shouldAdoptQueryAndResults(initialView)) {
-      initialView.query = this._view.query;
-      initialView.queryResults = this._view.queryResults;
-      this._markViewAsNotLoadingQuery(initialView);
-      this._setView(initialView);
-      return;
-    }
+    const queryExecutorOptions = options?.queryExecutorOptions;
+    const actualQueryType = this._viewTransitionPolicy.prepareQuery(
+      this._view,
+      initialView,
+      {
+        queryType: proposedQueryType,
+        limit: this.getDefaultQueryLimit(),
+        folder: queryExecutorOptions?.folder,
+      },
+    );
 
     // Mark the view as loading with the current value of _updateIndex. This is
     // used to ensure that the loading state is subsequently only removed for
@@ -281,16 +290,13 @@ export class ViewManager implements ViewManagerInterface {
     let viewModifiers: ViewModifier[] | null = null;
     let error: Error | null = null;
     try {
-      viewModifiers =
-        queryType === 'existing'
-          ? await this._viewQueryExecutor.getExistingQueryModifiers(
-              initialView,
-              options?.queryExecutorOptions,
-            )
-          : await this._viewQueryExecutor.getNewQueryModifiers(
-              initialView,
-              options?.queryExecutorOptions,
-            );
+      viewModifiers = await this._viewQueryExecutor.getQueryModifiers(
+        initialView,
+        // A new query skips the cache, so that it shows the latest media.
+        actualQueryType === 'new'
+          ? { allowCached: false, ...queryExecutorOptions }
+          : queryExecutorOptions,
+      );
     } catch (e) {
       error = e as Error;
     }
@@ -321,7 +327,7 @@ export class ViewManager implements ViewManagerInterface {
       }
       this._api.getIssueManager().trigger('media_query', {
         error,
-        retry: { type: queryType, queryExecutorOptions: options?.queryExecutorOptions },
+        retry: { type: actualQueryType, queryExecutorOptions },
       });
       return;
     }
@@ -340,25 +346,6 @@ export class ViewManager implements ViewManagerInterface {
     }
     applyViewModifiers(newView, viewModifiers);
     this._setView(newView);
-  }
-
-  private _shouldAdoptQueryAndResults(newView: View): boolean {
-    // If the user is currently using the viewer, and then switches to the
-    // gallery we make an attempt to keep the query/queryResults the same so
-    // the gallery can be used to click back and forth to the viewer, and the
-    // selected media can be centered in the gallery.
-    //
-    // See: https://github.com/dermotduffy/advanced-camera-card/issues/885
-
-    if (!this._view?.isViewerView() || !newView?.isGalleryView()) {
-      return false;
-    }
-
-    // Check if the viewer came from this gallery type. If they did, we preserve
-    // the query/results to ensure consistency in navigation between media &
-    // gallery.
-    const originView = this._view?.context?.gallery?.originView;
-    return originView === newView.view;
   }
 
   /**

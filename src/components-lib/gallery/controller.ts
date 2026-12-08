@@ -2,7 +2,6 @@ import type { LitElement, ReactiveController } from 'lit';
 
 import type { ViewManagerEpoch } from '../../card-controller/view/types';
 import type { GalleryExtendEvent } from '../../components/gallery/types';
-import type { AdvancedCameraCardView } from '../../config/schema/common/const';
 import {
   thumbnailsControlBaseDefaults,
   type ThumbnailsControlBaseConfig,
@@ -21,18 +20,6 @@ import {
   type ResolvedThumbnailStyle,
 } from '../thumbnail/resolve-style';
 import type { GalleryColumnCountRoundMethod } from './gallery-core-controller';
-
-interface GalleryViewContext {
-  // The gallery view type the user navigated from (when in viewer). Used to
-  // determine if query/results should be preserved when returning.
-  originView?: AdvancedCameraCardView;
-}
-
-declare module 'view' {
-  interface ViewContext {
-    gallery?: GalleryViewContext;
-  }
-}
 
 // The narrowest a media column may be, regardless of the thumbnail size.
 const MEDIA_DETAILS_PANEL_COLUMN_WIDTH_MIN = 250;
