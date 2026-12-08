@@ -24,10 +24,15 @@
   // 1. --advanced-camera-card-border-radius-override (set by JS for performance config)
   // 2. --advanced-camera-card-border-radius (user theme override)
   // 3. --ha-card-border-radius (Home Assistant theme)
-  // 4. 4px (default)
+  // 4. --ha-border-radius-lg (Home Assistant's own ha-card default, so the card
+  //    matches the cards around it when the theme sets no card radius)
+  // 5. 12px (default)
   --advanced-camera-card-border-radius-final: var(
     --advanced-camera-card-border-radius-override,
-    var(--advanced-camera-card-border-radius, var(--ha-card-border-radius, 4px))
+    var(
+      --advanced-camera-card-border-radius,
+      var(--ha-card-border-radius, var(--ha-border-radius-lg, 12px))
+    )
   );
 
   --advanced-camera-card-control-background: var(--app-header-background-color);
