@@ -374,10 +374,10 @@ describe('GalleryController', () => {
         }),
       );
 
-      const extended = controller.extend(ev, 'earlier', { manager });
+      const extended = controller.extend(ev, 'before', { manager });
       await flushPromises();
 
-      expect(manager.setViewWithExtendedQuery).toHaveBeenCalledWith('earlier');
+      expect(manager.setViewWithExtendedQuery).toHaveBeenCalledWith('before');
       expect(ev.detail.resolve).not.toHaveBeenCalled();
 
       finishExtension();
@@ -390,7 +390,7 @@ describe('GalleryController', () => {
       const controller = new GalleryController(createLitElement());
       const ev = createExtendEvent();
 
-      await controller.extend(ev, 'later');
+      await controller.extend(ev, 'after');
 
       expect(ev.detail.resolve).toHaveBeenCalled();
     });

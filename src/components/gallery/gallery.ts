@@ -249,10 +249,10 @@ export class AdvancedCameraCardGallery extends LitElement {
               .extendDown=${true}
               @advanced-camera-card:gallery:extend:up=${(
                 ev: CustomEvent<GalleryExtendEvent>,
-              ) => this._controller.extend(ev, 'later', this.viewManagerEpoch)}
+              ) => this._controller.extend(ev, 'after', this.viewManagerEpoch)}
               @advanced-camera-card:gallery:extend:down=${(
                 ev: CustomEvent<GalleryExtendEvent>,
-              ) => this._controller.extend(ev, 'earlier', this.viewManagerEpoch)}
+              ) => this._controller.extend(ev, 'before', this.viewManagerEpoch)}
             >
               ${this._renderUpFolder()} ${this._renderThumbnails()}
             </advanced-camera-card-gallery-core>`}

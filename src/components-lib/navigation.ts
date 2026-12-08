@@ -3,7 +3,7 @@ import type { FolderQuery } from '../card-controller/folders/types';
 import type { ViewManagerEpoch, ViewModifier } from '../card-controller/view/types';
 import { localize } from '../localize/localize';
 import { ViewFolder, type ViewMedia } from '../view/item';
-import type { UnifiedQuery } from '../view/unified-query';
+import { createLastSpan, type UnifiedQuery } from '../view/unified-query';
 import type { UnifiedQueryBuilder } from '../view/unified-query-builder';
 
 export interface FolderNavigationParamaters {
@@ -43,7 +43,7 @@ const setFolderView = (
       params: {
         query: options.builder.buildFolderQuery(
           folderQuery,
-          manager.getDefaultQueryLimit(),
+          createLastSpan(manager.getQueryChunkSize()),
         ),
       },
     })

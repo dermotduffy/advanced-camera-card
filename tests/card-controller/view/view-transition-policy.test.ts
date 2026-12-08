@@ -7,7 +7,7 @@ import { ViewTransitionPolicy } from '../../../src/card-controller/view/view-tra
 import type { AdvancedCameraCardView } from '../../../src/config/schema/common/const';
 import { MEDIA_CHUNK_SIZE_DEFAULT } from '../../../src/const';
 import { QuerySource } from '../../../src/query-source';
-import { UnifiedQuery } from '../../../src/view/unified-query';
+import { createLastSpan, UnifiedQuery } from '../../../src/view/unified-query';
 import type { View } from '../../../src/view/view';
 import {
   createCameraManager,
@@ -27,11 +27,11 @@ import { createPopulatedAPI } from './test-utils';
 const prepareNewQuery = (
   api: CardController,
   view: View,
-  options?: { limit?: number; folder?: string },
+  options?: { queryChunkSize?: number; folder?: string },
 ): 'new' | 'existing' =>
   new ViewTransitionPolicy(api).prepareQuery(null, view, {
     queryType: 'new',
-    limit: options?.limit ?? MEDIA_CHUNK_SIZE_DEFAULT,
+    queryChunkSize: options?.queryChunkSize ?? MEDIA_CHUNK_SIZE_DEFAULT,
     folder: options?.folder,
   });
 
@@ -444,12 +444,12 @@ describe('ViewTransitionPolicy', () => {
         expect(view.query?.getAllCameraIDs().size).toBeGreaterThan(0);
       });
 
-      it('should limit the query to the limit given', () => {
+      it('should query the last chunk of results', () => {
         const view = createView({ view: 'clips', camera: 'camera.office' });
 
-        prepareNewQuery(createPopulatedAPI(), view, { limit: 42 });
+        prepareNewQuery(createPopulatedAPI(), view, { queryChunkSize: 42 });
 
-        expect(view.query?.getLimit()).toBe(42);
+        expect(view.query?.getSpan()).toEqual(createLastSpan(42));
       });
     });
 
@@ -515,7 +515,9 @@ describe('ViewTransitionPolicy', () => {
           prepareNewQuery(api, view);
 
           expect(view.query?.getFolderQueries().length).toBeGreaterThan(0);
-          expect(view.query?.getLimit()).toBe(MEDIA_CHUNK_SIZE_DEFAULT);
+          expect(view.query?.getSpan()).toEqual(
+            createLastSpan(MEDIA_CHUNK_SIZE_DEFAULT),
+          );
         },
       );
 
@@ -583,7 +585,7 @@ describe('ViewTransitionPolicy', () => {
     ): 'new' | 'existing' =>
       new ViewTransitionPolicy(createPopulatedAPI()).prepareQuery(previousView, view, {
         queryType: options?.queryType ?? 'new',
-        limit: MEDIA_CHUNK_SIZE_DEFAULT,
+        queryChunkSize: MEDIA_CHUNK_SIZE_DEFAULT,
         folder: options?.folder,
       });
 

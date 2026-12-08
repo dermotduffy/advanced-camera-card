@@ -74,7 +74,7 @@ export interface ViewManagerInterface {
   hasView(): boolean;
   reset(): void;
 
-  getDefaultQueryLimit(): number;
+  getQueryChunkSize(): number;
 
   canSetViewDefault(): boolean;
   setViewDefault(options?: ViewFactoryOptions): void;

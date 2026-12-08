@@ -77,11 +77,11 @@ export class ViewQueryExecutor {
       view.query,
       results,
       direction,
-      this.getDefaultQueryLimit(),
+      this.getQueryChunkSize(),
       {
-        // A fetch of later media reaches the present, so is made fresh: a cache
-        // filled earlier cannot hold media that has arrived since.
-        allowCached: direction === 'earlier',
+        // A fetch after the shown results reaches the newest media, so is made
+        // fresh: a cache filled earlier cannot hold media that has arrived since.
+        allowCached: direction === 'before',
       },
     );
 
@@ -123,7 +123,7 @@ export class ViewQueryExecutor {
     return queryResults;
   }
 
-  public getDefaultQueryLimit(): number {
+  public getQueryChunkSize(): number {
     return (
       this._api.getConfigManager().getConfig()?.performance?.features
         ?.media_chunk_size ?? MEDIA_CHUNK_SIZE_DEFAULT

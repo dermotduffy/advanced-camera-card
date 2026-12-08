@@ -100,13 +100,13 @@ describe('getFurthestItem', () => {
   const latest = createMedia('latest', '2026-11-30T10:00:00');
 
   it.each([
-    ['earlier' as const, earliest],
-    ['later' as const, latest],
+    ['before' as const, earliest],
+    ['after' as const, latest],
   ])('should return the furthest %s item', (direction, expected) => {
     expect(getFurthestItem([middle, latest, earliest], direction)).toBe(expected);
   });
 
   it('should return null without items', () => {
-    expect(getFurthestItem([], 'earlier')).toBeNull();
+    expect(getFurthestItem([], 'before')).toBeNull();
   });
 });

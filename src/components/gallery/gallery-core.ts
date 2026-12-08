@@ -59,13 +59,13 @@ export class AdvancedCameraCardGalleryCore extends LitElement {
 
   // Top loader: A progress indicator is shown across the top of the gallery if
   // the user is _already_ at the top of the gallery and scrolls upwards. This
-  // attempts to fetch new content from "later" (more recently) than the current
-  // query. This is hidden by default.
+  // attempts to fetch content "after" the current query. This is hidden by
+  // default.
   @state()
   private _showLoaderTop = false;
 
   // Bottom loader: A progress indicator shown across the bottom of the gallery
-  // while content from "earlier" than the current query is fetched. It is
+  // while content "before" the current query is fetched. It is
   // shown inside the bottom sentinel, the element after the grid whose coming
   // into view starts the fetch.
   @state()

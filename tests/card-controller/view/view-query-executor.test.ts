@@ -7,7 +7,7 @@ import type { PerformanceConfig } from '../../../src/config/schema/performance';
 import { MEDIA_CHUNK_SIZE_DEFAULT } from '../../../src/const';
 import { QuerySource } from '../../../src/query-source';
 import { QueryResults } from '../../../src/view/query-results';
-import { UnifiedQuery } from '../../../src/view/unified-query';
+import { createLastSpan, UnifiedQuery } from '../../../src/view/unified-query';
 import { View } from '../../../src/view/view';
 import { createConfig, createPerformanceConfig } from '../../config/test-utils';
 import { createCardAPI } from '../../test-utils';
@@ -201,7 +201,10 @@ describe('ViewQueryExecutor', () => {
     const createViewWithResults = (results: TestViewMedia[]): View =>
       createView({
         view: 'clips',
-        query: new UnifiedQuery({ nodes: [createEventQuery('camera')], limit: 50 }),
+        query: new UnifiedQuery({
+          nodes: [createEventQuery('camera')],
+          span: createLastSpan(50),
+        }),
         queryResults: new QueryResults({ results, selectedIndex: 0 }),
       });
 
@@ -211,7 +214,7 @@ describe('ViewQueryExecutor', () => {
       expect(
         await new ViewQueryExecutor(api).getExtendedQueryModifiers(
           createView({ queryResults: new QueryResults({ results: [] }) }),
-          'earlier',
+          'before',
         ),
       ).toBeNull();
       expect(api.getCameraManager().executeMediaQueries).not.toHaveBeenCalled();
@@ -223,7 +226,7 @@ describe('ViewQueryExecutor', () => {
       expect(
         await new ViewQueryExecutor(api).getExtendedQueryModifiers(
           createView({ query: new UnifiedQuery() }),
-          'earlier',
+          'before',
         ),
       ).toBeNull();
       expect(api.getCameraManager().executeMediaQueries).not.toHaveBeenCalled();
@@ -236,7 +239,7 @@ describe('ViewQueryExecutor', () => {
       expect(
         await new ViewQueryExecutor(api).getExtendedQueryModifiers(
           createViewWithResults([createMedia('shown', '2026-11-30T10:00:00')]),
-          'earlier',
+          'before',
         ),
       ).toBeNull();
     });
@@ -250,12 +253,14 @@ describe('ViewQueryExecutor', () => {
 
       const modifiers = await new ViewQueryExecutor(api).getExtendedQueryModifiers(
         view,
-        'later',
+        'after',
       );
       applyViewModifiers(view, modifiers);
 
       expect(view.query?.getMediaQueries()).toEqual([createEventQuery('camera')]);
-      expect(view.query?.getLimit()).toBe(50 + MEDIA_CHUNK_SIZE_DEFAULT);
+      expect(view.query?.getSpan()).toEqual(
+        createLastSpan(50 + MEDIA_CHUNK_SIZE_DEFAULT),
+      );
       expect(view.queryResults?.getResults()).toEqual([shown, newer]);
 
       // The selection stays on the media that was selected, not the newest.
@@ -263,8 +268,8 @@ describe('ViewQueryExecutor', () => {
     });
 
     it.each([
-      ['earlier' as const, true],
-      ['later' as const, false],
+      ['before' as const, true],
+      ['after' as const, false],
     ])('should fetch %s media with allowCached %s', async (direction, allowCached) => {
       const api = createPopulatedAPI();
       vi.mocked(api.getCameraManager().executeMediaQueries).mockResolvedValue(null);
@@ -283,7 +288,7 @@ describe('ViewQueryExecutor', () => {
     });
   });
 
-  describe('getDefaultQueryLimit', () => {
+  describe('getQueryChunkSize', () => {
     it('should use the configured media chunk size', () => {
       const api = createCardAPI();
       vi.mocked(api.getConfigManager().getConfig).mockReturnValue({
@@ -291,7 +296,7 @@ describe('ViewQueryExecutor', () => {
         performance: createPerformanceConfig({ features: { media_chunk_size: 42 } }),
       });
 
-      expect(new ViewQueryExecutor(api).getDefaultQueryLimit()).toBe(42);
+      expect(new ViewQueryExecutor(api).getQueryChunkSize()).toBe(42);
     });
 
     it('should use the default chunk size without a performance config', () => {
@@ -301,7 +306,7 @@ describe('ViewQueryExecutor', () => {
         performance: undefined as unknown as PerformanceConfig,
       });
 
-      expect(new ViewQueryExecutor(api).getDefaultQueryLimit()).toBe(
+      expect(new ViewQueryExecutor(api).getQueryChunkSize()).toBe(
         MEDIA_CHUNK_SIZE_DEFAULT,
       );
     });

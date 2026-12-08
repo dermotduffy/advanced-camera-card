@@ -75,8 +75,8 @@ export class ViewManager implements ViewManagerInterface {
     }
   }
 
-  public getDefaultQueryLimit(): number {
-    return this._viewQueryExecutor.getDefaultQueryLimit();
+  public getQueryChunkSize(): number {
+    return this._viewQueryExecutor.getQueryChunkSize();
   }
 
   // Whether a default view will be built at all. A view-creation request made
@@ -274,7 +274,7 @@ export class ViewManager implements ViewManagerInterface {
       initialView,
       {
         queryType: proposedQueryType,
-        limit: this.getDefaultQueryLimit(),
+        queryChunkSize: this.getQueryChunkSize(),
         folder: queryExecutorOptions?.folder,
       },
     );

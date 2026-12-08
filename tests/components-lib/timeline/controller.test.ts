@@ -28,7 +28,11 @@ import type {
 } from '../../../src/config/schema/common/controls/timeline';
 import { ViewMediaType, type ViewMedia } from '../../../src/view/item';
 import { QueryResults } from '../../../src/view/query-results';
-import { UnifiedQuery } from '../../../src/view/unified-query';
+import {
+  createLastSpan,
+  UnifiedQuery,
+  type QuerySpan,
+} from '../../../src/view/unified-query';
 import { createCameraManager, createStore } from '../../camera-manager/test-utils';
 import { createHASS, stubDateTimeLocale, stubMatchMedia } from '../../test-utils';
 import { createReviewQuery, createView, TestViewMedia } from '../../view/test-utils';
@@ -79,7 +83,7 @@ const createHarness = async (options?: {
   media?: ViewMedia[];
   mini?: boolean;
   style?: 'ribbon' | 'stack';
-  limit?: number;
+  span?: QuerySpan;
   loading?: boolean;
 }): Promise<TestHarness> => {
   stubMatchMedia().mockReturnValue({ matches: true });
@@ -112,7 +116,7 @@ const createHarness = async (options?: {
 
   const query = new UnifiedQuery({
     nodes: [createReviewQuery(CAMERA_ID)],
-    limit: options?.limit,
+    span: options?.span,
   });
 
   const controller = new TimelineController(new TimelineControllerTestHost());
@@ -465,8 +469,8 @@ describe('TimelineController', () => {
     });
   });
 
-  it("should fetch every item in the timeline window, even when the view's query has a limit", async () => {
-    const harness = await createHarness({ limit: 50 });
+  it("should fetch every item in the timeline window, even when the view's query has a span", async () => {
+    const harness = await createHarness({ span: createLastSpan(50) });
 
     const queries = vi
       .mocked(harness.cameraManager.executeMediaQueries)
@@ -491,6 +495,24 @@ describe('TimelineController', () => {
         harness.manager.setViewByParametersWithExistingQuery,
       ).not.toHaveBeenCalled();
     });
+  });
+
+  it("should fetch the media of a window the user pans to even when the view's query has a span", async () => {
+    const harness = await createHarness({ span: createLastSpan(50) });
+
+    // The view's results are recent enough to reuse.
+    vi.mocked(harness.cameraManager.areMediaQueriesResultsFresh).mockReturnValue(true);
+    expect(harness.manager.setViewByParametersWithExistingQuery).not.toHaveBeenCalled();
+
+    harness.trigger('rangechanged', {
+      ...WINDOW,
+      byUser: true,
+      event: new Event('pointerup'),
+    });
+
+    await vi.waitFor(() =>
+      expect(harness.manager.setViewByParametersWithExistingQuery).toHaveBeenCalled(),
+    );
   });
 
   describe('should handle a click on an item', () => {

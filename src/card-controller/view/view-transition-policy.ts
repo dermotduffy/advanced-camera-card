@@ -3,7 +3,7 @@ import { sub } from 'date-fns';
 import type { AdvancedCameraCardView } from '../../config/schema/common/const';
 import type { DateRange } from '../../utils/date/range';
 import { getTimelineQueryRange } from '../../view/timeline-window';
-import type { UnifiedQuery } from '../../view/unified-query';
+import { createLastSpan, type UnifiedQuery } from '../../view/unified-query';
 import { UnifiedQueryBuilder } from '../../view/unified-query-builder';
 import type { View } from '../../view/view';
 import { doesViewRequireCamera, isViewSupported } from '../../view/view-support';
@@ -30,8 +30,8 @@ type QueryType = 'new' | 'existing';
 interface PrepareQueryOptions {
   queryType: QueryType;
 
-  // The number of items a new query fetches.
-  limit: number;
+  // The number of results in each chunk of a new query.
+  queryChunkSize: number;
 
   // The folder a new folder query refers to (default: first folder).
   folder?: string;
@@ -147,11 +147,11 @@ export class ViewTransitionPolicy {
 
     const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
     const cameraID = view.isGrid() ? undefined : view.camera ?? undefined;
-    const limit = options.limit;
+    const span = createLastSpan(options.queryChunkSize);
     const buildDefaultQuery = (): UnifiedQuery | null =>
       cameraID
-        ? builder.buildDefaultCameraQuery(cameraID, { limit })
-        : builder.buildDefaultQuery({ limit });
+        ? builder.buildDefaultCameraQuery(cameraID, { span })
+        : builder.buildDefaultQuery({ span });
 
     // Timeline opens on "now".
     //  - See: https://github.com/dermotduffy/advanced-camera-card/issues/1301
@@ -189,7 +189,7 @@ export class ViewTransitionPolicy {
         query = builder.buildCameraMediaQuery('events', {
           cameraID,
           eventsSubtype: 'clips',
-          limit,
+          span,
         });
         break;
       case 'snapshot':
@@ -197,21 +197,21 @@ export class ViewTransitionPolicy {
         query = builder.buildCameraMediaQuery('events', {
           cameraID,
           eventsSubtype: 'snapshots',
-          limit,
+          span,
         });
         break;
       case 'recording':
       case 'recordings':
-        query = builder.buildCameraMediaQuery('recordings', { cameraID, limit });
+        query = builder.buildCameraMediaQuery('recordings', { cameraID, span });
         break;
       case 'review':
       case 'reviews':
-        query = builder.buildCameraMediaQuery('reviews', { cameraID, limit });
+        query = builder.buildCameraMediaQuery('reviews', { cameraID, span });
         break;
       case 'folder':
       case 'folders': {
         const folder = foldersManager.getFolder(options.folder);
-        query = folder ? builder.buildDefaultFolderQuery(folder.id, { limit }) : null;
+        query = folder ? builder.buildDefaultFolderQuery(folder.id, { span }) : null;
         break;
       }
     }

@@ -200,13 +200,13 @@ it('should reset view', () => {
   expect(manager.hasView()).toBeFalsy();
 });
 
-it('should get the default query limit from the query executor', () => {
+it('should get the chunk size from the query executor', () => {
   const viewQueryExecutor = mock<ViewQueryExecutor>();
-  viewQueryExecutor.getDefaultQueryLimit.mockReturnValue(42);
+  viewQueryExecutor.getQueryChunkSize.mockReturnValue(42);
 
   const manager = new ViewManager(createCardAPI(), { viewQueryExecutor });
 
-  expect(manager.getDefaultQueryLimit()).toBe(42);
+  expect(manager.getQueryChunkSize()).toBe(42);
 });
 
 describe('should not set view without cameras being initialized', () => {
@@ -764,7 +764,7 @@ describe('should extend the query', () => {
     const viewQueryExecutor = mock<ViewQueryExecutor>();
     const manager = new ViewManager(createInitializedCardAPI(), { viewQueryExecutor });
 
-    await manager.setViewWithExtendedQuery('earlier');
+    await manager.setViewWithExtendedQuery('before');
 
     expect(viewQueryExecutor.getExtendedQueryModifiers).not.toHaveBeenCalled();
   });
@@ -781,7 +781,7 @@ describe('should extend the query', () => {
     });
     manager.setViewDefault();
 
-    await manager.setViewWithExtendedQuery('earlier');
+    await manager.setViewWithExtendedQuery('before');
 
     expect(viewQueryExecutor.getExtendedQueryModifiers).not.toHaveBeenCalled();
   });
@@ -794,11 +794,11 @@ describe('should extend the query', () => {
       new SetQueryViewModifier({ query, queryResults }),
     ]);
 
-    await manager.setViewWithExtendedQuery('earlier');
+    await manager.setViewWithExtendedQuery('before');
 
     expect(viewQueryExecutor.getExtendedQueryModifiers).toHaveBeenCalledWith(
       expect.anything(),
-      'earlier',
+      'before',
     );
     expect(manager.getView()?.query).toBe(query);
     expect(manager.getView()?.queryResults).toBe(queryResults);
@@ -809,7 +809,7 @@ describe('should extend the query', () => {
     const { api, manager, viewQueryExecutor, results } = createManagerWithResults();
     viewQueryExecutor.getExtendedQueryModifiers.mockResolvedValue(null);
 
-    await manager.setViewWithExtendedQuery('later');
+    await manager.setViewWithExtendedQuery('after');
 
     expect(manager.getView()?.queryResults?.getResults()).toBe(results);
     expect(api.getIssueManager().reset).toHaveBeenCalledWith('media_query');
@@ -820,11 +820,11 @@ describe('should extend the query', () => {
     const error = new Error('extension failed');
     viewQueryExecutor.getExtendedQueryModifiers.mockRejectedValue(error);
 
-    await manager.setViewWithExtendedQuery('later');
+    await manager.setViewWithExtendedQuery('after');
 
     expect(api.getIssueManager().trigger).toHaveBeenCalledWith('media_query', {
       error,
-      retry: { type: 'extend', direction: 'later' },
+      retry: { type: 'extend', direction: 'after' },
     });
     expect(api.getIssueManager().reset).not.toHaveBeenCalledWith('media_query');
     expect(manager.getView()?.queryResults?.getResults()).toBe(results);
@@ -858,7 +858,7 @@ describe('should extend the query', () => {
         ];
       });
 
-      await manager.setViewWithExtendedQuery('earlier');
+      await manager.setViewWithExtendedQuery('before');
 
       expect(manager.getView()?.queryResults).toBe(otherResults);
       expect(api.getIssueManager().reset).not.toHaveBeenCalled();
@@ -872,7 +872,7 @@ describe('should extend the query', () => {
         throw new Error('extension failed');
       });
 
-      await manager.setViewWithExtendedQuery('earlier');
+      await manager.setViewWithExtendedQuery('before');
 
       expect(api.getIssueManager().trigger).not.toHaveBeenCalled();
     });
@@ -897,11 +897,11 @@ describe('should retry a failed query', () => {
     });
     manager.setViewDefault();
 
-    await manager.setViewWithRetriedQuery({ type: 'extend', direction: 'later' });
+    await manager.setViewWithRetriedQuery({ type: 'extend', direction: 'after' });
 
     expect(viewQueryExecutor.getExtendedQueryModifiers).toHaveBeenCalledWith(
       expect.anything(),
-      'later',
+      'after',
     );
     expect(viewQueryExecutor.getQueryModifiers).not.toHaveBeenCalled();
   });
@@ -1402,12 +1402,12 @@ describe('should prepare views with the view transition policy', () => {
     );
   });
 
-  it('should prepare a query with the default limit and the folder given', async () => {
+  it('should prepare a query with the chunk size and the folder given', async () => {
     const view = createView();
     const viewFactory = mock<ViewFactory>();
     viewFactory.getViewByParameters.mockReturnValue(view);
     const viewQueryExecutor = mock<ViewQueryExecutor>();
-    viewQueryExecutor.getDefaultQueryLimit.mockReturnValue(42);
+    viewQueryExecutor.getQueryChunkSize.mockReturnValue(42);
     viewQueryExecutor.getQueryModifiers.mockResolvedValue(null);
     const viewTransitionPolicy = mock<ViewTransitionPolicy>();
     viewTransitionPolicy.prepareQuery.mockReturnValue('new');
@@ -1423,7 +1423,7 @@ describe('should prepare views with the view transition policy', () => {
 
     expect(viewTransitionPolicy.prepareQuery).toHaveBeenCalledWith(null, view, {
       queryType: 'new',
-      limit: 42,
+      queryChunkSize: 42,
       folder: 'office',
     });
   });
