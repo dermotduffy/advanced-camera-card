@@ -22,10 +22,13 @@ describe('CachedValueController', () => {
 
   it('should not restart timer on hostUpdate if not connected', () => {
     const host = mock<ReactiveControllerHost & HTMLElement>();
-    const callback = vi.fn().mockReturnValue(42);
+    const calculateValue = vi.fn().mockReturnValue(42);
     let refreshSeconds: number | null = 10;
 
-    const controller = createController(host, () => refreshSeconds, callback);
+    const controller = createController(host, {
+      getTimerSeconds: () => refreshSeconds,
+      calculateValue,
+    });
 
     Object.defineProperty(host, 'isConnected', { get: () => false });
 
@@ -36,10 +39,13 @@ describe('CachedValueController', () => {
 
   it('should not restart timer if unchanged on hostUpdate', () => {
     const host = mock<ReactiveControllerHost & HTMLElement>();
-    const callback = vi.fn().mockReturnValue(42);
+    const calculateValue = vi.fn().mockReturnValue(42);
     const refreshSeconds: number | null = 10;
 
-    const controller = createController(host, () => refreshSeconds, callback);
+    const controller = createController(host, {
+      getTimerSeconds: () => refreshSeconds,
+      calculateValue,
+    });
 
     Object.defineProperty(host, 'isConnected', { get: () => true });
 
@@ -56,60 +62,63 @@ describe('CachedValueController', () => {
 
   it('should construct', () => {
     const host = mock<ReactiveControllerHost & HTMLElement>();
-    const callback = vi.fn();
-    const controller = createController(host, () => 10, callback);
+    const controller = createController(host, {
+      getTimerSeconds: () => 10,
+      calculateValue: vi.fn(),
+    });
 
     expect(controller).toBeTruthy();
   });
 
   it('should have timer', () => {
     const host = mock<ReactiveControllerHost & HTMLElement>();
-    const callback = vi.fn();
-    const startCallback = vi.fn();
-    const stopCallback = vi.fn();
+    const calculateValue = vi.fn();
+    const onTimerStart = vi.fn();
+    const onTimerStop = vi.fn();
 
     vi.useFakeTimers();
 
-    const controller = createController(
-      host,
-      () => 10,
-      callback,
-      startCallback,
-      stopCallback,
-    );
+    const controller = createController(host, {
+      getTimerSeconds: () => 10,
+      calculateValue,
+      onTimerStart,
+      onTimerStop,
+    });
 
     controller.startTimer();
-    expect(startCallback).toHaveBeenCalled();
+    expect(onTimerStart).toHaveBeenCalled();
 
-    callback.mockReturnValue(3);
+    calculateValue.mockReturnValue(3);
     vi.runOnlyPendingTimers();
-    expect(callback).toHaveBeenCalled();
+    expect(calculateValue).toHaveBeenCalled();
     expect(host.requestUpdate).toHaveBeenCalled();
     expect(controller.getValue()).toBe(3);
 
-    callback.mockReturnValue(4);
+    calculateValue.mockReturnValue(4);
     vi.runOnlyPendingTimers();
-    expect(callback).toHaveBeenCalled();
+    expect(calculateValue).toHaveBeenCalled();
     expect(host.requestUpdate).toHaveBeenCalled();
     expect(controller.getValue()).toBe(4);
 
     expect(controller.hasTimer()).toBeTruthy();
 
     controller.stopTimer();
-    expect(stopCallback).toHaveBeenCalled();
+    expect(onTimerStop).toHaveBeenCalled();
 
-    callback.mockReset();
+    calculateValue.mockReset();
     vi.runOnlyPendingTimers();
-    expect(callback).not.toHaveBeenCalled();
+    expect(calculateValue).not.toHaveBeenCalled();
   });
 
   it('should clear value', () => {
     const host = mock<ReactiveControllerHost & HTMLElement>();
-    const callback = vi.fn().mockReturnValue(42);
 
     vi.useFakeTimers();
 
-    const controller = createController(host, () => 10, callback);
+    const controller = createController(host, {
+      getTimerSeconds: () => 10,
+      calculateValue: vi.fn().mockReturnValue(42),
+    });
     controller.startTimer();
 
     vi.runOnlyPendingTimers();
@@ -119,82 +128,139 @@ describe('CachedValueController', () => {
     expect(controller.getValue()).toBeNull();
   });
 
+  it('should record when the value was last updated', () => {
+    const host = mock<ReactiveControllerHost & HTMLElement>();
+
+    vi.useFakeTimers({ now: new Date('2026-12-07T15:58:18Z') });
+
+    const controller = createController(host, {
+      getTimerSeconds: () => null,
+      calculateValue: vi.fn().mockReturnValue(42),
+    });
+    expect(controller.getUpdateTime()).toBeNull();
+
+    controller.updateValue();
+    expect(controller.getUpdateTime()).toEqual(new Date('2026-12-07T15:58:18Z'));
+
+    vi.advanceTimersByTime(5000);
+    controller.updateValue();
+    expect(controller.getUpdateTime()).toEqual(new Date('2026-12-07T15:58:23Z'));
+  });
+
+  it('should forget the update time when the value is cleared', () => {
+    const host = mock<ReactiveControllerHost & HTMLElement>();
+    const controller = createController(host, {
+      getTimerSeconds: () => null,
+      calculateValue: vi.fn().mockReturnValue(42),
+    });
+
+    controller.updateValue();
+    controller.clearValue();
+
+    expect(controller.getUpdateTime()).toBeNull();
+  });
+
   it('should connect and disconnect host', () => {
     const host = mock<ReactiveControllerHost & HTMLElement>();
-    const callback = vi.fn().mockReturnValue(43);
-    const startCallback = vi.fn();
-    const stopCallback = vi.fn();
+    const onTimerStart = vi.fn();
+    const onTimerStop = vi.fn();
 
-    const controller = createController(
-      host,
-      () => 10,
-      callback,
-      startCallback,
-      stopCallback,
-    );
+    const controller = createController(host, {
+      getTimerSeconds: () => 10,
+      calculateValue: vi.fn().mockReturnValue(43),
+      onTimerStart,
+      onTimerStop,
+    });
 
     controller.hostConnected();
     expect(controller.getValue()).equal(43);
-    expect(startCallback).toHaveBeenCalled();
+    expect(onTimerStart).toHaveBeenCalled();
     expect(host.requestUpdate).toHaveBeenCalled();
 
     controller.hostDisconnected();
     expect(controller.getValue()).toBeNull();
-    expect(stopCallback).toHaveBeenCalled();
+    expect(onTimerStop).toHaveBeenCalled();
   });
 
-  it('should call timer tick callback on each tick before updateValue', () => {
+  it('should call timer refresh callback on each timer refresh before updateValue', () => {
     const host = mock<ReactiveControllerHost & HTMLElement>();
-    const callback = vi.fn().mockReturnValue('value');
-    const tickCallback = vi.fn();
+    const calculateValue = vi.fn().mockReturnValue('value');
+    const onTimerRefresh = vi.fn();
 
     vi.useFakeTimers();
 
-    const controller = createController(
-      host,
-      () => 5,
-      callback,
-      undefined,
-      undefined,
-      tickCallback,
-    );
+    const controller = createController(host, {
+      getTimerSeconds: () => 5,
+      calculateValue,
+      onTimerRefresh,
+    });
 
     controller.startTimer();
 
     vi.runOnlyPendingTimers();
-    expect(tickCallback).toHaveBeenCalledTimes(1);
-    expect(callback).toHaveBeenCalledTimes(1);
+    expect(onTimerRefresh).toHaveBeenCalledTimes(1);
+    expect(calculateValue).toHaveBeenCalledTimes(1);
 
     vi.runOnlyPendingTimers();
-    expect(tickCallback).toHaveBeenCalledTimes(2);
-    expect(callback).toHaveBeenCalledTimes(2);
+    expect(onTimerRefresh).toHaveBeenCalledTimes(2);
+    expect(calculateValue).toHaveBeenCalledTimes(2);
   });
 
-  it('should not call timerTickCallback on manual updateValue', () => {
+  it('should not call timer refresh callback on manual updateValue', () => {
     const host = mock<ReactiveControllerHost & HTMLElement>();
-    const callback = vi.fn().mockReturnValue('value');
-    const tickCallback = vi.fn();
+    const calculateValue = vi.fn().mockReturnValue('value');
+    const onTimerRefresh = vi.fn();
 
-    const controller = createController(
-      host,
-      () => 5,
-      callback,
-      undefined,
-      undefined,
-      tickCallback,
-    );
+    const controller = createController(host, {
+      getTimerSeconds: () => 5,
+      calculateValue,
+      onTimerRefresh,
+    });
 
     controller.updateValue();
-    expect(callback).toHaveBeenCalledTimes(1);
-    expect(tickCallback).not.toHaveBeenCalled();
+    expect(calculateValue).toHaveBeenCalledTimes(1);
+    expect(onTimerRefresh).not.toHaveBeenCalled();
+  });
+
+  it('should not update the value or call the timer refresh callback on a skipped timer refresh', () => {
+    const host = mock<ReactiveControllerHost & HTMLElement>();
+    const calculateValue = vi.fn().mockReturnValue('first');
+    const onTimerRefresh = vi.fn();
+    let skip = false;
+
+    vi.useFakeTimers();
+
+    const controller = createController(host, {
+      getTimerSeconds: () => 5,
+      calculateValue,
+      onTimerRefresh,
+      shouldSkipTimerRefresh: () => skip,
+    });
+    controller.hostConnected();
+
+    skip = true;
+    calculateValue.mockReturnValue('second');
+    vi.runOnlyPendingTimers();
+
+    expect(controller.getValue()).toBe('first');
+    expect(onTimerRefresh).not.toHaveBeenCalled();
+
+    skip = false;
+    vi.runOnlyPendingTimers();
+
+    expect(controller.getValue()).toBe('second');
+    expect(onTimerRefresh).toHaveBeenCalledTimes(1);
   });
 
   it('should restart timer with new interval on hostUpdate', () => {
     const host = mock<ReactiveControllerHost & HTMLElement>();
-    const callback = vi.fn().mockReturnValue(42);
+    const calculateValue = vi.fn().mockReturnValue(42);
     let refreshSeconds: number | null = null;
 
-    const controller = createController(host, () => refreshSeconds, callback);
+    const controller = createController(host, {
+      getTimerSeconds: () => refreshSeconds,
+      calculateValue,
+    });
 
     vi.useFakeTimers();
     Object.defineProperty(host, 'isConnected', { get: () => true });
@@ -207,12 +273,12 @@ describe('CachedValueController', () => {
     // Timer should have been restarted. Fast forward 15 seconds. If it didn't
     // restart, it would fire at 10 seconds. Since it restarted at 20 seconds,
     // it shouldn't fire at 15 seconds.
-    callback.mockClear();
+    calculateValue.mockClear();
     vi.advanceTimersByTime(15 * 1000);
-    expect(callback).not.toHaveBeenCalled();
+    expect(calculateValue).not.toHaveBeenCalled();
 
     vi.advanceTimersByTime(5 * 1000);
-    expect(callback).toHaveBeenCalled();
+    expect(calculateValue).toHaveBeenCalled();
 
     // Now set it to null -> stops timer
     refreshSeconds = null;
