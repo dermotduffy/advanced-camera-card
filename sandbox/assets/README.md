@@ -1,6 +1,6 @@
 # Assets
 
-Recorded video the stack plays as a camera, so Frigate has people to detect.
+Recorded video the sandbox plays as a camera, so Frigate has people to detect.
 
 ## `stairwell.mp4`
 
@@ -97,7 +97,7 @@ EOF
 ffmpeg $inputs \
   -filter_complex "${filters}${streams}concat=n=$n:v=1:a=0[out]" -map '[out]' \
   -c:v libx264 -preset slow -crf 36 -g 20 -bf 0 -pix_fmt yuv420p \
-  -movflags +faststart -y tests/e2e/stack/assets/stairwell.mp4
+  -movflags +faststart -y sandbox/assets/stairwell.mp4
 ```
 
 ## Finding more events

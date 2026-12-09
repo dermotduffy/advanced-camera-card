@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# Runs the end-to-end tests, or removes a stack that was left behind:
+# Runs the end-to-end tests, or removes a sandbox that was left behind:
 #
 #   e2e-test.sh run [Playwright arguments]
 #   e2e-test.sh down
@@ -8,12 +8,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# Each worktree gets its own stack, so a run in one worktree can't replace the
-# containers of a run in another. Docker accepts only lowercase letters, digits,
-# dashes and underscores in the name.
-WORKTREE="$(basename "$PWD")"
-WORKTREE="${WORKTREE,,}"
-readonly PROJECT="acc-e2e-test-${WORKTREE//[^a-z0-9_-]/-}"
+PROJECT="$(sandbox/project-name.sh e2e-test)"
+readonly PROJECT
 
 # Playwright only runs browsers built for its own version, so the runner image
 # starts from Playwright's image of the installed version.
@@ -21,8 +17,7 @@ PLAYWRIGHT_VERSION="$(node -p "require('./node_modules/playwright/package.json')
 export PLAYWRIGHT_VERSION
 
 readonly COMPOSE=(
-  docker compose --file tests/e2e/stack/compose.yml --project-name "$PROJECT"
-  --profile runner
+  docker compose --file tests/e2e/compose.yml --project-name "$PROJECT"
 )
 
 run() {
@@ -40,12 +35,10 @@ run() {
     "${COMPOSE[@]}" build
   fi
 
-  # Removing the stack when the run ends, even on Ctrl-C. A new stack adds only
-  # seconds to the next run.
+  # Remove the sandbox when the run ends or is interrupted.
   trap down EXIT
 
   scripts/e2e/seed-frigate.sh start "$PROJECT"
-  "${COMPOSE[@]}" --progress quiet up --detach home-assistant
 
   local STATUS=0
 

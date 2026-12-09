@@ -9,16 +9,19 @@ database:
 record:
   enabled: true
 
-  # Frigate deletes recordings older than these limits, and a seed can be
-  # weeks old.
+  # Frigate deletes recordings, alerts and detections older than these limits,
+  # and `scripts/e2e/seed-frigate.sh` replaces a seed after 90 days.
+  #
+  # Frigate records about 100 MB for every hour it runs, so a dev container's
+  # sandbox left running for all 91 days would hold about 220 GB.
   continuous:
-    days: 3650
+    days: 91
   alerts:
     retain:
-      days: 3650
+      days: 91
   detections:
     retain:
-      days: 3650
+      days: 91
 
 review:
   # The test video's events are ~20s apart. With the default cutoffs,
@@ -47,6 +50,7 @@ cameras:
           roles: [detect, record]
 
     # `scripts/e2e/seed-frigate.sh` turns detection on only while it makes a
-    # seed, so every test run sees the same reviews.
+    # seed, so every test run sees the same reviews. The dev container's sandbox
+    # turns it on as it runs without a seed (see `.devcontainer/compose.yml`).
     detect:
       enabled: false

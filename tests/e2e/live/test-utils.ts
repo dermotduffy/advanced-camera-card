@@ -15,7 +15,7 @@ export const SHORT_WATCH: PlaybackWatch = {
 };
 
 // go2rtc generates its test streams at this size (see
-// `../stack/go2rtc/go2rtc.yaml`).
+// `../../../sandbox/go2rtc/go2rtc.yaml`).
 const GO2RTC_STREAM_SIZE: Size = { width: 640, height: 360 };
 
 // Home Assistant's `ffmpeg` camera, which reads go2rtc's `test` stream.

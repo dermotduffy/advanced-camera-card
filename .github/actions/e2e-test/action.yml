@@ -1,5 +1,5 @@
 name: End-to-end test
-description: Build the card and run the end-to-end tests in their Docker stack.
+description: Build the card and run the end-to-end tests in their sandbox.
 
 inputs:
   home-assistant-image:
@@ -14,7 +14,7 @@ runs:
     - name: Start downloading Frigate image
       shell: bash
       run: |
-        IMAGE="$(grep -o 'ghcr.io/blakeblackshear/frigate:[^ ]*' tests/e2e/stack/compose.yml)"
+        IMAGE="$(grep -o 'ghcr.io/blakeblackshear/frigate:[^ ]*' sandbox/compose.yml)"
         {
           SECONDS=0
           echo "Downloading $IMAGE..."
@@ -49,7 +49,7 @@ runs:
     - name: End-to-end test
       shell: bash
       env:
-        # The stack uses its own image when this is empty.
+        # The sandbox uses its own image when this is empty.
         E2E_HOME_ASSISTANT_IMAGE: ${{ inputs.home-assistant-image }}
       run: |
         cat "$RUNNER_TEMP/frigate-pull.log"

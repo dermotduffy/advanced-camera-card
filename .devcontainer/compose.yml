@@ -1,0 +1,43 @@
+# The shared sandbox plus the dev container, with variables from the `.env` that
+# `initialize.sh` writes.
+include:
+  - path: ../sandbox/compose.yml
+
+services:
+  devcontainer:
+    build:
+      context: ../sandbox/runner
+      target: dev
+      args:
+        PLAYWRIGHT_VERSION: ${PLAYWRIGHT_VERSION}
+    init: true
+    command: sleep infinity
+
+    # The startup script of the `docker-outside-of-docker` feature, listed in
+    # `devcontainer.json`, needs root to give `remoteUser` access to the host's
+    # Docker socket, and VS Code still connects as `remoteUser`. See
+    # https://github.com/devcontainers/features/tree/main/src/docker-outside-of-docker
+    user: root
+    volumes:
+      # The Docker client in the dev container drives the host's Docker.
+      - /var/run/docker.sock:/var/run/docker-host.sock
+
+      # The checkout sits at its host path, so that a path in a Docker command
+      # from the dev container means the same on the host.
+      - ${WORKSPACE}:${WORKSPACE}
+
+      # Git's folder, which for a worktree lies outside the checkout.
+      - ${GIT_COMMON_DIR}:${GIT_COMMON_DIR}
+
+      - ${E2E_CACHE}:/home/ubuntu/.cache/advanced-camera-card/e2e
+
+  # Turns on the Frigate detection that Frigate's config keeps off for test
+  # runs, so that the dev sandbox makes reviews of what the camera sees.
+  frigate-detection-enable:
+    image: eclipse-mosquitto:2.1.4-alpine
+    command: mosquitto_pub -h mqtt -t frigate/stairwell/detect/set -m ON
+    depends_on:
+      frigate:
+        condition: service_healthy
+      mqtt:
+        condition: service_started

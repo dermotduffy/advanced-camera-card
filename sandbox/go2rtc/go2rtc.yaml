@@ -9,7 +9,7 @@ ffmpeg:
 
 streams:
   # go2rtc generates this test pattern itself and encodes it to H.264, so the
-  # stack needs no media file or camera.
+  # sandbox needs no media file or camera.
   #
   # At 25 frames a second, go2rtc's keyframe every 50 frames comes every 2 s, as
   # on a typical camera.
