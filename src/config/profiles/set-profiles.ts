@@ -8,6 +8,9 @@ import { DOORBELL_PROFILE } from './doorbell.js';
 import { LOW_PERFORMANCE_PROFILE } from './low-performance.js';
 import { SCRUBBING_PROFILE } from './scrubbing.js';
 
+// Built on first use and kept: it copies the whole config schema.
+let defaultLessSchema: ReturnType<typeof deepRemoveDefaults> | undefined;
+
 const PROFILES = {
   casting: CASTING_PROFILE,
   doorbell: DOORBELL_PROFILE,
@@ -27,9 +30,8 @@ export const setProfiles = <T extends RawAdvancedCameraCardConfig>(
   outputConfig: T,
   profiles?: ProfileType[],
 ): T => {
-  const defaultLessParseResult = deepRemoveDefaults(
-    advancedCameraCardConfigSchema,
-  ).safeParse(inputConfig);
+  defaultLessSchema ??= deepRemoveDefaults(advancedCameraCardConfigSchema);
+  const defaultLessParseResult = defaultLessSchema.safeParse(inputConfig);
   if (!defaultLessParseResult.success) {
     return outputConfig;
   }
