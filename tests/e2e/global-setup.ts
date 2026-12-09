@@ -96,24 +96,39 @@ const flowResultSchema = z.object({
 });
 
 /**
- * Add an integration through its config flow.
+ * Complete a flow that has a single form: a config flow, which adds an
+ * integration, or an options flow, which sets an integration's options.
+ */
+const completeFlow = async (
+  path: string,
+  handler: string,
+  input: Record<string, unknown>,
+  accessToken: string,
+): Promise<unknown> => {
+  const form = flowResultSchema.parse(await post(path, { handler }, accessToken));
+  const result = await post(`${path}/${form.flow_id}`, input, accessToken);
+  if (flowResultSchema.parse(result).type !== 'create_entry') {
+    throw new Error(`Flow for ${handler} failed: ${JSON.stringify(result)}`);
+  }
+  return result;
+};
+
+/**
+ * Add an integration through its config flow, and return its config entry ID.
  */
 const addIntegration = async (
   domain: string,
   input: Record<string, unknown>,
   accessToken: string,
-): Promise<void> => {
-  const form = flowResultSchema.parse(
-    await post('/api/config/config_entries/flow', { handler: domain }, accessToken),
-  );
-  const result = await post(
-    `/api/config/config_entries/flow/${form.flow_id}`,
+): Promise<string> => {
+  const result = await completeFlow(
+    '/api/config/config_entries/flow',
+    domain,
     input,
     accessToken,
   );
-  if (flowResultSchema.parse(result).type !== 'create_entry') {
-    throw new Error(`Adding ${domain} failed: ${JSON.stringify(result)}`);
-  }
+  return z.object({ result: z.object({ entry_id: z.string() }) }).parse(result).result
+    .entry_id;
 };
 
 /**
@@ -170,5 +185,18 @@ export default async (): Promise<void> => {
     },
     accessToken,
   );
-  await addIntegration('frigate', { url: 'http://frigate:5000' }, accessToken);
+  const frigateEntryID = await addIntegration(
+    'frigate',
+    { url: 'http://frigate:5000' },
+    accessToken,
+  );
+
+  // Configure Frigate to use its own go2rtc for WebRTC until
+  // https://github.com/home-assistant/core/pull/197236 is merged.
+  await completeFlow(
+    '/api/config/config_entries/options/flow',
+    frigateEntryID,
+    { enable_webrtc: true },
+    accessToken,
+  );
 };

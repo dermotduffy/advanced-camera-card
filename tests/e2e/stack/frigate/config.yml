@@ -32,6 +32,12 @@ go2rtc:
   streams:
     stairwell: rtsp://go2rtc:8554/stairwell
 
+  # Frigate's go2rtc offers WebRTC by default at the public address that STUN
+  # finds, which the test browser cannot reach.
+  webrtc:
+    candidates:
+      - frigate:8555
+
 cameras:
   stairwell:
     ffmpeg:

@@ -7,6 +7,14 @@ import type { Size } from '../../src/utils/basic';
 // Home Assistant serves the mounted `dist/` folder at this path.
 const CARD_RESOURCE_URL = '/local/advanced-camera-card/advanced-camera-card.js';
 
+// The Frigate integration's entity for the stack's Frigate camera (see
+// `stack/frigate/config.yml`).
+export const FRIGATE_CAMERA_ENTITY = 'camera.stairwell';
+
+// Frigate streams and records the stack's video at the video's own size (see
+// `stack/assets/README.md`).
+export const FRIGATE_CAMERA_SIZE: Size = { width: 1280, height: 720 };
+
 const DASHBOARD_URL_PATH = 'acc-e2e-test';
 const VIEW_PATH = 'test';
 
