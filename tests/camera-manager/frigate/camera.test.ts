@@ -40,6 +40,7 @@ import {
   createRegistryEntity,
   createStateEntity,
 } from '../../test-utils';
+import { createPromiseWithResolvers } from '../../utils/test-utils';
 import { createCapabilities } from '../test-utils';
 
 vi.mock('../../../src/camera-manager/frigate/requests');
@@ -1165,13 +1166,9 @@ describe('FrigateCamera', () => {
 
       // Pend base initialization on entity resolution so destroy() can flip
       // `_destroyed` before initialize() reaches the subscribe calls.
-      let resolveEntity: () => void = () => {};
+      const entity = createPromiseWithResolvers<Entity>();
       const entityRegistryManager = mock<EntityRegistryManager>();
-      vi.mocked(entityRegistryManager.getEntity).mockReturnValue(
-        new Promise((resolve) => {
-          resolveEntity = () => resolve(createRegistryEntity());
-        }),
-      );
+      vi.mocked(entityRegistryManager.getEntity).mockReturnValue(entity.promise);
 
       const initializePromise = camera.initialize({
         hassManager: createHASSManager({ hass }),
@@ -1189,7 +1186,7 @@ describe('FrigateCamera', () => {
       expect(eventWatcher.subscribe).not.toHaveBeenCalled();
       expect(reviewWatcher.subscribe).not.toHaveBeenCalled();
 
-      resolveEntity();
+      entity.resolve(createRegistryEntity());
       await initializePromise;
 
       expect(eventWatcher.subscribe).not.toHaveBeenCalled();

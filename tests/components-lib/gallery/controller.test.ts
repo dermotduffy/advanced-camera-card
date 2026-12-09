@@ -26,6 +26,7 @@ import {
   ResizeObserverMock,
   stubMatchMedia,
 } from '../../test-utils';
+import { createPromiseWithResolvers } from '../../utils/test-utils';
 import { createQuerySpan, createView, TestViewMedia } from '../../view/test-utils';
 
 // @vitest-environment jsdom
@@ -501,12 +502,8 @@ describe('GalleryController', () => {
 
       // Hold the extension open, to observe that the event is not resolved
       // until the extension has finished.
-      let finishExtension = (): void => {};
-      manager.setViewWithExtendedQuery.mockReturnValue(
-        new Promise<void>((resolve) => {
-          finishExtension = resolve;
-        }),
-      );
+      const extension = createPromiseWithResolvers();
+      manager.setViewWithExtendedQuery.mockReturnValue(extension.promise);
 
       const extended = controller.extend(ev, 'before', { manager });
       await flushPromises();
@@ -514,7 +511,7 @@ describe('GalleryController', () => {
       expect(manager.setViewWithExtendedQuery).toHaveBeenCalledWith('before');
       expect(ev.detail.resolve).not.toHaveBeenCalled();
 
-      finishExtension();
+      extension.resolve();
       await extended;
 
       expect(ev.detail.resolve).toHaveBeenCalled();

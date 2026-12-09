@@ -200,15 +200,11 @@ describe('WebRTCStreamSource', () => {
 
     it('should not send an offer if the connection was replaced mid-negotiation', async () => {
       const { source, channel, pc } = setup();
-      let resolveOffer: (value: { type: string; sdp: string }) => void = () => {};
-      pc.createOffer.mockReturnValue(
-        new Promise((resolve) => {
-          resolveOffer = resolve;
-        }),
-      );
+      const offer = createPromiseWithResolvers<{ type: string; sdp?: string }>();
+      pc.createOffer.mockReturnValue(offer.promise);
       await startAndFlush(source);
       source.stop();
-      resolveOffer({ type: 'offer', sdp: 'v=0\r\noffer' });
+      offer.resolve({ type: 'offer', sdp: 'v=0\r\noffer' });
       await flushPromises();
 
       expect(channel.sent).not.toContainEqual(
@@ -218,16 +214,12 @@ describe('WebRTCStreamSource', () => {
 
     it('should not send an offer if replaced between offer and local description', async () => {
       const { source, channel, pc } = setup();
-      let resolveLocal: () => void = () => {};
-      pc.setLocalDescription.mockReturnValue(
-        new Promise((resolve) => {
-          resolveLocal = resolve;
-        }),
-      );
+      const localDescription = createPromiseWithResolvers();
+      pc.setLocalDescription.mockReturnValue(localDescription.promise);
       await startAndFlush(source);
       await flushPromises();
       source.stop();
-      resolveLocal();
+      localDescription.resolve();
       await flushPromises();
 
       expect(channel.sent).not.toContainEqual(
@@ -246,15 +238,11 @@ describe('WebRTCStreamSource', () => {
 
     it('should ignore a negotiation error after the connection was replaced', async () => {
       const { source, pc, failedCallback } = setup();
-      let rejectOffer: (reason: Error) => void = () => {};
-      pc.createOffer.mockReturnValue(
-        new Promise((_resolve, reject) => {
-          rejectOffer = reject;
-        }),
-      );
+      const offer = createPromiseWithResolvers<{ type: string; sdp?: string }>();
+      pc.createOffer.mockReturnValue(offer.promise);
       await startAndFlush(source);
       source.stop();
-      rejectOffer(new Error('offer failed'));
+      offer.reject(new Error('offer failed'));
       await flushPromises();
 
       expect(failedCallback).not.toHaveBeenCalled();

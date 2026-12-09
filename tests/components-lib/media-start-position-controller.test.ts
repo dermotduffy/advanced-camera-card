@@ -5,6 +5,7 @@ import { mock } from 'vitest-mock-extended';
 import type { ViewItemManager } from '../../src/card-controller/view/item-manager';
 import { MediaStartPositionController } from '../../src/components-lib/media-start-position-controller';
 import type { View } from '../../src/view/view';
+import { createPromiseWithResolvers } from '../utils/test-utils';
 import { createView, TestViewMedia } from '../view/test-utils';
 
 const START = new Date('2024-01-01T10:00:00');
@@ -220,13 +221,9 @@ describe('MediaStartPositionController', () => {
   it('should ignore a result for media content that has since changed', async () => {
     const host = mock<ReactiveControllerHost>();
     const viewItemManager = mock<ViewItemManager>();
-    let resolveFirst: ((value: number | null) => void) | undefined;
+    const first = createPromiseWithResolvers<number | null>();
     viewItemManager.getMediaSeekTime
-      .mockReturnValueOnce(
-        new Promise((resolve) => {
-          resolveFirst = resolve;
-        }),
-      )
+      .mockReturnValueOnce(first.promise)
       .mockResolvedValueOnce(60);
     let media = createMedia('content-1');
     const controller = new MediaStartPositionController(host, () => ({
@@ -239,7 +236,7 @@ describe('MediaStartPositionController', () => {
     media = createMedia('content-2');
     await controller.hostUpdate();
 
-    resolveFirst?.(1800);
+    first.resolve(1800);
     await firstUpdate;
 
     expect(controller.getValue()).toBe(60);
@@ -249,12 +246,8 @@ describe('MediaStartPositionController', () => {
   it('should ignore a result that arrives after the host disconnected', async () => {
     const host = mock<ReactiveControllerHost>();
     const viewItemManager = mock<ViewItemManager>();
-    let resolveSeek: ((value: number | null) => void) | undefined;
-    viewItemManager.getMediaSeekTime.mockReturnValue(
-      new Promise((resolve) => {
-        resolveSeek = resolve;
-      }),
-    );
+    const seek = createPromiseWithResolvers<number | null>();
+    viewItemManager.getMediaSeekTime.mockReturnValue(seek.promise);
     const controller = new MediaStartPositionController(host, () => ({
       viewItemManager,
       media: createMedia(),
@@ -264,7 +257,7 @@ describe('MediaStartPositionController', () => {
     expect(controller.isPending()).toBe(true);
     controller.hostDisconnected();
 
-    resolveSeek?.(1800);
+    seek.resolve(1800);
     await update;
 
     expect(controller.getValue()).toBeNull();

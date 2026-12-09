@@ -51,6 +51,7 @@ import {
   waitForThumbnails,
 } from '../../browser/test-utils';
 import { createBrowseMedia, createBrowseMediaFolder } from '../../test-utils';
+import { createPromiseWithResolvers } from '../../utils/test-utils';
 
 const NO_MEDIA_TEXT = 'No media to display';
 const CHUNK_SIZE = MEDIA_CHUNK_SIZE_DEFAULT;
@@ -442,17 +443,14 @@ describe('AdvancedCameraCardGallery', () => {
 
     // Leave queries for events unanswered.
     const holdEventQueries = (hass: FakeHASS): RestoreCallback => {
-      let release = (): void => {};
-      const held = new Promise<void>((resolve) => {
-        release = resolve;
-      });
+      const held = createPromiseWithResolvers();
       const restore = replaceEventQueryHandler(hass, (answer) => async (message) => {
-        await held;
+        await held.promise;
         return await answer(message);
       });
       return () => {
         restore();
-        release();
+        held.resolve();
       };
     };
 
