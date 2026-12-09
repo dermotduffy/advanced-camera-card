@@ -876,6 +876,64 @@ describe('should extend the query', () => {
 
       expect(api.getIssueManager().trigger).not.toHaveBeenCalled();
     });
+
+    it('should not show the extended results when a result is removed', async () => {
+      const { manager, viewQueryExecutor, results } = createManagerWithResults();
+      const remaining = new QueryResults({ results: results.slice(1) });
+      viewQueryExecutor.getExtendedQueryModifiers.mockImplementation(async () => {
+        manager.setViewWithModifiers([
+          new SetQueryViewModifier({ queryResults: remaining }),
+        ]);
+        return [
+          new SetQueryViewModifier({
+            queryResults: new QueryResults({ results: createMedia(4) }),
+          }),
+        ];
+      });
+
+      await manager.setViewWithExtendedQuery('before');
+
+      expect(manager.getView()?.queryResults).toBe(remaining);
+    });
+  });
+
+  describe('when another extension adds to the results during the fetch', () => {
+    // Show the results with one more item, as different extension would.
+    const addToResults = (manager: ViewManager, results: ViewMedia[]): void =>
+      manager.setViewWithModifiers([
+        new SetQueryViewModifier({
+          queryResults: new QueryResults({ results: [...results, ...createMedia(1)] }),
+        }),
+      ]);
+
+    it('should show the extended results', async () => {
+      const { manager, viewQueryExecutor, results } = createManagerWithResults();
+      const queryResults = new QueryResults({ results: createMedia(4) });
+      viewQueryExecutor.getExtendedQueryModifiers.mockImplementation(async () => {
+        addToResults(manager, results);
+        return [new SetQueryViewModifier({ queryResults })];
+      });
+
+      await manager.setViewWithExtendedQuery('before');
+
+      expect(manager.getView()?.queryResults).toBe(queryResults);
+    });
+
+    it('should trigger the issue when the extension fails', async () => {
+      const { api, manager, viewQueryExecutor, results } = createManagerWithResults();
+      const error = new Error('extension failed');
+      viewQueryExecutor.getExtendedQueryModifiers.mockImplementation(async () => {
+        addToResults(manager, results);
+        throw error;
+      });
+
+      await manager.setViewWithExtendedQuery('before');
+
+      expect(api.getIssueManager().trigger).toHaveBeenCalledWith('media_query', {
+        error,
+        retry: { type: 'extend', direction: 'before' },
+      });
+    });
   });
 });
 

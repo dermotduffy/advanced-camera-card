@@ -364,8 +364,14 @@ export class ViewManager implements ViewManagerInterface {
     // Other results may replace these while the media is fetched (e.g. the user
     // changes view), in which case neither the fetched media nor a failure to
     // fetch it should apply.
-    const hasChangedQueryResults = (): boolean =>
-      this._view?.queryResults?.getResults() !== results;
+    const hasReplacedQueryResults = (): boolean => {
+      // Consider the results replaced (and so abandon this setViewWithExtendedQuery
+      // call) if the results at the start of the async call below include any
+      // result missing AFTER the completion of the call. *Additional* results are
+      // okay.
+      const current = new Set(this._view?.queryResults?.getResults());
+      return results.some((item) => !current.has(item));
+    };
 
     let modifiers: ViewModifier[] | null;
     try {
@@ -374,7 +380,7 @@ export class ViewManager implements ViewManagerInterface {
         direction,
       );
     } catch (error) {
-      if (!hasChangedQueryResults()) {
+      if (!hasReplacedQueryResults()) {
         this._api.getIssueManager().trigger('media_query', {
           error,
           retry: { type: 'extend', direction },
@@ -383,7 +389,7 @@ export class ViewManager implements ViewManagerInterface {
       return;
     }
 
-    if (hasChangedQueryResults()) {
+    if (hasReplacedQueryResults()) {
       return;
     }
 

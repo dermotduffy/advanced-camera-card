@@ -686,6 +686,31 @@ describe('AdvancedCameraCardGallery', () => {
       await waitForNoProgressIndicator(card);
     });
 
+    it('should load older and newer media that are requested at the same time', async () => {
+      const events = createEvents(EVENT_COUNT + 1);
+      const { card, frigate, hass } = await mountGallery(events.slice(0, EVENT_COUNT));
+      await waitForThumbnails(card, CHUNK_SIZE);
+
+      frigate.setEvents(events);
+      const answerEventQueries = holdEventQueries(hass);
+      scrollToBottom(card);
+      await waitForProgressIndicator(card);
+
+      scrollUpFromTop(card);
+      await card.waitForRender(
+        () =>
+          deepQueryAll(getGalleryCore(card), PROGRESS_INDICATOR).length === 2
+            ? true
+            : null,
+        'both progress indicators',
+      );
+
+      answerEventQueries();
+      await waitForNoProgressIndicator(card);
+
+      expect(getThumbnails(card.card)).toHaveLength(events.length);
+    });
+
     it('should report a failed extension and load it on retry', async () => {
       const { card, hass } = await mountGallery(createEvents(EVENT_COUNT), {
         // Without automatic retries, only the user's retry can load the media.

@@ -5,8 +5,8 @@ import type { QueryExtendDirection } from '../../view/types';
 import { UnifiedQueryRunner } from '../../view/unified-query-runner';
 import type { View } from '../../view/view';
 import type { CardViewAPI } from '../types';
+import { AddChunkViewModifier } from './modifiers/add-chunk';
 import { SetQueryViewModifier } from './modifiers/set-query';
-import { SetQueryPreserveSelectionViewModifier } from './modifiers/set-query-preserve-selection';
 import type { QueryExecutorOptions, ViewModifier } from './types';
 
 /**
@@ -80,26 +80,14 @@ export class ViewQueryExecutor {
       this._api.getConditionStateManager(),
     );
 
-    const extended = await runner.extend(
-      view.query,
-      results,
-      direction,
-      this.getQueryChunkSize(),
-      {
-        // A fetch after the shown results reaches the newest media, so is made
-        // fresh: a cache filled earlier cannot hold media that has arrived since.
-        allowCached: direction === 'before',
-      },
-    );
+    const chunkSize = this.getQueryChunkSize();
+    const chunk = await runner.fetchChunk(view.query, results, chunkSize, direction, {
+      // A fetch after the shown results reaches the newest media, so is made
+      // fresh: a cache filled earlier cannot hold media that has arrived since.
+      allowCached: direction === 'before',
+    });
 
-    return extended
-      ? [
-          new SetQueryPreserveSelectionViewModifier({
-            query: extended.query,
-            queryResults: new QueryResults({ results: extended.results }),
-          }),
-        ]
-      : null;
+    return chunk ? [new AddChunkViewModifier(chunk, chunkSize, direction)] : null;
   }
 
   private _applyResultSelection(

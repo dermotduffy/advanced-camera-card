@@ -6,6 +6,7 @@ import { QueryType, type EventQuery, type MediaQuery } from '../camera-manager/t
 import type { FolderQuery } from '../card-controller/folders/types.js';
 import { QuerySource, type SortKey } from '../query-source.js';
 import type { ViewMediaType } from '../types.js';
+import type { QueryExtendDirection } from './types.js';
 
 export type QueryNode = MediaQuery | FolderQuery;
 
@@ -43,6 +44,18 @@ export const createLastSpan = (count: number): QuerySpan => ({
   reference: 'last',
   before: count,
 });
+
+// Returns the span widened by `count` to take in new results in `direction`.
+export const createExtendedSpan = (
+  span: QuerySpan,
+  count: number,
+  direction: QueryExtendDirection,
+): QuerySpan =>
+  direction === 'after' && span.reference !== 'last'
+    ? { ...span, after: span.after + count }
+    : // A 'last' span grows `before` regardless of which side results are added on:
+      // e.g. the newest 50 results plus 20 newer ones are the newest 70.
+      { ...span, before: span.before + count };
 
 interface UnifiedQueryOptions {
   nodes?: QueryNode[];
