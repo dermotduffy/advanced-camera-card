@@ -177,6 +177,16 @@ browsers to cache the card, so hard-reload the page to see a change. The Chrome
 window that `F5` opens needs only a normal reload, because VS Code's debugger
 turns its cache off.
 
+VS Code stops the dev container sandbox when its window closes. Over Remote-SSH
+this may not work, due to a VS Code
+[bug](https://github.com/microsoft/vscode-remote-release/issues/8991).
+
+Stop it from the host with:
+
+```sh
+$ yarn run dev:stop
+```
+
 The dev container sandbox keeps its state, such as changes to the dashboard, until it is removed from the host with:
 
 ```sh

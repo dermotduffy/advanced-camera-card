@@ -187,6 +187,7 @@
     "preview": "vite preview",
     "deployment-update": "./scripts/deployment-update-symlink.sh",
     "dev:down": ".devcontainer/initialize.sh && docker compose --file .devcontainer/compose.yml down --volumes --remove-orphans",
+    "dev:stop": ".devcontainer/initialize.sh && docker compose --file .devcontainer/compose.yml stop",
     "build": "vite build",
     "docs": "docsify serve ./docs",
     "docs-check-links": "docker run --init --rm -v \"$(pwd):/input\" -w /input lycheeverse/lychee --config lychee.toml \"./docs/\"",
