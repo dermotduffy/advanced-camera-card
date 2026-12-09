@@ -1,0 +1,26 @@
+default_config:
+
+homeassistant:
+  auth_providers:
+    # The test browser shares this container's network, so Home Assistant sees
+    # it on loopback and logs it in as the only user.
+    - type: trusted_networks
+      trusted_networks:
+        - 127.0.0.1
+        - ::1
+      allow_bypass_login: true
+
+    # Onboarding creates the user through this provider.
+    - type: homeassistant
+
+# Camera entities for the `ha` and `image` providers.
+camera:
+  - platform: ffmpeg
+    name: Test
+    input: rtsp://go2rtc:8554/test
+
+  # Home Assistant offers WebRTC only for stream URLs whose scheme go2rtc
+  # supports, so FFmpeg's `async:` prefix leaves this camera with HLS only.
+  - platform: ffmpeg
+    name: Test HLS
+    input: 'async:http://go2rtc:1984/api/stream.ts?src=test'

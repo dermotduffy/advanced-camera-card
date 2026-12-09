@@ -457,33 +457,36 @@ describe('getViewByParameters', () => {
         ['single' as const, { mode: 'single' as const }],
         ['grid' as const, { mode: 'grid' as const }],
         ['single' as const, undefined],
-      ])('%s', (expectedDisplayMode: ViewDisplayMode, displayConfig?: unknown) => {
-        it.each([
-          ['media' as const],
-          ['clip' as const],
-          ['recording' as const],
-          ['snapshot' as const],
-          ['live' as const],
-        ])('%s', (viewName: AdvancedCameraCardView) => {
-          const api = createPopulatedAPI({
-            media_viewer: {
-              display: displayConfig,
-            },
-            live: {
-              display: displayConfig,
-            },
-          });
-
-          const factory = new ViewFactory(api);
-          expect(
-            factory.getViewByParameters({
-              params: {
-                view: viewName,
+      ])(
+        '%s with display %o',
+        (expectedDisplayMode: ViewDisplayMode, displayConfig?: unknown) => {
+          it.each([
+            ['media' as const],
+            ['clip' as const],
+            ['recording' as const],
+            ['snapshot' as const],
+            ['live' as const],
+          ])('%s', (viewName: AdvancedCameraCardView) => {
+            const api = createPopulatedAPI({
+              media_viewer: {
+                display: displayConfig,
               },
-            })?.displayMode,
-          ).toBe(expectedDisplayMode);
-        });
-      });
+              live: {
+                display: displayConfig,
+              },
+            });
+
+            const factory = new ViewFactory(api);
+            expect(
+              factory.getViewByParameters({
+                params: {
+                  view: viewName,
+                },
+              })?.displayMode,
+            ).toBe(expectedDisplayMode);
+          });
+        },
+      );
     });
   });
 });

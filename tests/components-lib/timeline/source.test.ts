@@ -1071,7 +1071,7 @@ describe('TimelineDataSource', () => {
       expect(source.dataset.length).toBe(0);
     });
 
-    it('should not rewrite when item is not found', () => {
+    it('should keep the item when it is found', () => {
       const source = createSource(
         createTestCameraManager(),
         mock<FoldersManager>(),

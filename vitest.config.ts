@@ -4,6 +4,7 @@ import { join } from 'path';
 import { defineConfig } from 'vitest/config';
 
 import { svgPath } from './scripts/vite/plugins/svg-path.js';
+import { getReporters } from './scripts/vitest/allure.js';
 
 const EXCLUSIONS = [
   '.eslintrc.cjs',
@@ -24,10 +25,9 @@ const EXCLUSIONS = [
 
 const TEST_DIRECTORY = 'tests';
 
-// Tests that mount the card in a real browser. They run from
-// `vitest.browser.config.ts` and cannot run in any of the projects below, so
-// they are kept out of the sweep.
-const BROWSER_TEST_SUFFIX = '.browser.test.ts';
+// `findTestFiles` leaves out tests that have their own runner:
+// `vitest.browser.config.ts` and `playwright.e2e.config.ts`.
+const OTHER_RUNNER_TEST_SUFFIXES = ['.browser.test.ts', '.e2e.test.ts'];
 
 const findTestFiles = (directory: string): string[] => {
   const files: string[] = [];
@@ -37,7 +37,7 @@ const findTestFiles = (directory: string): string[] => {
       files.push(...findTestFiles(path));
     } else if (
       entry.name.endsWith('.test.ts') &&
-      !entry.name.endsWith(BROWSER_TEST_SUFFIX)
+      !OTHER_RUNNER_TEST_SUFFIXES.some((suffix) => entry.name.endsWith(suffix))
     ) {
       files.push(path);
     }
@@ -141,6 +141,8 @@ export default defineConfig({
     // - Unnecessary Lit dev-mode warnings.
     // - Various console outputs (that are expected/tested).
     onConsoleLog: () => false,
+
+    reporters: getReporters('unit'),
 
     coverage: {
       exclude: EXCLUSIONS,

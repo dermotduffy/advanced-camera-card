@@ -1,7 +1,14 @@
 import type { LitElement } from 'lit';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { MountedCardFactory, type MountedCard } from '../browser/mounted-card';
+import {
+  answerHeldTestMediaRequests,
+  createSlowMediaURL,
+  getTestMediaRequestCount,
+  useTestMedia,
+  waitForTestMediaRequestCount,
+} from '../browser/test-media';
 import {
   CAMERA_ENTITY,
   createGenericCameraHASS,
@@ -23,6 +30,31 @@ const mount = async (): Promise<MountedCard> => {
   const hass = createGenericCameraHASS({ entities: { [UNRELATED_ENTITY]: 'off' } });
   return await MountedCardFactory.createFromSource(createStillImageCardConfig(), hass);
 };
+
+/**
+ * Mount the image view, refreshing every second from a slow URL.
+ */
+const mountSlowImageView = async (url: string): Promise<MountedCard> => {
+  const card = await MountedCardFactory.createFromSource(
+    createStillImageCardConfig({
+      view: { default: 'image' },
+      image: { mode: 'url', url, refresh_seconds: 1 },
+    }),
+    createGenericCameraHASS(),
+  );
+
+  await waitForTestMediaRequestCount(url, 1);
+  answerHeldTestMediaRequests(url);
+  await card.events.waitForFirst('advanced-camera-card:media:loaded');
+  return card;
+};
+
+// The test media worker serves a slow camera here.
+useTestMedia();
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe('AdvancedCameraCardImageUpdatingPlayer', () => {
   it('should report loaded media once even when the card re-renders', async () => {
@@ -79,5 +111,49 @@ describe('AdvancedCameraCardImageUpdatingPlayer', () => {
     const [load] = getMediaLoadedDetails(card.events);
     expect(load.info.width).toBe(FIXTURE_WIDTH);
     expect(load.info.height).toBe(FIXTURE_HEIGHT);
+  });
+
+  it('should show the next picture from a camera slower than its refresh interval', async () => {
+    vi.useFakeTimers();
+
+    const url = createSlowMediaURL();
+    const card = await mountSlowImageView(url);
+    const image = await card.waitForSelector<HTMLImageElement>('img');
+
+    // After one second, the player asks for a second picture that the camera
+    // does not send yet.
+    await card.advanceSeconds(1);
+    await waitForTestMediaRequestCount(url, 2);
+
+    // Another second passes while the camera still has not sent it.
+    await card.advanceSeconds(1);
+
+    const loaded = new Promise<void>((resolve) =>
+      image.addEventListener('load', () => resolve(), { once: true }),
+    );
+    answerHeldTestMediaRequests(url);
+    await loaded;
+
+    // The player has not asked for a third picture.
+    expect(getTestMediaRequestCount(url)).toBe(2);
+  });
+
+  it('should ask again for a picture the camera has not sent within 10 seconds', async () => {
+    vi.useFakeTimers();
+
+    const url = createSlowMediaURL();
+    const card = await mountSlowImageView(url);
+
+    // After one second, the player asks for a second picture that the camera
+    // does not send yet.
+    await card.advanceSeconds(1);
+    await waitForTestMediaRequestCount(url, 2);
+
+    // The player still waits for that picture after 9 seconds.
+    await card.advanceSeconds(9);
+    expect(getTestMediaRequestCount(url)).toBe(2);
+
+    await card.advanceSeconds(1);
+    await waitForTestMediaRequestCount(url, 3);
   });
 });

@@ -1,3 +1,4 @@
+import { differenceInSeconds } from 'date-fns';
 import type { HassEntity } from 'home-assistant-js-websocket';
 import {
   html,
@@ -59,6 +60,9 @@ declare global {
 
 // See TOKEN_CHANGE_INTERVAL in https://github.com/home-assistant/core/blob/dev/homeassistant/components/camera/__init__.py .
 const HASS_REJECTION_CUTOFF_MS = 5 * 60 * 1000;
+
+// How long to wait on an image load to complete before making a new request.
+const IMAGE_LOAD_TIMEOUT_SECONDS = 10;
 
 const SCREENSAVER_URL = 'https://picsum.photos';
 const SCREENSAVER_REFRESH_SECONDS = 60;
@@ -142,20 +146,20 @@ export class AdvancedCameraCardImageUpdatingPlayer
   // real source.
   private _showingSafeImage = false;
 
-  private _cachedValueController = new CachedValueController(
-    this,
-    () => this._getEffectiveRefreshSeconds(),
-    () => this._getImageSource(),
-    () => dispatchMediaPlayEvent(this),
-    () => dispatchMediaPauseEvent(this),
-    // Clear image load errors on each timer tick so the next render retries
+  private _cachedValueController = new CachedValueController(this, {
+    getTimerSeconds: () => this._getEffectiveRefreshSeconds(),
+    calculateValue: () => this._getImageSource(),
+    onTimerStart: () => dispatchMediaPlayEvent(this),
+    onTimerStop: () => dispatchMediaPauseEvent(this),
+
+    // Clear image load errors on each timer refresh so the next render retries
     // the <img> -- but only for modes where the underlying URL genuinely
-    // changes between ticks (camera/entity snapshots). For mode: url, the
+    // changes between refreshes (camera/entity snapshots). For mode: url, the
     // same static URL will fail the same way every time, so clearing the
     // error just causes a visible flicker (notification → blank <img> →
     // notification) every refresh_seconds. URL-mode retries are driven by
     // the `mediaRetry` epoch (user-initiated or auto-retry) instead.
-    () => {
+    onTimerRefresh: () => {
       const mode = resolveImageMode({
         imageConfig: this.imageConfig,
         cameraConfig: this.cameraConfig,
@@ -169,7 +173,17 @@ export class AdvancedCameraCardImageUpdatingPlayer
         this._imageLoadError = false;
       }
     },
-  );
+
+    shouldSkipTimerRefresh: (): boolean => {
+      // Don't refresh the image while a prior load is still loading.
+      const updateTime = this._cachedValueController.getUpdateTime();
+      return (
+        this._refImage.value?.complete === false &&
+        !!updateTime &&
+        differenceInSeconds(new Date(), updateTime) < IMAGE_LOAD_TIMEOUT_SECONDS
+      );
+    },
+  });
 
   private _signedURLController = new SignedURLController(
     this,

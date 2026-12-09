@@ -76,8 +76,18 @@ jobs:
       - name: Install dependencies
         run: yarn install --immutable
 
+      # Uses `allure run` to write results for the test report.
       - name: Test & Coverage
-        run: yarn run coverage
+        run: yarn run allure run -- yarn run coverage
+
+      - name: Upload test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: allure-results-unit
+          path: .vitest/allure-results/unit
+          if-no-files-found: ignore
+          retention-days: 1
 
   test-browser:
     name: Test / Browser / ${{ matrix.name }}
@@ -120,18 +130,20 @@ jobs:
       - name: Install dependencies
         run: yarn install --immutable
 
+      # Uses `allure run` to write results for the test report.
       - name: Browser test
-        run: yarn run test:browser
+        run: yarn run allure run -- yarn run test:browser
         env:
           VITEST_BROWSER: ${{ matrix.browser }}
 
-      - name: Upload browser test failures
-        if: failure()
+      - name: Upload test results
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: browser-test-failures-${{ matrix.browser }}
-          path: .vitest/
+          name: allure-results-browser-${{ matrix.browser }}
+          path: .vitest/allure-results/browser
           if-no-files-found: ignore
+          retention-days: 1
 
   test-dist:
     name: Test / Dist / ${{ matrix.name }}
@@ -178,18 +190,99 @@ jobs:
       - name: Build
         run: yarn run build
 
+      # Uses `allure run` to write results for the test report.
       - name: Test the built card
-        run: yarn run test:dist
+        run: yarn run allure run -- yarn run test:dist
         env:
           VITEST_BROWSER: ${{ matrix.browser }}
 
-      - name: Upload failures
-        if: failure()
+      - name: Upload test results
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: dist-test-failures-${{ matrix.browser }}
-          path: .vitest/
+          name: allure-results-dist-${{ matrix.browser }}
+          path: .vitest/allure-results/dist
           if-no-files-found: ignore
+          retention-days: 1
+
+  test-e2e:
+    name: Test / End-to-end
+
+    # Not in Playwright's image like the jobs above: these tests start their own
+    # Docker containers, which needs the runner's Docker.
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node and Yarn
+        uses: volta-cli/action@v5
+
+      - name: Install dependencies
+        run: yarn install --immutable
+
+      # These tests read a build rather than making one.
+      - name: Build
+        run: yarn run build
+
+      - name: End-to-end test
+        run: yarn run test:e2e
+
+      # Every suite's results, passing or not, for the report job below.
+      - name: Upload test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: allure-results-e2e
+          path: .playwright/results/allure-results
+          if-no-files-found: ignore
+          retention-days: 1
+
+  # One report covering every test suite.
+  test-report:
+    name: Test / Generate Report
+    needs: [test-unit, test-browser, test-dist, test-e2e]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node and Yarn
+        uses: volta-cli/action@v5
+
+      - name: Install dependencies
+        run: yarn install --immutable
+
+      - name: Download test results
+        uses: actions/download-artifact@v8
+        with:
+          pattern: allure-results-*
+          path: allure-results
+          merge-multiple: true
+
+      # Renamed from Allure's `index.html`, because GitHub names an unarchived
+      # artifact after its file.
+      - name: Generate unified test report
+        run: |
+          yarn run allure generate allure-results --output allure-report
+          mv allure-report/index.html test-report.html
+
+      # GitHub opens an unarchived artifact in the browser, so one click shows
+      # the report.
+      - name: Upload test report
+        id: upload-report
+        uses: actions/upload-artifact@v7
+        with:
+          path: test-report.html
+          archive: false
+          retention-days: 7
+
+      - name: Link the test report from the run summary
+        run: >-
+          echo "[Test report](${{ steps.upload-report.outputs.artifact-url }})"
+          >> "$GITHUB_STEP_SUMMARY"
 
   build:
     name: Build

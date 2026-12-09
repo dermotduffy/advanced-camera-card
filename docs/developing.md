@@ -34,6 +34,70 @@ This writes to `dist/` just like a normal build so that Home Assistant reading
 the card from a path on disk picks each rebuild up. To have Home Assistant read
 from a URL instead, use `yarn preview` which serves `dist/` on port 10001.
 
+## Testing
+
+### Unit tests
+
+```sh
+$ yarn run test       # Run the unit tests.
+$ yarn run coverage   # Run them with a coverage report.
+```
+
+### Browser tests
+
+Component tests that mount the card in real browsers: Chromium, Firefox and
+WebKit.
+
+```sh
+$ yarn run test:browser
+$ VITEST_BROWSER=chromium yarn run test:browser   # One browser only.
+```
+
+### Dist tests
+
+Tests of the built card in `dist/`, in the real browsers: Chromium, Firefox and
+WebKit. They test whatever `dist/` holds, so keep `yarn start` running or run
+`yarn run build` first.
+
+```sh
+$ yarn run test:dist
+```
+
+### End-to-end tests
+
+The end-to-end tests run the built card on a real Home Assistant, in Docker.
+Like the dist tests, they test whatever `dist/` holds.
+
+```sh
+$ yarn run test:e2e          # Start a stack, run the tests, remove the stack.
+$ yarn run test:e2e -g MSE   # Arguments go to Playwright.
+$ yarn run test:e2e:down     # Remove a stack left by a killed run.
+
+# Against the Home Assistant beta.
+$ E2E_HOME_ASSISTANT_IMAGE=homeassistant/home-assistant:beta yarn run test:e2e
+```
+
+Each worktree gets its own stack: a new Home Assistant, a go2rtc serving a
+generated test stream, and a container that runs Playwright. The first run
+downloads about 2 GB of images; after that, starting a stack takes about 5
+seconds.
+
+Each run writes a report to `.playwright/e2e-test-report.html`. For each failed
+test, the report shows the card's video and diagnostics, the error, a
+screenshot, a video of the whole page and a Playwright trace.
+
+### All tests
+
+```sh
+$ yarn run test:all
+```
+
+Runs every suite above, carrying on past a failed one, and writes one report of
+them all to `.allure-report/index.html`. To report on one suite alone, run it
+under Allure, e.g. `yarn run allure run -- yarn run test`. In CI, the
+`Test / Generate Report` job uploads the unified report as an artifact on every
+run and links it from the run's summary.
+
 ## Releasing
 
 ### Release Philosophy

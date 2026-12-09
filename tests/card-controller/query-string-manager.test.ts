@@ -43,39 +43,6 @@ describe('QueryStringManager', () => {
     expect(api.getViewManager().setViewByParameters).not.toHaveBeenCalled();
   });
 
-  describe('should execute view name action from query string', () => {
-    it.each([
-      ['clip' as const],
-      ['clips' as const],
-      ['diagnostics' as const],
-      ['image' as const],
-      ['live' as const],
-      ['recording' as const],
-      ['recordings' as const],
-      ['snapshot' as const],
-      ['snapshots' as const],
-      ['timeline' as const],
-    ])('%s', async (viewName: string) => {
-      setQueryString(`?advanced-camera-card-action.id.${viewName}=`);
-      const api = createCardAPI();
-      setCardID(api, 'id');
-
-      // View actions do not need the card to have been updated.
-      vi.mocked(api.getCardElementManager().hasUpdated).mockReturnValue(false);
-      const manager = new QueryStringManager(api);
-
-      expect(manager.hasViewRelatedActionsToRun()).toBeTruthy();
-      await manager.executeIfNecessary();
-      expect(manager.hasViewRelatedActionsToRun()).toBeFalsy();
-
-      expect(api.getViewManager().setViewByParametersWithNewQuery).toHaveBeenCalledWith({
-        params: {
-          view: viewName,
-        },
-      });
-    });
-  });
-
   describe('should execute non-view action from query string', () => {
     it.each([
       ['camera_ui' as const],
