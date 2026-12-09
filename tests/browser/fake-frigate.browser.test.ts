@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
-import type { FrigateEvent } from '../../src/camera-manager/frigate/types';
+import type {
+  FrigateEvent,
+  FrigateReview,
+} from '../../src/camera-manager/frigate/types';
 import type { ResolvedMedia } from '../../src/ha/types';
 import { createFrigateEvent } from '../test-utils';
 import {
   createFrigateCameraDescription,
+  createTestFrigateReview,
   FakeFrigate,
   FRIGATE_CLIENT_ID,
   getTestFrigateCameraName,
@@ -231,6 +235,29 @@ describe('FakeFrigate', () => {
         'oldest',
         'middle',
       ]);
+    });
+  });
+
+  describe('reviews', () => {
+    // TEMPORARY: released Frigate versions ignore `sort` for reviews.
+    // See: https://github.com/dermotduffy/advanced-camera-card/issues/2971
+    it('should return the newest reviews first even when sorted by ascending date', async () => {
+      const { hass, frigate } = createFrigate([]);
+      frigate.setReviews([
+        createTestFrigateReview('oldest', EARLIER),
+        createTestFrigateReview('middle', EARLIER + 1),
+        createTestFrigateReview('newest', LATER),
+      ]);
+
+      const answer = await hass.getHASS().callWS<string>({
+        type: 'frigate/reviews/get',
+        instance_id: FRIGATE_CLIENT_ID,
+        limit: 2,
+        sort: 'date_asc',
+      });
+      const reviews: FrigateReview[] = JSON.parse(answer);
+
+      expect(reviews.map((review) => review.id)).toEqual(['newest', 'middle']);
     });
   });
 

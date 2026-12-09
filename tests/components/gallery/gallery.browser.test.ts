@@ -19,6 +19,7 @@ import { deepQuery, deepQueryAll, hoverElement, pressKey } from '../../browser/d
 import {
   createFrigateCameraDescription,
   createTestFrigateEvent,
+  createTestFrigateReview,
   EVENT_TIME_NEWER,
   EVENT_TIME_OLDER,
   FakeFrigate,
@@ -758,12 +759,11 @@ describe('AdvancedCameraCardGallery', () => {
       createTestFrigateEvent(`event-${index}`, EVENT_TIME_OLDER + index * 60),
     );
 
-    // The IDs of the events from `newest` down to `oldest`, as the gallery
-    // shows them.
-    const getEventIDs = (newest: number, oldest: number): string[] =>
+    // The IDs from `newest` down to `oldest`, as the gallery shows them.
+    const getIDs = (prefix: string, newest: number, oldest: number): string[] =>
       Array.from(
         { length: newest - oldest + 1 },
-        (_, index) => `event-${newest - index}`,
+        (_, index) => `${prefix}-${newest - index}`,
       );
 
     const getThumbnailIDs = (card: MountedCard): (string | null)[] =>
@@ -797,7 +797,42 @@ describe('AdvancedCameraCardGallery', () => {
       const card = await openGalleryFromViewer(79);
 
       expect(getThumbnailIDs(card)).toEqual(
-        getEventIDs(79 + CHUNK_SIZE - 1, 79 - CHUNK_SIZE),
+        getIDs('event', 79 + CHUNK_SIZE - 1, 79 - CHUNK_SIZE),
+      );
+    });
+
+    it('should show a chunk either side of a review with many newer reviews', async () => {
+      const reviews = Array.from({ length: EVENT_COUNT }, (_, index) =>
+        createTestFrigateReview(`review-${index}`, EVENT_TIME_OLDER + index * 60),
+      );
+      const { card } = await mountCardWithFrigate(
+        [],
+        {
+          view: { default: 'reviews' },
+          menu: { style: 'outside', buttons: { reviews: { enabled: true } } },
+        },
+        reviews,
+      );
+      await waitForThumbnails(card, CHUNK_SIZE);
+      scrollToBottom(card);
+      await waitForThumbnails(card, CHUNK_SIZE * 2);
+
+      // Open the viewer on a review with more newer reviews than one request to
+      // Frigate asks for: the gallery must still show the reviews just newer
+      // than it, even though released Frigate versions return the newest first.
+      //
+      // See: https://github.com/dermotduffy/advanced-camera-card/issues/2971
+      await clickThumbnail(card.card, EVENT_COUNT - 1 - 59);
+      await card.waitForSelector('advanced-camera-card-viewer');
+
+      await card.clickControl('Reviews gallery');
+      await card.waitForRender(
+        () => (getSelectedThumbnailID(card) === 'review-59' ? true : null),
+        'the gallery to select the review shown in the viewer',
+      );
+
+      expect(getThumbnailIDs(card)).toEqual(
+        getIDs('review', 59 + CHUNK_SIZE - 1, 59 - CHUNK_SIZE),
       );
     });
 
@@ -819,7 +854,7 @@ describe('AdvancedCameraCardGallery', () => {
       await waitForThumbnails(card, CHUNK_SIZE);
 
       expect(getThumbnailIDs(card)).toEqual(
-        getEventIDs(EVENT_COUNT - 1, EVENT_COUNT - CHUNK_SIZE),
+        getIDs('event', EVENT_COUNT - 1, EVENT_COUNT - CHUNK_SIZE),
       );
       expect(getSelectedThumbnailID(card)).toBe(`event-${EVENT_COUNT - 1}`);
     });
