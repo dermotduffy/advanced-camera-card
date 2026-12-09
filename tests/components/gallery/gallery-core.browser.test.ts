@@ -3,7 +3,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import '../../../src/components/gallery/gallery-core';
 
 describe('AdvancedCameraCardGalleryCore', () => {
-  it('should scroll to the top of a tall selected thumbnail in a scaled gallery', async () => {
+  it('should scroll to the top of a tall scroll target in a scaled gallery', async () => {
     const scaler = document.createElement('div');
     scaler.style.transform = 'scale(0.5)';
     scaler.style.transformOrigin = 'top left';
@@ -16,8 +16,8 @@ describe('AdvancedCameraCardGalleryCore', () => {
       thumbnail.style.height = '300px';
       return thumbnail;
     });
-    const selected = thumbnails[thumbnails.length - 1];
-    selected.setAttribute('selected', '');
+    const scrollTarget = thumbnails[thumbnails.length - 1];
+    scrollTarget.setAttribute('data-scroll-target', '');
     gallery.append(...thumbnails);
 
     scaler.append(gallery);
@@ -28,7 +28,7 @@ describe('AdvancedCameraCardGalleryCore', () => {
 
     // Centering the 300 high thumbnail in the 200 high gallery would put its top
     // above the top of the gallery.
-    expect(selected.getBoundingClientRect().top).toBeCloseTo(
+    expect(scrollTarget.getBoundingClientRect().top).toBeCloseTo(
       gallery.getBoundingClientRect().top,
       0,
     );

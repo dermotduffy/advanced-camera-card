@@ -29,6 +29,7 @@ import { errorToConsole, getUnanimousValue, prettifyTitle } from '../utils/basic
 import { formatISODate } from '../utils/date/iso';
 import { formatMonth } from '../utils/date/localized';
 import type { DateRange, PartialDateRange } from '../utils/date/range';
+import { createLastSpan } from '../view/unified-query';
 import { UnifiedQueryBuilder } from '../view/unified-query-builder';
 
 export interface MediaFilterCoreDefaults {
@@ -241,7 +242,9 @@ export class MediaFilterController {
       {
         ...(when?.start && { start: when.start }),
         ...(when?.end && { end: when.end }),
-        limit: this._viewManager?.getDefaultQueryLimit(),
+        ...(this._viewManager && {
+          span: createLastSpan(this._viewManager.getQueryChunkSize()),
+        }),
         ...(favorite !== null && { favorite }),
         ...(reviewed !== null && { reviewed }),
         ...(tags && { tags }),

@@ -1,4 +1,4 @@
-export type QueryExtendDirection = 'earlier' | 'later';
+export type QueryExtendDirection = 'before' | 'after';
 
 export interface ViewItemCapabilities {
   canFavorite: boolean;

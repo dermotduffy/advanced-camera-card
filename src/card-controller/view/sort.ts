@@ -13,12 +13,12 @@ export const sortItems = <T extends ViewItem>(itemArray: T[]): T[] =>
   sortByKey(itemArray, getViewItemSortKey);
 
 /**
- * The earliest or latest of `items`.
+ * The first or last of `items` in the sort order.
  */
 export const getFurthestItem = <T extends ViewItem>(
   items: T[],
   direction: QueryExtendDirection,
 ): T | null => {
   const sorted = sortItems(items);
-  return (direction === 'earlier' ? sorted[0] : sorted.at(-1)) ?? null;
+  return (direction === 'before' ? sorted[0] : sorted.at(-1)) ?? null;
 };

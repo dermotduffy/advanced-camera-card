@@ -62,7 +62,7 @@ describe('createIssueManager', () => {
 
     manager.trigger('media_query', {
       error: new Error('x'),
-      retry: { type: 'new' },
+      retry: { type: 'existing' },
     });
     manager.trigger('initialization', { error: new Error('x') });
     manager.trigger('config_error', { error: new Error('x') });

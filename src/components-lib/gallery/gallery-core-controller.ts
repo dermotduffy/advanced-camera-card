@@ -244,24 +244,21 @@ export class GalleryCoreController implements ReactiveController {
       .assignedElements()
       .filter((element) => element instanceof HTMLElement);
 
-    const firstSelected = contents.find(
-      (element) => element.getAttribute('selected') !== null,
+    const scrollTarget = contents.find((element) =>
+      element.hasAttribute('data-scroll-target'),
     );
     if (contents.length) {
-      if (!this._wasEverNonEmpty && firstSelected) {
-        // As a special case, if this is the first setting of the slot contents,
-        // the gallery is scrolled to the selected element (if any). This is
-        // only done on the first setting, as subsequent gallery extensions
-        // should not cause the gallery to rescroll to the item that happens to
-        // be selected.
+      if (!this._wasEverNonEmpty && scrollTarget) {
+        // The controller scrolls to the `data-scroll-target` element on the
+        // first contents only, so that later extensions do not scroll back to it.
         // See: https://github.com/dermotduffy/advanced-camera-card/issues/885
         //
         // Centering a thumbnail that is taller than the gallery would put its
         // top above the top of the view.
         const fitsInGallery =
-          getLayoutSize(firstSelected).height <= this._host.clientHeight;
+          getLayoutSize(scrollTarget).height <= this._host.clientHeight;
 
-        scrollIntoView(firstSelected, {
+        scrollIntoView(scrollTarget, {
           boundary: this._host,
           block: fitsInGallery ? 'center' : 'start',
         });

@@ -12,7 +12,6 @@ import { actionHandler } from '../../action-handler-directive.js';
 import type { CameraManager } from '../../camera-manager/manager.js';
 import type { FoldersManager } from '../../card-controller/folders/manager.js';
 import type { ViewItemManager } from '../../card-controller/view/item-manager.js';
-import { MergeContextViewModifier } from '../../card-controller/view/modifiers/merge-context.js';
 import { RemoveContextViewModifier } from '../../card-controller/view/modifiers/remove-context.js';
 import type { ViewManagerEpoch } from '../../card-controller/view/types.js';
 import { GalleryController } from '../../components-lib/gallery/controller.js';
@@ -143,6 +142,7 @@ export class AdvancedCameraCardGallery extends LitElement {
   private _renderThumbnails(): TemplateResult | void {
     const view = this.viewManagerEpoch?.manager.getView();
     const selected = view?.queryResults?.getSelectedResult();
+    const scrollTarget = this._controller.getScrollTarget();
 
     return html`
       ${this._controller.getItems()?.map((item) => {
@@ -159,6 +159,7 @@ export class AdvancedCameraCardGallery extends LitElement {
           .item=${item}
           .viewManagerEpoch=${this.viewManagerEpoch}
           .selected=${item === selected}
+          ?data-scroll-target=${item === scrollTarget}
           .thumbnailStyle=${this._controller.getResolvedThumbnailStyle() ?? undefined}
           .size=${this.galleryConfig?.controls.thumbnails.size}
           .aspectRatio=${this.galleryConfig?.controls.thumbnails.aspect_ratio}
@@ -193,14 +194,7 @@ export class AdvancedCameraCardGallery extends LitElement {
             if (ViewItemClassifier.isMedia(item) && this.viewManagerEpoch) {
               navigateToMedia(item, {
                 viewManagerEpoch: this.viewManagerEpoch,
-                modifiers: [
-                  new RemoveContextViewModifier(['timeline', 'mediaViewer']),
-                  new MergeContextViewModifier({
-                    gallery: {
-                      originView: this.viewManagerEpoch.manager.getView()?.view,
-                    },
-                  }),
-                ],
+                modifiers: [new RemoveContextViewModifier(['timeline', 'mediaViewer'])],
               });
             } else if (ViewItemClassifier.isFolder(item)) {
               navigateDownIntoFolder(item, this._getFolderNavigationParameters());
@@ -257,10 +251,10 @@ export class AdvancedCameraCardGallery extends LitElement {
               .extendDown=${true}
               @advanced-camera-card:gallery:extend:up=${(
                 ev: CustomEvent<GalleryExtendEvent>,
-              ) => this._controller.extend(ev, 'later', this.viewManagerEpoch)}
+              ) => this._controller.extend(ev, 'after', this.viewManagerEpoch)}
               @advanced-camera-card:gallery:extend:down=${(
                 ev: CustomEvent<GalleryExtendEvent>,
-              ) => this._controller.extend(ev, 'earlier', this.viewManagerEpoch)}
+              ) => this._controller.extend(ev, 'before', this.viewManagerEpoch)}
             >
               ${this._renderUpFolder()} ${this._renderThumbnails()}
             </advanced-camera-card-gallery-core>`}

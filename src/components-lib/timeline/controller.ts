@@ -173,14 +173,14 @@ export class TimelineController {
 
   /**
    * Get the "shape" of a query: what it asks for (which cameras, folders and
-   * kinds of media), without when (its time range) or how much (its limit). The
+   * kinds of media), without when (its time range) or how much (its span). The
    * timeline draws one group per camera or folder in the shape, and fetches
    * media for whatever time it shows by adding that time to the shape. The
-   * limit is omitted to ensure that the fetch gets all the media in that time,
+   * span is omitted to ensure that the fetch gets all the media in that time,
    * not just one page worth.
    */
   private _getQueryShape(query: UnifiedQuery): UnifiedQuery {
-    return UnifiedQueryTransformer.stripTimeRangeAndLimit(query);
+    return UnifiedQueryTransformer.stripTimeRangeAndSpan(query);
   }
 
   private _hasSameShape(a?: UnifiedQuery | null, b?: UnifiedQuery | null): boolean {

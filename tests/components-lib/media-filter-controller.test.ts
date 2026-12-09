@@ -31,7 +31,7 @@ import {
 } from '../../src/components-lib/media-filter-controller';
 import { QuerySource } from '../../src/query-source';
 import type { Severity } from '../../src/severity';
-import { UnifiedQuery } from '../../src/view/unified-query';
+import { createLastSpan, UnifiedQuery } from '../../src/view/unified-query';
 import { createCameraManager, createStore } from '../camera-manager/test-utils';
 import { createCameraConfig } from '../config/test-utils';
 import { createLitElement, stubDateTimeLocale } from '../test-utils';
@@ -563,7 +563,7 @@ describe('MediaFilterController', () => {
           const host = createLitElement();
           const viewManager = mock<ViewManager>();
           viewManager.getView.mockReturnValue(createView());
-          viewManager.getDefaultQueryLimit.mockReturnValue(11);
+          viewManager.getQueryChunkSize.mockReturnValue(11);
 
           const controller = new MediaFilterController(host);
           controller.setViewManager(viewManager);
@@ -603,7 +603,7 @@ describe('MediaFilterController', () => {
             start: from,
             end: to,
           });
-          expect(getQuery(viewManager)?.getLimit()).toBe(11);
+          expect(getQuery(viewManager)?.getSpan()).toEqual(createLastSpan(11));
 
           expect(host.requestUpdate).toHaveBeenCalled();
         },
@@ -615,7 +615,7 @@ describe('MediaFilterController', () => {
       const cameraManager = createCameraManager(createCameraStore());
       const viewManager = mock<ViewManager>();
       viewManager.getView.mockReturnValue(createView());
-      viewManager.getDefaultQueryLimit.mockReturnValue(11);
+      viewManager.getQueryChunkSize.mockReturnValue(11);
 
       const controller = new MediaFilterController(host);
       controller.setViewManager(viewManager);
@@ -644,7 +644,7 @@ describe('MediaFilterController', () => {
         start: from,
         end: to,
       });
-      expect(getQuery(viewManager)?.getLimit()).toBe(11);
+      expect(getQuery(viewManager)?.getSpan()).toEqual(createLastSpan(11));
 
       expect(host.requestUpdate).toHaveBeenCalled();
     });

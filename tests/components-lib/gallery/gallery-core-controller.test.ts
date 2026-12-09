@@ -684,12 +684,12 @@ describe('GalleryCoreController', () => {
   });
 
   describe('should handle content change', () => {
-    describe('should scroll selected into view', () => {
+    describe('should scroll the scroll target into view', () => {
       const createScrollHost = (
-        selectedChild: HTMLElement,
+        scrollTarget: HTMLElement,
         options: { thumbnailHeight: number; galleryHeight: number },
       ): { host: LitElement; slot: HTMLSlotElement } => {
-        setLayoutSize(selectedChild, { height: options.thumbnailHeight });
+        setLayoutSize(scrollTarget, { height: options.thumbnailHeight });
 
         const slot = createSlot();
         const host = createSlotHost({
@@ -697,7 +697,7 @@ describe('GalleryCoreController', () => {
           children: [
             document.createElement('div'),
             document.createElement('div'),
-            selectedChild,
+            scrollTarget,
           ],
         });
         Object.defineProperty(host, 'clientHeight', { value: options.galleryHeight });
@@ -705,11 +705,11 @@ describe('GalleryCoreController', () => {
         return { host, slot };
       };
 
-      it('should scroll to the center of the selected thumbnail on first load', async () => {
-        const selectedChild = document.createElement('div');
-        selectedChild.setAttribute('selected', '');
+      it('should scroll to the center of the scroll target on first load', async () => {
+        const scrollTarget = document.createElement('div');
+        scrollTarget.setAttribute('data-scroll-target', '');
 
-        const { host, slot } = createScrollHost(selectedChild, {
+        const { host, slot } = createScrollHost(scrollTarget, {
           thumbnailHeight: 100,
           galleryHeight: 235,
         });
@@ -720,17 +720,17 @@ describe('GalleryCoreController', () => {
         });
         controller.updateContents();
 
-        expect(scrollIntoView).toHaveBeenCalledWith(selectedChild, {
+        expect(scrollIntoView).toHaveBeenCalledWith(scrollTarget, {
           boundary: host,
           block: 'center',
         });
       });
 
-      it('should scroll to the top of the selected thumbnail when it is taller than the gallery', async () => {
-        const selectedChild = document.createElement('div');
-        selectedChild.setAttribute('selected', '');
+      it('should scroll to the top of the scroll target when it is taller than the gallery', async () => {
+        const scrollTarget = document.createElement('div');
+        scrollTarget.setAttribute('data-scroll-target', '');
 
-        const { host, slot } = createScrollHost(selectedChild, {
+        const { host, slot } = createScrollHost(scrollTarget, {
           thumbnailHeight: 248,
           galleryHeight: 235,
         });
@@ -741,15 +741,15 @@ describe('GalleryCoreController', () => {
         });
         controller.updateContents();
 
-        expect(scrollIntoView).toHaveBeenCalledWith(selectedChild, {
+        expect(scrollIntoView).toHaveBeenCalledWith(scrollTarget, {
           boundary: host,
           block: 'start',
         });
       });
 
       it('should do nothing on subsequent contents changes', async () => {
-        const selectedChild = document.createElement('div');
-        selectedChild.setAttribute('selected', '');
+        const scrollTarget = document.createElement('div');
+        scrollTarget.setAttribute('data-scroll-target', '');
 
         const slot = createSlot();
         const host = createSlotHost({
@@ -757,7 +757,7 @@ describe('GalleryCoreController', () => {
           children: [
             document.createElement('div'),
             document.createElement('div'),
-            selectedChild,
+            scrollTarget,
           ],
         });
 
@@ -772,14 +772,17 @@ describe('GalleryCoreController', () => {
         expect(scrollIntoView).toHaveBeenCalledTimes(1);
       });
 
-      it('should do nothing without a selected element', async () => {
+      it('should do nothing without a scroll target, even with a selected element', async () => {
+        const selectedChild = document.createElement('div');
+        selectedChild.setAttribute('selected', '');
+
         const slot = createSlot();
         const host = createSlotHost({
           slot,
           children: [
             document.createElement('div'),
             document.createElement('div'),
-            document.createElement('div'),
+            selectedChild,
           ],
         });
 

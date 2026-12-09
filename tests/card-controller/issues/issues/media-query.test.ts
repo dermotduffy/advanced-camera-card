@@ -16,7 +16,7 @@ const createIssue = (): {
 };
 
 describe('MediaQueryIssue', () => {
-  const retry: QueryRetry = { type: 'new' };
+  const retry: QueryRetry = { type: 'existing' };
 
   it('should have correct key', () => {
     const { issue } = createIssue();
@@ -150,14 +150,14 @@ describe('MediaQueryIssue', () => {
       const { issue, api } = createIssue();
       issue.trigger({
         error: new Error('query failed'),
-        retry: { type: 'extend', direction: 'earlier' },
+        retry: { type: 'extend', direction: 'before' },
       });
 
       issue.retry();
 
       expect(api.getViewManager().setViewWithRetriedQuery).toHaveBeenCalledWith({
         type: 'extend',
-        direction: 'earlier',
+        direction: 'before',
       });
     });
 
@@ -165,7 +165,7 @@ describe('MediaQueryIssue', () => {
       const { issue, api } = createIssue();
       issue.trigger({
         error: new Error('query failed'),
-        retry: { type: 'extend', direction: 'later' },
+        retry: { type: 'extend', direction: 'after' },
       });
       issue.trigger({ error: new Error('query failed'), retry });
 

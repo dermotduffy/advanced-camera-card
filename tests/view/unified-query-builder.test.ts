@@ -11,6 +11,7 @@ import type {
 } from '../../src/card-controller/folders/types';
 import type { FolderConfig } from '../../src/config/schema/folders';
 import { QuerySource } from '../../src/query-source';
+import { createLastSpan } from '../../src/view/unified-query';
 import {
   MediaTypeSpec,
   UnifiedQueryBuilder,
@@ -120,7 +121,7 @@ describe('UnifiedQueryBuilder', () => {
       const query = builder.buildClipsQuery(new Set(['camera1']), {
         start,
         end,
-        limit: 25,
+        span: createLastSpan(25),
       });
 
       assert(query);
@@ -129,7 +130,7 @@ describe('UnifiedQueryBuilder', () => {
         start,
         end,
       });
-      expect(query.getLimit()).toBe(25);
+      expect(query.getSpan()).toEqual(createLastSpan(25));
     });
   });
 
@@ -184,12 +185,12 @@ describe('UnifiedQueryBuilder', () => {
       const { cameraManager, foldersManager } = createMocks();
       const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
       const query = builder.buildRecordingsQuery(new Set(['camera1']), {
-        limit: 10,
+        span: createLastSpan(10),
       });
 
       assert(query);
       expect(query.getNodes()[0]).toMatchObject({ type: QueryType.Recording });
-      expect(query.getLimit()).toBe(10);
+      expect(query.getSpan()).toEqual(createLastSpan(10));
     });
   });
 
@@ -210,13 +211,15 @@ describe('UnifiedQueryBuilder', () => {
       expect(query.getNodes()[0]).toMatchObject({ type: QueryType.Review });
     });
 
-    it('should apply limit option', () => {
+    it('should apply the span option', () => {
       const { cameraManager, foldersManager } = createMocks();
       const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
-      const query = builder.buildReviewsQuery(new Set(['camera1']), { limit: 20 });
+      const query = builder.buildReviewsQuery(new Set(['camera1']), {
+        span: createLastSpan(20),
+      });
 
       assert(query);
-      expect(query.getLimit()).toBe(20);
+      expect(query.getSpan()).toEqual(createLastSpan(20));
     });
 
     it('should apply reviewed option', () => {
@@ -360,7 +363,7 @@ describe('UnifiedQueryBuilder', () => {
         {
           start,
           end,
-          limit: 5,
+          span: createLastSpan(5),
           favorite: true,
           tags,
           what,
@@ -380,7 +383,7 @@ describe('UnifiedQueryBuilder', () => {
         where,
         reviewed: false,
       });
-      expect(query.getLimit()).toBe(5);
+      expect(query.getSpan()).toEqual(createLastSpan(5));
     });
 
     it('should apply reviewed option to reviews query', () => {
@@ -510,7 +513,7 @@ describe('UnifiedQueryBuilder', () => {
       expect(foldersManager.getFolder).toHaveBeenCalledWith('folder1');
     });
 
-    it('should limit the query', () => {
+    it('should set the span of the query', () => {
       const { cameraManager, foldersManager } = createMocks();
       const folder = createFolder({ id: 'folder1', title: 'Test' });
 
@@ -520,9 +523,11 @@ describe('UnifiedQueryBuilder', () => {
       );
 
       const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
-      const query = builder.buildDefaultFolderQuery('folder1', { limit: 50 });
+      const query = builder.buildDefaultFolderQuery('folder1', {
+        span: createLastSpan(50),
+      });
 
-      expect(query?.getLimit()).toBe(50);
+      expect(query?.getSpan()).toEqual(createLastSpan(50));
     });
 
     it('should return empty query when folder not found', () => {
@@ -556,17 +561,19 @@ describe('UnifiedQueryBuilder', () => {
       const query = builder.buildFolderQuery(node);
 
       expect(query.getNodes()).toEqual([node]);
-      expect(query.getLimit()).toBeNull();
+      expect(query.getSpan()).toBeNull();
     });
 
-    it('should limit the query', () => {
+    it('should set the span of the query', () => {
       const { cameraManager, foldersManager } = createMocks();
       const folder = createFolder({ id: 'folder1', title: 'Test' });
       const node = createFolderQueryParams(folder, [{}]);
 
       const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
 
-      expect(builder.buildFolderQuery(node, 50).getLimit()).toBe(50);
+      expect(builder.buildFolderQuery(node, createLastSpan(50)).getSpan()).toEqual(
+        createLastSpan(50),
+      );
     });
   });
 
@@ -582,7 +589,7 @@ describe('UnifiedQueryBuilder', () => {
       expect(store.getAllDependentCameras).toHaveBeenCalledWith('camera.office');
     });
 
-    it('should apply limit option', () => {
+    it('should apply the span option', () => {
       const { cameraManager, foldersManager, store } = createMocks();
       store.getAllDependentCameras.mockReturnValue(new Set(['camera.office']));
       cameraManager.getCameraCapabilities.mockReturnValue(
@@ -590,10 +597,12 @@ describe('UnifiedQueryBuilder', () => {
       );
 
       const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
-      const query = builder.buildDefaultCameraQuery('camera.office', { limit: 35 });
+      const query = builder.buildDefaultCameraQuery('camera.office', {
+        span: createLastSpan(35),
+      });
 
       assert(query);
-      expect(query.getLimit()).toBe(35);
+      expect(query.getSpan()).toEqual(createLastSpan(35));
     });
 
     it('should not include folders that the camera does not reference', () => {
@@ -943,7 +952,7 @@ describe('UnifiedQueryBuilder', () => {
       });
     });
 
-    it('should apply limit option', () => {
+    it('should apply the span option', () => {
       const { cameraManager, foldersManager, store } = createMocks();
       store.getCameraIDs.mockReturnValue(new Set(['camera.office']));
       store.getCameraConfig.mockReturnValue(
@@ -955,11 +964,11 @@ describe('UnifiedQueryBuilder', () => {
       );
 
       const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
-      const query = builder.buildDefaultQuery({ limit: 15 });
+      const query = builder.buildDefaultQuery({ span: createLastSpan(15) });
 
       assert(query);
       expect(query.getNodes()[0]).toMatchObject({ type: QueryType.Recording });
-      expect(query.getLimit()).toBe(15);
+      expect(query.getSpan()).toEqual(createLastSpan(15));
     });
 
     it('should return null when camera has no capabilities', () => {
@@ -1225,18 +1234,18 @@ describe('UnifiedQueryBuilder', () => {
       );
     });
 
-    it('should apply limit option', () => {
+    it('should apply the span option', () => {
       const { cameraManager, foldersManager, store } = createMocks();
       store.getCameraIDsWithCapability.mockReturnValue(new Set(['camera.office']));
 
       const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
       const query = builder.buildCameraMediaQuery('recordings', {
-        limit: 30,
+        span: createLastSpan(30),
       });
 
       assert(query);
       expect(query.getNodes()[0]).toMatchObject({ type: QueryType.Recording });
-      expect(query.getLimit()).toBe(30);
+      expect(query.getSpan()).toEqual(createLastSpan(30));
     });
 
     it('should return null when no capable cameras', () => {

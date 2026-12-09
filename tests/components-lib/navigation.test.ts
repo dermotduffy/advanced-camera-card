@@ -22,7 +22,7 @@ import {
 } from '../../src/components-lib/navigation';
 import { QuerySource } from '../../src/query-source';
 import { ViewFolder, ViewMedia } from '../../src/view/item';
-import { UnifiedQuery } from '../../src/view/unified-query';
+import { createLastSpan, UnifiedQuery } from '../../src/view/unified-query';
 import { UnifiedQueryBuilder } from '../../src/view/unified-query-builder';
 import { createCardAPI, createFolder } from '../test-utils';
 import { createView, createViewWithMedia } from '../view/test-utils';
@@ -210,7 +210,7 @@ describe('navigateDownIntoFolder', () => {
     });
   });
 
-  it('should limit the folder navigated into to the default query limit', () => {
+  it('should query the last chunk of a folder on navigation', () => {
     const folder = createFolder();
     const item = new ViewFolder(folder, [{}]);
     const { api, navigationParameters } = createHarness({
@@ -221,11 +221,11 @@ describe('navigateDownIntoFolder', () => {
         path: [{ folder: item }, {}],
       },
     });
-    vi.mocked(api.getViewManager().getDefaultQueryLimit).mockReturnValue(50);
+    vi.mocked(api.getViewManager().getQueryChunkSize).mockReturnValue(50);
 
     navigateDownIntoFolder(item, navigationParameters);
 
-    expect(getNavigatedQuery(api)?.getLimit()).toBe(50);
+    expect(getNavigatedQuery(api)?.getSpan()).toEqual(createLastSpan(50));
   });
 });
 
