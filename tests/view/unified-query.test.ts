@@ -2,7 +2,11 @@ import { assert, describe, expect, it } from 'vitest';
 
 import { QueryType } from '../../src/camera-manager/types';
 import { QuerySource } from '../../src/query-source';
-import { createLastSpan, UnifiedQuery } from '../../src/view/unified-query';
+import {
+  createExtendedSpan,
+  createLastSpan,
+  UnifiedQuery,
+} from '../../src/view/unified-query';
 import {
   createEventQuery,
   createFolderQuery,
@@ -17,6 +21,32 @@ describe('createLastSpan', () => {
   it('should count back from the last result', () => {
     expect(createLastSpan(50)).toEqual({ reference: 'last', before: 50 });
   });
+});
+
+describe('createExtendedSpan', () => {
+  const referenceTime = new Date('2026-12-08T10:00:00');
+
+  it.each([
+    ['the last result', 'before' as const, createLastSpan(50), createLastSpan(70)],
+    ['the last result', 'after' as const, createLastSpan(50), createLastSpan(70)],
+    [
+      'a sort key',
+      'before' as const,
+      createQuerySpan(referenceTime, { before: 50, after: 50 }),
+      createQuerySpan(referenceTime, { before: 70, after: 50 }),
+    ],
+    [
+      'a sort key',
+      'after' as const,
+      createQuerySpan(referenceTime, { before: 50, after: 50 }),
+      createQuerySpan(referenceTime, { before: 50, after: 70 }),
+    ],
+  ])(
+    'should grow a span from %s by the count when extended %s',
+    (_from, direction, span, expected) => {
+      expect(createExtendedSpan(span, 20, direction)).toEqual(expected);
+    },
+  );
 });
 
 describe('UnifiedQuery', () => {

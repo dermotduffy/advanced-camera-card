@@ -34,7 +34,7 @@ import { getMediaDownloadPath } from '../../../ha/download';
 import { HA_MEDIA_SOURCE_ROOT } from '../../../ha/media-source';
 import type { HomeAssistant } from '../../../ha/types';
 import {
-  getItemsPastCursor,
+  getItemsBeyondCursor,
   QuerySource,
   sortByKeyWithLimit,
   type Limited,
@@ -398,7 +398,7 @@ export class HAFoldersEngine implements FoldersEngine {
                     isMediaWithinDates(media, query.start, query.end)),
               );
             return cursor
-              ? getItemsPastCursor(validResults, getBrowseMediaSortKey, cursor, order)
+              ? getItemsBeyondCursor(validResults, getBrowseMediaSortKey, cursor, order)
               : validResults;
           },
         }),

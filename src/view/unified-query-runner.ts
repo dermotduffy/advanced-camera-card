@@ -6,10 +6,14 @@ import {
   sortItems,
 } from '../card-controller/view/sort';
 import type { ConditionStateManagerReadonlyInterface } from '../condition-trigger/conditions/types';
-import { sortByKeyWithLimit, type LimitedDataQuery } from '../query-source';
+import {
+  sortByKeyWithLimit,
+  type LimitedDataQuery,
+  type QueryCursor,
+} from '../query-source';
 import type { ViewItem } from '../view/item';
 import type { QueryExtendDirection } from '../view/types';
-import type { QuerySpan, UnifiedQuery } from '../view/unified-query';
+import type { UnifiedQuery } from '../view/unified-query';
 
 interface QueryRunnerOptions {
   allowCached?: boolean;
@@ -39,29 +43,22 @@ export class UnifiedQueryRunner {
   ): Promise<ViewItem[]> {
     const span = query.getSpan();
     if (!span) {
-      return sortItems(await this._fetch(query, {}, options));
+      return sortItems(await this._fetchFromQuery(query, {}, options));
     }
     if (span.reference === 'last') {
-      return sortItems(await this._fetch(query, { limit: span.before }, options));
+      return sortItems(
+        await this._fetchFromQuery(query, { limit: span.before }, options),
+      );
     }
 
     const [before, after] = await Promise.all([
-      this._fetch(
+      this._fetchBeyondCursor(query, span.reference, span.before, 'before', options),
+      this._fetchBeyondCursor(
         query,
-        { limit: span.before, order: 'newest-first', cursor: span.reference },
-        options,
-      ),
-      this._fetch(
-        query,
-        {
-          limit: span.after,
-          order: 'oldest-first',
-          cursor: {
-            ...span.reference,
-            // Explicitly include the reference item, so the span covers it.
-            inclusive: true,
-          },
-        },
+        // Explicitly include the reference item, so the span covers it.
+        { ...span.reference, inclusive: true },
+        span.after,
+        'after',
         options,
       ),
     ]);
@@ -88,59 +85,49 @@ export class UnifiedQueryRunner {
   }
 
   /**
-   * Extend a query by the `chunkSize` items nearest to `existingResults` in
-   * `direction`.
+   * Fetch the `chunkSize` items nearest to `existingResults` in `direction`.
    */
-  public async extend(
+  public async fetchChunk(
     query: UnifiedQuery,
     existingResults: ViewItem[],
-    direction: QueryExtendDirection,
     chunkSize: number,
+    direction: QueryExtendDirection,
     options?: QueryRunnerOptions,
-  ): Promise<{ query: UnifiedQuery; results: ViewItem[] } | null> {
+  ): Promise<ViewItem[] | null> {
     const furthest = getFurthestItem(existingResults, direction);
     if (!furthest) {
       return null;
     }
 
-    const chunk = await this._fetch(
+    const chunk = await this._fetchBeyondCursor(
+      query,
+      getViewItemSortKey(furthest),
+      chunkSize,
+      direction,
+      options,
+    );
+    return chunk.length ? chunk : null;
+  }
+
+  private async _fetchBeyondCursor(
+    query: UnifiedQuery,
+    cursor: QueryCursor,
+    chunkSize: number,
+    direction: QueryExtendDirection,
+    options?: QueryRunnerOptions,
+  ): Promise<ViewItem[]> {
+    return await this._fetchFromQuery(
       query,
       {
         limit: chunkSize,
         order: direction === 'before' ? 'newest-first' : 'oldest-first',
-        cursor: getViewItemSortKey(furthest),
+        cursor,
       },
       options,
     );
-    if (!chunk.length) {
-      return null;
-    }
-
-    // The runner widens the query's span by the chunk, so the query still covers
-    // every result shown.
-    const span = query.getSpan();
-    return {
-      query: span
-        ? query.cloneWithSpan(this._getExtendedSpan(span, direction, chunkSize))
-        : query,
-      results: sortItems([...existingResults, ...chunk]),
-    };
   }
 
-  // Returns the span widened by the chunk size on the side of the new results.
-  private _getExtendedSpan(
-    span: QuerySpan,
-    direction: QueryExtendDirection,
-    chunkSize: number,
-  ): QuerySpan {
-    // A span from the last result counts back from it, so results added after it
-    // grow `before` too.
-    return direction === 'after' && span.reference !== 'last'
-      ? { ...span, after: span.after + chunkSize }
-      : { ...span, before: span.before + chunkSize };
-  }
-
-  private async _fetch(
+  private async _fetchFromQuery(
     query: UnifiedQuery,
     request: Partial<LimitedDataQuery>,
     options?: QueryRunnerOptions,
