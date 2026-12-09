@@ -177,6 +177,10 @@ export class FrigateCamera extends Camera<FrigateCameraInitializationOptions> {
     if (getCameraEntityFromConfig(config) && !this._entity) {
       throw new CameraNoEntityError(config);
     }
+    if (!this._entity) {
+      return;
+    }
+    const configEntryID = this._entity.config_entry_id;
 
     // Find the correct entities for the motion & occupancy sensors. They
     // are binary_sensors with the same config entry ID as the camera;
@@ -189,7 +193,7 @@ export class FrigateCamera extends Camera<FrigateCameraInitializationOptions> {
         (ent) =>
           ent.platform === 'frigate' && ent.entity_id.startsWith('binary_sensor.'),
       )
-    ).filter((ent) => ent.config_entry_id === this._entity?.config_entry_id);
+    ).filter((ent) => ent.config_entry_id === configEntryID);
 
     if (config.triggers.motion) {
       const motionEntity = this._getMotionSensor(config, [
