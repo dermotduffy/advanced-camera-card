@@ -1,5 +1,5 @@
 import type { ReactiveControllerHost } from 'lit';
-import { afterEach, assert, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import { ResolvedMediaController } from '../../src/components-lib/resolved-media-controller';
@@ -7,6 +7,7 @@ import { ResolvedMediaCache, resolveMedia } from '../../src/ha/resolved-media';
 import type * as HAResolvedMedia from '../../src/ha/resolved-media';
 import type { HomeAssistant, ResolvedMedia } from '../../src/ha/types';
 import { createHASS, flushPromises } from '../test-utils';
+import { createPromiseWithResolvers } from '../utils/test-utils';
 
 vi.mock('../../src/ha/resolved-media', async (importOriginal) => ({
   ...(await importOriginal<typeof HAResolvedMedia>()),
@@ -202,12 +203,8 @@ describe('ResolvedMediaController', () => {
     cache.set(OTHER_CONTENT_ID, cached);
 
     const options = { hass: createHASS(), contentID: CONTENT_ID, cache: cache };
-    const deferred: { respond?: (value: ResolvedMedia) => void } = {};
-    vi.mocked(resolveMedia).mockReturnValueOnce(
-      new Promise<ResolvedMedia>((resolve) => {
-        deferred.respond = resolve;
-      }),
-    );
+    const deferred = createPromiseWithResolvers<ResolvedMedia>();
+    vi.mocked(resolveMedia).mockReturnValueOnce(deferred.promise);
 
     const controller = new ResolvedMediaController(
       mock<ReactiveControllerHost>(),
@@ -220,8 +217,7 @@ describe('ResolvedMediaController', () => {
     controller.hostUpdate();
     expect(controller.getValue()).toBe(cached);
 
-    assert(deferred.respond);
-    deferred.respond(createResolvedMedia('http://slow'));
+    deferred.resolve(createResolvedMedia('http://slow'));
     await slowUpdate;
     await flushPromises();
 
@@ -274,12 +270,8 @@ describe('ResolvedMediaController', () => {
     const slow = createResolvedMedia('http://slow');
     const fast = createResolvedMedia('http://fast');
 
-    const deferred: { respond?: (value: ResolvedMedia) => void } = {};
-    vi.mocked(resolveMedia).mockReturnValueOnce(
-      new Promise<ResolvedMedia>((resolve) => {
-        deferred.respond = resolve;
-      }),
-    );
+    const deferred = createPromiseWithResolvers<ResolvedMedia>();
+    vi.mocked(resolveMedia).mockReturnValueOnce(deferred.promise);
 
     const controller = new ResolvedMediaController(
       mock<ReactiveControllerHost>(),
@@ -294,8 +286,7 @@ describe('ResolvedMediaController', () => {
 
     expect(controller.getValue()).toBe(fast);
 
-    assert(deferred.respond);
-    deferred.respond(slow);
+    deferred.resolve(slow);
     await slowUpdate;
     await flushPromises();
 
@@ -304,12 +295,8 @@ describe('ResolvedMediaController', () => {
 
   it('should ignore an in-flight result once disconnected', async () => {
     const host = mock<ReactiveControllerHost>();
-    const deferred: { respond?: (value: ResolvedMedia) => void } = {};
-    vi.mocked(resolveMedia).mockReturnValue(
-      new Promise<ResolvedMedia>((resolve) => {
-        deferred.respond = resolve;
-      }),
-    );
+    const deferred = createPromiseWithResolvers<ResolvedMedia>();
+    vi.mocked(resolveMedia).mockReturnValue(deferred.promise);
 
     const controller = new ResolvedMediaController(host, () => ({
       hass: createHASS(),
@@ -319,8 +306,7 @@ describe('ResolvedMediaController', () => {
     const update = controller.hostUpdate();
     controller.hostDisconnected();
 
-    assert(deferred.respond);
-    deferred.respond(createResolvedMedia());
+    deferred.resolve(createResolvedMedia());
     await update;
     await flushPromises();
 

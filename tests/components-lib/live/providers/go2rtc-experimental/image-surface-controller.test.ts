@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ImageSurfaceController } from '../../../../../src/components-lib/live/providers/go2rtc-experimental/image-surface-controller';
 import { appendToBody, createLitElement, flushPromises } from '../../../../test-utils';
+import { createPromiseWithResolvers } from '../../../../utils/test-utils';
 
 const createFrame = (): Blob => new Blob(['frame'], { type: 'image/jpeg' });
 
@@ -93,14 +94,12 @@ describe('ImageSurfaceController', () => {
     });
 
     it('should keep showing the previous frame until the next has decoded', async () => {
-      let releaseSecond: () => void = () => {};
+      const secondDecode = createPromiseWithResolvers();
       let calls = 0;
       const { image, controller } = createSurfaceController({
         decode: () => {
           calls++;
-          return calls >= 2
-            ? new Promise<void>((resolve) => (releaseSecond = resolve))
-            : Promise.resolve();
+          return calls >= 2 ? secondDecode.promise : Promise.resolve();
         },
       });
 
@@ -115,7 +114,7 @@ describe('ImageSurfaceController', () => {
       expect(image.getAttribute('src')).toBe(createdURLs()[0]);
       expect(URL.revokeObjectURL).not.toHaveBeenCalled();
 
-      releaseSecond();
+      secondDecode.resolve();
       await flushPromises();
 
       expect(image.getAttribute('src')).toBe(createdURLs()[1]);
@@ -123,9 +122,10 @@ describe('ImageSurfaceController', () => {
     });
 
     it('should present only the newest frame while a decode is in flight', async () => {
-      let releaseDecode: () => void = () => {};
-      const decoding = new Promise<void>((resolve) => (releaseDecode = resolve));
-      const { image, controller } = createSurfaceController({ decode: () => decoding });
+      const decoding = createPromiseWithResolvers();
+      const { image, controller } = createSurfaceController({
+        decode: () => decoding.promise,
+      });
 
       controller.showFrame(createFrame());
       controller.showFrame(createFrame());
@@ -135,7 +135,7 @@ describe('ImageSurfaceController', () => {
       // Only the first frame's decode has started; the rest wait behind it.
       expect(URL.createObjectURL).toHaveBeenCalledTimes(1);
 
-      releaseDecode();
+      decoding.resolve();
       await flushPromises();
 
       // The middle frame was superseded, so only the newest is presented next.
@@ -155,16 +155,16 @@ describe('ImageSurfaceController', () => {
     });
 
     it('should not paint a frame that decoded after the surface detached', async () => {
-      let releaseDecode: () => void = () => {};
+      const decoding = createPromiseWithResolvers();
       const { image, controller } = createSurfaceController({
-        decode: () => new Promise<void>((resolve) => (releaseDecode = resolve)),
+        decode: () => decoding.promise,
       });
 
       controller.showFrame(createFrame());
       await flushPromises();
 
       image.remove();
-      releaseDecode();
+      decoding.resolve();
       await flushPromises();
 
       expect(image.hasAttribute('src')).toBe(false);
@@ -209,16 +209,16 @@ describe('ImageSurfaceController', () => {
     });
 
     it('should drop a frame still decoding so it never paints', async () => {
-      let releaseDecode: () => void = () => {};
+      const decoding = createPromiseWithResolvers();
       const { image, controller } = createSurfaceController({
-        decode: () => new Promise<void>((resolve) => (releaseDecode = resolve)),
+        decode: () => decoding.promise,
       });
 
       controller.showFrame(createFrame());
       await flushPromises();
 
       controller.reset();
-      releaseDecode();
+      decoding.resolve();
       await flushPromises();
 
       // The in-flight frame was invalidated by reset, so it never painted.
