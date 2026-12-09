@@ -101,7 +101,6 @@ export class AdvancedCameraCardTimelineThumbnail extends LitElement {
     if (
       !dataRequest.hass ||
       !dataRequest.cameraManager ||
-      !dataRequest.cameraConfig ||
       !dataRequest.viewItemManager ||
       !dataRequest.media ||
       !dataRequest.viewManagerEpoch
