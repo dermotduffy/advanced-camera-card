@@ -23,10 +23,10 @@ readonly STAIRWELL_EVENTS=10
 # Tests rely on at least this many reviews.
 readonly MIN_REVIEWS=5
 
-# Seeds last this long, because Frigate deletes recordings older than 91 days
+# Seeds last this long, because Frigate deletes recordings older than 8 days
 # (see `sandbox/frigate/config.yml`), which would break anything that relies on
 # a seed's recordings, such as the end-to-end tests.
-readonly SEED_DAYS=90
+readonly SEED_DAYS=7
 
 # Prints a key that changes whenever Frigate could make a different seed, and
 # every `SEED_DAYS`.
