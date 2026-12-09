@@ -483,6 +483,15 @@
           "editor_label": "Two-way audio call",
           "enabled": "Show on-screen call controls",
           "end": "End 2-way audio call",
+          "half_duplex": {
+            "connecting": "Connecting…",
+            "listening": "Listening",
+            "momentary": "Hold to talk",
+            "switching": "Switching…",
+            "talking": "Talking",
+            "talking_remaining": "Talking ({seconds}s left)",
+            "toggle": "Press to talk"
+          },
           "lock": "Lock UI during an active call",
           "mute_audio": "Mute audio",
           "mute_microphone": "Mute microphone",
@@ -528,6 +537,21 @@
         "auto_mute": "Automatically mute the microphone",
         "auto_unmute": "Automatically unmute the microphone",
         "editor_label": "Microphone",
+        "half_duplex": {
+          "editor_label": "Half-duplex",
+          "listen_delay_seconds": "Seconds after talking before the camera audio is restored",
+          "talk_limit_seconds": "Maximum seconds of talking (0=unlimited)",
+          "type": "Talk button type",
+          "types": {
+            "momentary": "Momentary (hold to talk)",
+            "toggle": "Toggle (press to start and stop talking)"
+          }
+        },
+        "mode": "Microphone mode",
+        "modes": {
+          "full_duplex": "Full-duplex (talk and listen at once)",
+          "half_duplex": "Half-duplex (talk or listen)"
+        },
         "mute_after_microphone_mute_seconds": "Seconds after microphone mute before muting inbound audio"
       },
       "preload": "Preload live view in the background",

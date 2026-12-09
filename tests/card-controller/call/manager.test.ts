@@ -2965,3 +2965,122 @@ describe('calls waiting for their backchannel to connect', () => {
     expect(manager.isActive()).toBe(false);
   });
 });
+
+describe('half-duplex microphone mode', () => {
+  const HALF_DUPLEX = { live: { microphone: { mode: 'half_duplex' as const } } };
+
+  const createSendingBackchannel = (): Backchannel => {
+    const backchannel = mock<Backchannel>();
+    backchannel.start.mockResolvedValue();
+    return backchannel;
+  };
+
+  const microphoneChange = (muted: boolean): ConditionStateChange => ({
+    old: {},
+    change: { microphone: { connected: true, muted, forbidden: false } },
+    new: { microphone: { connected: true, muted, forbidden: false } },
+  });
+
+  beforeEach(() => {
+    vi.mocked(createBackchannel).mockImplementation(() => createSendingBackchannel());
+  });
+
+  it('should open the backchannel sending nothing while the microphone is muted', async () => {
+    const api = createAPI({
+      view: createView({ camera: 'camera.office' }),
+      config: HALF_DUPLEX,
+    });
+    const manager = new CallManager(api);
+    manager.initialize();
+
+    expect(await manager.start()).toBe(true);
+
+    const backchannel = getBackchannel();
+    expect(backchannel.setSending).toHaveBeenCalledWith(false);
+    expect(vi.mocked(backchannel.setSending).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(backchannel.start).mock.invocationCallOrder[0],
+    );
+  });
+
+  it('should open the backchannel sending when the microphone is already unmuted', async () => {
+    const api = createAPI({
+      view: createView({ camera: 'camera.office' }),
+      config: HALF_DUPLEX,
+      microphoneMuted: false,
+    });
+    const manager = new CallManager(api);
+    manager.initialize();
+
+    expect(await manager.start()).toBe(true);
+
+    expect(getBackchannel().setSending).toHaveBeenCalledWith(true);
+  });
+
+  it('should send only while the microphone is unmuted', async () => {
+    const api = createAPI({
+      view: createView({ camera: 'camera.office' }),
+      config: HALF_DUPLEX,
+    });
+    const manager = new CallManager(api);
+    manager.initialize();
+    expect(await manager.start()).toBe(true);
+    const backchannel = getBackchannel();
+    const listener = getConditionStateListener(api);
+
+    vi.mocked(api.getMicrophoneManager().isMuted).mockReturnValue(false);
+    listener(microphoneChange(false));
+    expect(backchannel.setSending).toHaveBeenLastCalledWith(true);
+
+    vi.mocked(api.getMicrophoneManager().isMuted).mockReturnValue(true);
+    listener(microphoneChange(true));
+    expect(backchannel.setSending).toHaveBeenLastCalledWith(false);
+
+    // The connection itself is kept: no renegotiation between talks.
+    expect(backchannel.stop).not.toHaveBeenCalled();
+    expect(createBackchannel).toHaveBeenCalledTimes(1);
+  });
+
+  it('should ignore condition changes unrelated to the microphone', async () => {
+    const api = createAPI({
+      view: createView({ camera: 'camera.office' }),
+      config: HALF_DUPLEX,
+    });
+    const manager = new CallManager(api);
+    manager.initialize();
+    expect(await manager.start()).toBe(true);
+    const backchannel = getBackchannel();
+    vi.mocked(backchannel.setSending).mockClear();
+
+    getConditionStateListener(api)({
+      old: {},
+      change: { fullscreen: true },
+      new: { fullscreen: true },
+    });
+
+    expect(backchannel.setSending).not.toHaveBeenCalled();
+  });
+
+  it('should keep sending continuously in the default full-duplex mode', async () => {
+    const api = createAPI({ view: createView({ camera: 'camera.office' }) });
+    const manager = new CallManager(api);
+    manager.initialize();
+    expect(await manager.start()).toBe(true);
+    const backchannel = getBackchannel();
+
+    getConditionStateListener(api)(microphoneChange(true));
+
+    expect(backchannel.setSending).not.toHaveBeenCalledWith(false);
+  });
+
+  it('should do nothing on a microphone change without a call', () => {
+    const api = createAPI({
+      view: createView({ camera: 'camera.office' }),
+      config: HALF_DUPLEX,
+    });
+    new CallManager(api).initialize();
+
+    getConditionStateListener(api)(microphoneChange(false));
+
+    expect(createBackchannel).not.toHaveBeenCalled();
+  });
+});

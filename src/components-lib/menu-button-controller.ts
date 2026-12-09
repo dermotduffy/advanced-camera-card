@@ -767,8 +767,9 @@ export class MenuButtonController {
       return null;
     }
 
-    // The microphone only transmits during an active call.
-    if (!callManager?.isActive()) {
+    // The microphone only transmits during an active call, which in half-duplex
+    // mode the microphone opens itself.
+    if (!callManager?.isActive() && config.live.microphone.mode !== 'half_duplex') {
       return null;
     }
 

@@ -35,6 +35,12 @@ export interface Backchannel {
   // Swaps the microphone stream being carried, leaving the backchannel open.
   setStream(stream: MediaStream): Promise<void>;
 
+  // Whether the microphone is attached (the default). A detached backchannel
+  // stays open but sends nothing at all, where a muted microphone would still
+  // send silence. May be called before `start()`. A failure to reattach the
+  // microphone is reported as its loss.
+  setSending(sending: boolean): void;
+
   // Closes the backchannel, releasing the camera (the microphone itself belongs to
   // MicrophoneManager and is untouched).
   stop(): void;

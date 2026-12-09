@@ -30,11 +30,19 @@ const microphoneAudioProcessingDefault = {
   noise_suppression: 'auto' as const,
 };
 
+const microphoneHalfDuplexDefault = {
+  listen_delay_seconds: 1.5,
+  talk_limit_seconds: 60,
+  type: 'momentary' as const,
+};
+
 const microphoneConfigDefault = {
   always_connected: false,
   audio_processing: { ...microphoneAudioProcessingDefault },
   auto_mute: [],
   auto_unmute: [],
+  half_duplex: { ...microphoneHalfDuplexDefault },
+  mode: 'full_duplex' as const,
   mute_after_microphone_mute_seconds: 60,
 };
 
@@ -104,6 +112,20 @@ const callConfigSchema = z.object({
     .default(callConfigDefault.unanswered_timeout_seconds),
 });
 
+// For cameras that cannot talk and listen at once.
+const microphoneHalfDuplexSchema = z.object({
+  listen_delay_seconds: z
+    .number()
+    .min(0)
+    .default(microphoneHalfDuplexDefault.listen_delay_seconds),
+  talk_limit_seconds: z
+    .number()
+    .min(0)
+    .default(microphoneHalfDuplexDefault.talk_limit_seconds),
+  type: z.enum(['momentary', 'toggle']).default(microphoneHalfDuplexDefault.type),
+});
+export type MicrophoneHalfDuplexConfig = z.infer<typeof microphoneHalfDuplexSchema>;
+
 const microphoneConfigSchema = z
   .object({
     always_connected: z.boolean().default(microphoneConfigDefault.always_connected),
@@ -118,6 +140,8 @@ const microphoneConfigSchema = z
       .enum(MICROPHONE_UNMUTE_CONDITIONS)
       .array()
       .default(microphoneConfigDefault.auto_unmute),
+    half_duplex: microphoneHalfDuplexSchema.default(microphoneConfigDefault.half_duplex),
+    mode: z.enum(['full_duplex', 'half_duplex']).default(microphoneConfigDefault.mode),
     mute_after_microphone_mute_seconds: z
       .number()
       .min(0)

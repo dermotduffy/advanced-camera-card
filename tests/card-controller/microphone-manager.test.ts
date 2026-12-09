@@ -318,6 +318,18 @@ describe('MicrophoneManager', () => {
     expect(api.getCardElementManager().update).toHaveBeenCalled();
   });
 
+  it('should advance the mute generation on every mute request', () => {
+    const manager = new MicrophoneManager(createCardAPI());
+    const generation = manager.getMuteGeneration();
+
+    manager.mute();
+    expect(manager.getMuteGeneration()).not.toBe(generation);
+
+    const afterFirst = manager.getMuteGeneration();
+    manager.mute();
+    expect(manager.getMuteGeneration()).not.toBe(afterFirst);
+  });
+
   it('should mute and unmute while transmission is active', async () => {
     const api = createCardAPI();
     const manager = new MicrophoneManager(api);

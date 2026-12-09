@@ -165,3 +165,89 @@ For outbound calls the microphone opens the moment the call starts; for inbound
 calls it opens the moment you press the green answer button. Leave
 [`auto_unmute`](../configuration/live.md?id=microphone) empty (the default) to
 always start muted regardless.
+
+## Half-duplex cameras
+
+Some cameras cannot talk and listen at the same time: while they play your
+voice they silence their own microphone (like a walkie-talkie). With such a
+camera the default behavior works poorly -- a muted microphone still sends
+silence, which the camera may treat as you talking, so you never hear it.
+
+Set the microphone to half-duplex mode:
+
+```yaml
+live:
+  microphone:
+    mode: half_duplex
+```
+
+The call overlay then becomes a talk button, shown on the selected camera as
+soon as it supports 2-way audio -- no need to start a call first:
+
+- **Hold** the talk button to talk, and release it to stop. The first press opens the call,
+  which may take a moment (and the browser may ask for microphone permission);
+  the overlay shows _Connecting…_ meanwhile. The call then stays open, so later
+  presses are instant.
+- While you talk, nothing is played from the camera (it could only be the end of
+  your own words) and the overlay shows _Talking_.
+- When you release, the overlay shows _Switching…_ for
+  [`listen_delay_seconds`](../configuration/live.md?id=half_duplex) (1.5 seconds
+  by default) while the camera switches back, then _Listening_ as its audio
+  returns. If you had muted the camera yourself it stays muted.
+- **Nothing** is sent to the camera while you are not talking: the connection is
+  kept open (so no renegotiation is needed) but the microphone is detached from
+  it entirely, rather than sending silence.
+- Talking is limited to
+  [`talk_limit_seconds`](../configuration/live.md?id=half_duplex) (60 by
+  default) at a time. A countdown appears for the last 10 seconds, and the
+  microphone is muted automatically at the limit -- release and press again to
+  carry on.
+- End the call with the red button (or `Escape`) to free the camera and release
+  the microphone. Navigating away from the camera ends it too.
+- While the call is open the card is locked as for any call (see
+  [`live.controls.call.lock`](../configuration/live.md?id=call)), so swiping to
+  another camera needs the call to be ended first. Set `lock: false` to allow
+  it: moving to another camera then simply ends the call.
+- Prefer a press-to-start, press-to-stop button? Set
+  [`half_duplex.type: toggle`](../configuration/live.md?id=half_duplex).
+
+The menu [`microphone`](../configuration/menu.md) button and the
+[`microphone_unmute`](../configuration/actions/custom/README.md?id=microphone_unmute)
+/ [`microphone_mute`](../configuration/actions/custom/README.md?id=microphone_mute)
+actions behave the same way, so a hardware button or a
+[`key` trigger](../configuration/conditions-triggers.md?id=key) can be used to
+talk too. For example, to talk while the space bar is held:
+
+```yaml
+automations:
+  - triggers:
+      - trigger: key
+        key: ' '
+    actions:
+      - action: custom:advanced-camera-card-action
+        advanced_camera_card_action: microphone_unmute
+  - triggers:
+      - trigger: key
+        key: ' '
+        state: up
+    actions:
+      - action: custom:advanced-camera-card-action
+        advanced_camera_card_action: microphone_mute
+```
+
+To use half-duplex mode for one camera only, set it with an
+[override](../configuration/overrides.md):
+
+```yaml
+overrides:
+  - conditions:
+      - condition: camera
+        cameras:
+          - camera.garage
+    set:
+      live.microphone.mode: half_duplex
+```
+
+If talking fails, the card explains why, as for any call (e.g. microphone
+permission denied, a page not served over HTTPS, or a camera stream with no
+audio backchannel).
