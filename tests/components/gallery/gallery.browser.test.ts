@@ -46,6 +46,7 @@ import {
   getBlockNotificationText,
   getMediaViewerMediaURLs,
   getStatusBarItem,
+  getStatusBarStrings,
   getThumbnails,
   holdThumbnail,
   waitForThumbnails,
@@ -709,6 +710,20 @@ describe('AdvancedCameraCardGallery', () => {
       await waitForNoProgressIndicator(card);
 
       expect(getThumbnails(card.card)).toHaveLength(events.length);
+    });
+
+    it('should show the heading of a failed extension in the status bar', async () => {
+      const { card, hass } = await mountGallery(createEvents(EVENT_COUNT));
+      await waitForThumbnails(card, CHUNK_SIZE);
+
+      refuseEventQueries(hass);
+      scrollToBottom(card);
+
+      await card.waitForRender(
+        () =>
+          getStatusBarStrings(card.card).includes(`Error: ${ISSUE_TITLE}`) ? true : null,
+        'the issue heading in the status bar',
+      );
     });
 
     it('should report a failed extension and load it on retry', async () => {
