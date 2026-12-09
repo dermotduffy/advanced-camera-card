@@ -73,6 +73,7 @@ export const expectCameraEntityToPlay = async (
   surface: string,
   watch: PlaybackWatch,
   cameraEntity = CAMERA_ENTITY,
+  size = GO2RTC_STREAM_SIZE,
 ): Promise<void> => {
   const card = await showCard(page, {
     type: 'custom:advanced-camera-card',
@@ -81,7 +82,7 @@ export const expectCameraEntityToPlay = async (
 
   await expectToPlay(
     card.locator(`advanced-camera-card-live-${provider} ${surface}`),
-    GO2RTC_STREAM_SIZE,
+    size,
     watch,
   );
 };

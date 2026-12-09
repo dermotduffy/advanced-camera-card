@@ -20,10 +20,11 @@ Activity, from the Multiview Extended Video with Activities (MEVA) dataset.
 from the original: cut, joined, scaled, cropped, denoised and re-encoded.
 
 **Format**: H.264, 1280x720, 10 frames a second, a keyframe every 2 seconds, no
-audio, 8.5 MB.
+B-frames, no audio, 8.7 MB.
 
 - 1280x720 fills the tests' 1280x800 viewport in fullscreen without upscaling.
 - A keyframe every 2 seconds is what a typical camera sends.
+- Typical cameras send no B-frames, and Chromium stalls on them over WebRTC.
 - Strong denoising and a constant rate factor of 36 keep the file small, with no
   visible loss at full size.
 
@@ -95,7 +96,7 @@ EOF
 
 ffmpeg $inputs \
   -filter_complex "${filters}${streams}concat=n=$n:v=1:a=0[out]" -map '[out]' \
-  -c:v libx264 -preset slow -crf 36 -g 20 -pix_fmt yuv420p \
+  -c:v libx264 -preset slow -crf 36 -g 20 -bf 0 -pix_fmt yuv420p \
   -movflags +faststart -y tests/e2e/stack/assets/stairwell.mp4
 ```
 
