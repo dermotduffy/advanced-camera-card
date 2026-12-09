@@ -154,6 +154,31 @@ const getAudioProcessingSchema = (): HAFormExpandableSchema => ({
   ],
 });
 
+const HALF_DUPLEX_LOCALIZE_PREFIX = 'config.live.microphone.half_duplex';
+
+const getHalfDuplexSchema = (): HAFormExpandableSchema => ({
+  name: 'half_duplex',
+  type: 'expandable',
+  title: localize(`${HALF_DUPLEX_LOCALIZE_PREFIX}.editor_label`),
+  icon: 'mdi:walkie-talkie',
+  schema: [
+    {
+      name: 'listen_delay_seconds',
+      selector: createNumberSelector({ min: 0, step: 0.1 }),
+    },
+    { name: 'talk_limit_seconds', selector: createNumberSelector({ min: 0 }) },
+    {
+      name: 'type',
+      selector: createSelectSelector(
+        (['momentary', 'toggle'] as const).map((value) => ({
+          value,
+          label: localize(`${HALF_DUPLEX_LOCALIZE_PREFIX}.types.${value}`),
+        })),
+      ),
+    },
+  ],
+});
+
 const getMicrophoneSchema = (): HAFormExpandableSchema => ({
   name: 'microphone',
   type: 'expandable',
@@ -169,6 +194,16 @@ const getMicrophoneSchema = (): HAFormExpandableSchema => ({
     {
       name: 'auto_unmute',
       selector: createSelectSelector(getMicrophoneUnmuteOptions(), { multiple: true }),
+    },
+    getHalfDuplexSchema(),
+    {
+      name: 'mode',
+      selector: createSelectSelector(
+        (['full_duplex', 'half_duplex'] as const).map((value) => ({
+          value,
+          label: localize(`config.live.microphone.modes.${value}`),
+        })),
+      ),
     },
     {
       name: 'mute_after_microphone_mute_seconds',

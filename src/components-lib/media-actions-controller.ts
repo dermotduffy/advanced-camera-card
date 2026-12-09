@@ -44,6 +44,11 @@ export class MediaActionsController {
   private _microphoneState?: MicrophoneState;
   private _callAnswered = false;
 
+  // While held, another controller alone drives the target audio (e.g. a
+  // half-duplex camera muted while the user talks): automatic unmutes are
+  // skipped, and the call-start action waits for the release.
+  private _audioHeld = false;
+
   // Deferred because the media player is not always ready when a call starts:
   // the call may start from another view, or engage a substream that is still
   // loading. Applied by `_applyPendingCallStartAction`.
@@ -89,6 +94,13 @@ export class MediaActionsController {
     } else {
       this._pendingCallStartAction = false;
       void this._muteTargetIfConfigured('call');
+    }
+  }
+
+  public setAudioHeld(held: boolean): void {
+    this._audioHeld = held;
+    if (!held) {
+      void this._applyPendingCallStartAction();
     }
   }
 
@@ -161,7 +173,12 @@ export class MediaActionsController {
     }
   }
   private async _unmute(index: number): Promise<void> {
-    await (await this._children[index]?.getMediaPlayerController())?.unmute();
+    const controller = await this._children[index]?.getMediaPlayerController();
+
+    // Checked once the player is ready, as the audio may be held by then.
+    if (!this._audioHeld) {
+      await controller?.unmute();
+    }
   }
 
   // The call-start action is currently a single unmute (hear the caller),
@@ -179,8 +196,9 @@ export class MediaActionsController {
 
     const controller =
       await this._children[this._target.index]?.getMediaPlayerController();
-    if (!controller) {
-      // Media not ready yet -- retried from `setTarget` / `_mediaLoadedHandler`.
+    if (!controller || this._audioHeld) {
+      // Media not ready yet, or its audio held -- retried from `setTarget`,
+      // `_mediaLoadedHandler` or `setAudioHeld`.
       return;
     }
 

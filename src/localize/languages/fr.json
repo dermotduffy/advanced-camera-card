@@ -328,6 +328,17 @@
       "auto_play": "Lire automatiquement les caméras en direct",
       "auto_unmute": "Activer automatiquement le son des caméras en direct",
       "controls": {
+        "call": {
+          "half_duplex": {
+            "connecting": "Connexion…",
+            "listening": "Écoute",
+            "momentary": "Maintenir pour parler",
+            "switching": "Bascule…",
+            "talking": "Parole",
+            "talking_remaining": "Parole ({seconds} s restantes)",
+            "toggle": "Appuyer pour parler"
+          }
+        },
         "editor_label": "Contrôles en direct"
       },
       "draggable": "La vue des caméras en direct peut être déplacée/glissée",
@@ -336,6 +347,21 @@
       "microphone": {
         "always_connected": "Toujours garder le microphone connecté",
         "editor_label": "Microphone",
+        "half_duplex": {
+          "editor_label": "Alternat (half-duplex)",
+          "listen_delay_seconds": "Secondes après la parole avant de rétablir l'audio de la caméra",
+          "talk_limit_seconds": "Durée de parole maximale en secondes (0=illimitée)",
+          "type": "Type de bouton de parole",
+          "types": {
+            "momentary": "Momentané (maintenir pour parler)",
+            "toggle": "Bascule (appuyer pour commencer et arrêter de parler)"
+          }
+        },
+        "mode": "Mode du microphone",
+        "modes": {
+          "full_duplex": "Duplex intégral (parler et écouter en même temps)",
+          "half_duplex": "Alternat (parler ou écouter)"
+        },
         "mute_after_microphone_mute_seconds": "Secondes après la mise en sourdine du microphone pour couper l'audio entrant"
       },
       "preload": "Précharger la vue en direct en arrière-plan",

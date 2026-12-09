@@ -3,7 +3,10 @@ import { commands } from 'vitest/browser';
 
 import '../../src/components/call-controls';
 
-import type { AdvancedCameraCardCallControls } from '../../src/components/call-controls';
+import type {
+  AdvancedCameraCardCallControls,
+  HalfDuplexCallControls,
+} from '../../src/components/call-controls';
 import type { CallButtonsConfig } from '../../src/config/schema/live';
 import { deepQueryAll } from '../browser/dom';
 import { defineHAElementStubs } from '../browser/ha-element-stubs';
@@ -21,6 +24,7 @@ const mount = async (options?: {
   connecting?: boolean;
   buttonsConfig?: CallButtonsConfig;
   animationOverride?: string;
+  halfDuplex?: HalfDuplexCallControls;
 }): Promise<AdvancedCameraCardCallControls> => {
   defineHAElementStubs();
 
@@ -29,6 +33,7 @@ const mount = async (options?: {
   controls.answered = options?.answered ?? true;
   controls.connecting = options?.connecting ?? false;
   controls.buttonsConfig = options?.buttonsConfig;
+  controls.halfDuplex = options?.halfDuplex;
   if (options?.animationOverride) {
     controls.style.setProperty(
       '--advanced-camera-card-in-progress-animation-override',
@@ -170,5 +175,53 @@ describe('AdvancedCameraCardCallControls', () => {
     for (const button of deepQueryAll<HTMLElement>(controls, 'ha-icon-button')) {
       expect(button.getAttribute('style') ?? '').toBe('');
     }
+  });
+
+  describe('in half-duplex microphone mode', () => {
+    const createHalfDuplex = (callActive: boolean): HalfDuplexCallControls => ({
+      type: 'momentary',
+      status: { phase: 'listening', remainingSeconds: null },
+      callActive,
+    });
+
+    it('should offer only the talk button before a call', async () => {
+      const controls = await mount({ halfDuplex: createHalfDuplex(false) });
+
+      expect(getButtonIcons(controls)).toEqual(['mdi:microphone-off']);
+      expect(controls.shadowRoot?.querySelector('[role="status"]')?.textContent).toBe(
+        'Hold to talk',
+      );
+    });
+
+    it('should add the end and mute buttons during a call', async () => {
+      const controls = await mount({ halfDuplex: createHalfDuplex(true) });
+
+      expect(getButtonIcons(controls)).toEqual([
+        'mdi:phone-hangup',
+        'mdi:microphone-off',
+        'mdi:volume-off',
+      ]);
+      expect(controls.shadowRoot?.querySelector('[role="status"]')?.textContent).toBe(
+        'Listening',
+      );
+    });
+
+    it('should talk while the talk button is held', async () => {
+      const controls = await mount({ halfDuplex: createHalfDuplex(false) });
+      const actions: unknown[] = [];
+      controls.addEventListener(
+        'advanced-camera-card:action:execution-request',
+        (ev: Event) => actions.push((ev as CustomEvent).detail.actions),
+      );
+      const talk = deepQueryAll(controls, 'ha-icon-button')[0];
+
+      talk.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      talk.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+
+      expect(actions).toEqual([
+        expect.objectContaining({ advanced_camera_card_action: 'microphone_unmute' }),
+        expect.objectContaining({ advanced_camera_card_action: 'microphone_mute' }),
+      ]);
+    });
   });
 });

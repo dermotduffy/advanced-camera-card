@@ -75,3 +75,14 @@ ha-icon-button {
     color: var(--advanced-camera-card-call-controls-positive-color);
   }
 }
+
+// The half-duplex talk status.
+.buttons > span {
+  padding-inline: 4px;
+  white-space: nowrap;
+  color: var(--advanced-camera-card-button-color);
+
+  &.talking {
+    color: var(--advanced-camera-card-call-controls-negative-color);
+  }
+}
