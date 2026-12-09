@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { ERR_NOT_FOUND } from '../../../../src/ha/const';
 import { EntityRegistryManagerLive } from '../../../../src/ha/registry/entity';
 import { EntityCache } from '../../../../src/ha/registry/entity/types';
 import { AdvancedCameraCardError } from '../../../../src/types';
@@ -40,12 +41,25 @@ describe('EntityRegistryManager', () => {
       expect(hass.callWS).toHaveBeenCalledTimes(1);
     });
 
-    it('should return null when entity does not exist', async () => {
+    it('should return null without logging when the registry has no entry', async () => {
       const hass = createHASS();
-      vi.mocked(hass.callWS).mockRejectedValueOnce(new Error('Not found'));
+      vi.mocked(hass.callWS).mockRejectedValueOnce({
+        code: ERR_NOT_FOUND,
+        message: 'Entity not found',
+      });
 
       const manager = new EntityRegistryManagerLive(new EntityCache());
       expect(await manager.getEntity(hass, 'missing')).toBeNull();
+
+      expect(console.warn).not.toHaveBeenCalled();
+    });
+
+    it('should return null and log when the request fails', async () => {
+      const hass = createHASS();
+      vi.mocked(hass.callWS).mockRejectedValueOnce(new Error('Fetch error'));
+
+      const manager = new EntityRegistryManagerLive(new EntityCache());
+      expect(await manager.getEntity(hass, 'test')).toBeNull();
 
       expect(console.warn).toHaveBeenCalledWith(
         expect.any(AdvancedCameraCardError),
