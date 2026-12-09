@@ -148,6 +148,56 @@ describe('ActionHandler', () => {
       expect(startTapCalls).toHaveLength(1);
     });
 
+    it('should fire start_tap on a touch after a drag that ended without a click', () => {
+      const dragged = createBoundElement();
+      dragged.dispatchEvent(new TouchEvent('touchstart'));
+      dragged.dispatchEvent(new TouchEvent('touchend'));
+
+      const pressed = createBoundElement();
+      pressed.dispatchEvent(new TouchEvent('touchstart'));
+
+      // Matched by identity: `toHaveBeenCalledWith` compares elements as equal
+      // nodes, so it cannot tell two empty elements apart.
+      const getActions = (element: HTMLElement): (string | undefined)[] =>
+        vi
+          .mocked(fireHASSEvent)
+          .mock.calls.filter(([target]) => target === element)
+          .map(([, , detail]) => (detail as ActionHandlerDetail)?.action);
+      expect(getActions(dragged)).toEqual(['start_tap', 'end_tap']);
+      expect(getActions(pressed)).toEqual(['start_tap']);
+    });
+
+    it('should fire start_tap and end_tap once for a touch tap and its mouse events', () => {
+      const element = createBoundElement();
+
+      element.dispatchEvent(new TouchEvent('touchstart'));
+      element.dispatchEvent(new TouchEvent('touchend'));
+      element.dispatchEvent(new MouseEvent('mousedown'));
+      dispatchPointerClick(element);
+
+      const actions = vi
+        .mocked(fireHASSEvent)
+        .mock.calls.map(([, , detail]) => (detail as ActionHandlerDetail)?.action);
+      expect(actions).toEqual(['start_tap', 'end_tap', 'tap']);
+    });
+
+    it('should fire start_tap on mousedown again once a touch is long over', () => {
+      vi.useFakeTimers();
+      const element = createBoundElement();
+
+      element.dispatchEvent(new TouchEvent('touchstart'));
+      element.dispatchEvent(new TouchEvent('touchend'));
+      vi.advanceTimersByTime(2000);
+      element.dispatchEvent(new MouseEvent('mousedown'));
+
+      const startTaps = vi
+        .mocked(fireHASSEvent)
+        .mock.calls.filter(
+          ([, , detail]) => (detail as ActionHandlerDetail)?.action === 'start_tap',
+        );
+      expect(startTaps).toHaveLength(2);
+    });
+
     it('should fire tap on Enter keyup', () => {
       const element = createBoundElement();
 
