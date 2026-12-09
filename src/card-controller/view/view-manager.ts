@@ -10,6 +10,7 @@ import type { CardViewAPI } from '../types';
 import { ViewFactory } from './factory';
 import { applyViewModifiers } from './modifiers';
 import type {
+  NewQueryViewFactoryOptions,
   QueryRetry,
   ViewFactoryOptions,
   ViewManagerEpoch,
@@ -19,7 +20,7 @@ import type {
 import { ViewQueryExecutor } from './view-query-executor';
 import { ViewTransitionPolicy } from './view-transition-policy';
 
-interface InternalViewFactoryOptions extends ViewFactoryOptions {
+interface InternalViewFactoryOptions extends NewQueryViewFactoryOptions {
   // Whether this re-runs a query that failed. The error from the failure is
   // then not cleared before the query runs, so it persists until this attempt
   // is complete.
@@ -97,7 +98,9 @@ export class ViewManager implements ViewManagerInterface {
       options,
     );
 
-  setViewDefaultWithNewQuery = async (options?: ViewFactoryOptions): Promise<void> =>
+  setViewDefaultWithNewQuery = async (
+    options?: NewQueryViewFactoryOptions,
+  ): Promise<void> =>
     await this._setViewThenModifyAsync(
       this._viewFactory.getViewDefault.bind(this._viewFactory),
       'new',
@@ -105,7 +108,7 @@ export class ViewManager implements ViewManagerInterface {
     );
 
   setViewByParametersWithNewQuery = async (
-    options?: ViewFactoryOptions,
+    options?: NewQueryViewFactoryOptions,
   ): Promise<void> =>
     await this._setViewThenModifyAsync(
       this._viewFactory.getViewByParameters.bind(this._viewFactory),
@@ -273,7 +276,7 @@ export class ViewManager implements ViewManagerInterface {
       ...this._viewTransitionPolicy.prepareQuery(this._view, initialView, {
         queryType,
         queryChunkSize: this.getQueryChunkSize(),
-        folder: options?.queryExecutorOptions?.folder,
+        folder: options?.folder,
       }),
     };
 
