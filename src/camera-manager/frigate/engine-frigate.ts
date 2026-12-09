@@ -151,6 +151,34 @@ const fetchMediaBeyondCursor = async <T extends FrigateEvent | FrigateReview>(
 const getNativeSort = (query: Limited<MediaQuery>): { sort?: 'date_asc' } =>
   query.order === 'oldest-first' ? { sort: 'date_asc' } : {};
 
+// ==== TEMPORARY START ====
+//
+// Released Frigate versions ignore `sort` for reviews and return the newest
+// first, so the engine fetches every review after an oldest-first query's
+// cursor (up to `QUERY_LIMIT_DEFAULT`) and keeps the oldest itself.
+//
+// This code can be removed when this issue is resolved:
+// https://github.com/dermotduffy/advanced-camera-card/issues/2971
+//
+const fetchReviewsBeyondCursor = async (
+  query: Partial<LimitedDataQuery>,
+  fetch: (limit?: number) => Promise<FrigateReview[]>,
+): Promise<FrigateReview[]> => {
+  if (query.order !== 'oldest-first') {
+    return await fetchMediaBeyondCursor(query, fetch);
+  }
+
+  const reviews = await fetch(QUERY_LIMIT_DEFAULT);
+  return sortByKeyWithLimit(
+    query.cursor
+      ? getItemsBeyondCursor(reviews, getEventOrReviewSortKey, query.cursor, query.order)
+      : reviews,
+    getEventOrReviewSortKey,
+    query,
+  );
+};
+// ==== TEMPORARY END ====
+
 export class FrigateQueryResultsClassifier {
   public static isFrigateEventQueryResults(
     results: QueryResults,
@@ -637,7 +665,9 @@ export class FrigateCameraManagerEngine
         .filter((severity) => severity !== 'low')
         .map((severity) => (!!severity ? FRIGATE_SEVERITY_MAP[severity] : undefined))
         .map((frigateSeverity) =>
-          fetchMediaBeyondCursor(query, (limit) =>
+          // TEMPORARY: call `fetchMediaBeyondCursor` instead.
+          // See: https://github.com/dermotduffy/advanced-camera-card/issues/2971
+          fetchReviewsBeyondCursor(query, (limit) =>
             getReviews(hass, {
               instance_id: instanceID,
               cameras: Array.from(
