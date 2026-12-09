@@ -51,6 +51,7 @@ import {
   waitForThumbnails,
 } from '../../browser/test-utils';
 import { createBrowseMedia, createBrowseMediaFolder } from '../../test-utils';
+import { createPromiseWithResolvers } from '../../utils/test-utils';
 
 const NO_MEDIA_TEXT = 'No media to display';
 const CHUNK_SIZE = MEDIA_CHUNK_SIZE_DEFAULT;
@@ -442,17 +443,14 @@ describe('AdvancedCameraCardGallery', () => {
 
     // Leave queries for events unanswered.
     const holdEventQueries = (hass: FakeHASS): RestoreCallback => {
-      let release = (): void => {};
-      const held = new Promise<void>((resolve) => {
-        release = resolve;
-      });
+      const held = createPromiseWithResolvers();
       const restore = replaceEventQueryHandler(hass, (answer) => async (message) => {
-        await held;
+        await held.promise;
         return await answer(message);
       });
       return () => {
         restore();
-        release();
+        held.resolve();
       };
     };
 
@@ -686,6 +684,31 @@ describe('AdvancedCameraCardGallery', () => {
       answerEventQueries();
       await waitForThumbnails(card, 3);
       await waitForNoProgressIndicator(card);
+    });
+
+    it('should load older and newer media that are requested at the same time', async () => {
+      const events = createEvents(EVENT_COUNT + 1);
+      const { card, frigate, hass } = await mountGallery(events.slice(0, EVENT_COUNT));
+      await waitForThumbnails(card, CHUNK_SIZE);
+
+      frigate.setEvents(events);
+      const answerEventQueries = holdEventQueries(hass);
+      scrollToBottom(card);
+      await waitForProgressIndicator(card);
+
+      scrollUpFromTop(card);
+      await card.waitForRender(
+        () =>
+          deepQueryAll(getGalleryCore(card), PROGRESS_INDICATOR).length === 2
+            ? true
+            : null,
+        'both progress indicators',
+      );
+
+      answerEventQueries();
+      await waitForNoProgressIndicator(card);
+
+      expect(getThumbnails(card.card)).toHaveLength(events.length);
     });
 
     it('should report a failed extension and load it on retry', async () => {

@@ -10,6 +10,7 @@ import { homeAssistantGetSignedURLIfNecessary } from '../../src/ha/sign-path';
 import { createProxiedEndpointIfNecessary } from '../../src/ha/web-proxy';
 import type { Endpoint } from '../../src/types';
 import { createHASS, flushPromises } from '../test-utils';
+import { createPromiseWithResolvers } from '../utils/test-utils';
 
 vi.mock('../../src/ha/sign-path');
 vi.mock('../../src/ha/web-proxy');
@@ -251,12 +252,8 @@ describe('SignedURLController', () => {
     const hass = createHASS();
     let endpoint: Endpoint | undefined = createEndpoint('http://test-url.com');
 
-    let resolveProxy: ((value: Endpoint) => void) | undefined;
-    vi.mocked(createProxiedEndpointIfNecessary).mockReturnValueOnce(
-      new Promise((resolve) => {
-        resolveProxy = resolve;
-      }),
-    );
+    const proxy = createPromiseWithResolvers<Endpoint>();
+    vi.mocked(createProxiedEndpointIfNecessary).mockReturnValueOnce(proxy.promise);
     vi.mocked(homeAssistantGetSignedURLIfNecessary).mockResolvedValue('stale');
 
     const controller = new SignedURLController(host, () => ({
@@ -277,7 +274,7 @@ describe('SignedURLController', () => {
     endpoint = undefined;
     controller.hostUpdate();
 
-    resolveProxy?.({ endpoint: 'old', sign: false });
+    proxy.resolve({ endpoint: 'old', sign: false });
     await flushPromises();
 
     expect(controller.getValue()).toBeNull();
@@ -597,13 +594,9 @@ describe('SignedURLController', () => {
     const hass = createHASS();
     let url = 'http://test-url.com';
 
-    let resolveProxy: ((value: Endpoint) => void) | undefined;
+    const proxy = createPromiseWithResolvers<Endpoint>();
     vi.mocked(createProxiedEndpointIfNecessary)
-      .mockReturnValueOnce(
-        new Promise((resolve) => {
-          resolveProxy = resolve;
-        }),
-      )
+      .mockReturnValueOnce(proxy.promise)
       .mockReturnValue(
         // Request 2 pending forever.
         new Promise(() => {}),
@@ -630,7 +623,7 @@ describe('SignedURLController', () => {
     // Request 2 starts
     controller.hostUpdate();
 
-    resolveProxy?.({ endpoint: 'old', sign: false });
+    proxy.resolve({ endpoint: 'old', sign: false });
     await flushPromises();
 
     expect(controller.getValue()).toBeNull();
@@ -641,13 +634,9 @@ describe('SignedURLController', () => {
     const hass = createHASS();
     let url = 'http://test-url.com';
 
-    let rejectProxy: ((error: Error) => void) | undefined;
+    const proxy = createPromiseWithResolvers<Endpoint>();
     vi.mocked(createProxiedEndpointIfNecessary)
-      .mockReturnValueOnce(
-        new Promise((_, reject) => {
-          rejectProxy = reject;
-        }),
-      )
+      .mockReturnValueOnce(proxy.promise)
       .mockReturnValue(
         // Pending forever for request 2.
         new Promise(() => {}),
@@ -674,7 +663,7 @@ describe('SignedURLController', () => {
     // Request 2 starts.
     controller.hostUpdate();
 
-    rejectProxy?.(new Error('fail'));
+    proxy.reject(new Error('fail'));
     await flushPromises();
 
     expect(host.requestUpdate).not.toHaveBeenCalled();
@@ -737,12 +726,8 @@ describe('SignedURLController', () => {
     const host = mock<ReactiveControllerHost>();
     const hass = createHASS();
 
-    let resolveProxy: ((value: Endpoint) => void) | undefined;
-    vi.mocked(createProxiedEndpointIfNecessary).mockReturnValueOnce(
-      new Promise((resolve) => {
-        resolveProxy = resolve;
-      }),
-    );
+    const proxy = createPromiseWithResolvers<Endpoint>();
+    vi.mocked(createProxiedEndpointIfNecessary).mockReturnValueOnce(proxy.promise);
     vi.mocked(homeAssistantGetSignedURLIfNecessary).mockResolvedValue(
       'http://signed-proxied-url.com',
     );
@@ -771,7 +756,7 @@ describe('SignedURLController', () => {
     expect(createProxiedEndpointIfNecessary).toHaveBeenCalledTimes(1);
 
     // Resolve the original request -- should still succeed.
-    resolveProxy?.({ endpoint: 'http://proxied-url.com', sign: false });
+    proxy.resolve({ endpoint: 'http://proxied-url.com', sign: false });
     await flushPromises();
 
     expect(controller.getValue()).toBe('http://signed-proxied-url.com');
@@ -852,12 +837,8 @@ describe('SignedURLController', () => {
     const host = mock<ReactiveControllerHost>();
     const hass = createHASS();
 
-    let resolveProxy: ((value: Endpoint) => void) | undefined;
-    vi.mocked(createProxiedEndpointIfNecessary).mockReturnValueOnce(
-      new Promise((resolve) => {
-        resolveProxy = resolve;
-      }),
-    );
+    const proxy = createPromiseWithResolvers<Endpoint>();
+    vi.mocked(createProxiedEndpointIfNecessary).mockReturnValueOnce(proxy.promise);
     vi.mocked(homeAssistantGetSignedURLIfNecessary).mockResolvedValue(
       'http://signed.com',
     );
@@ -877,7 +858,7 @@ describe('SignedURLController', () => {
 
     controller.hostDisconnected();
 
-    resolveProxy?.({ endpoint: 'http://proxied.com', sign: false });
+    proxy.resolve({ endpoint: 'http://proxied.com', sign: false });
     await flushPromises();
 
     expect(controller.getValue()).toBeNull();
@@ -889,17 +870,13 @@ describe('SignedURLController', () => {
     const hass = createHASS();
     let url = 'http://test-url.com';
 
-    let resolveSign: ((value: string | null) => void) | undefined;
+    const signing = createPromiseWithResolvers<string | null>();
     vi.mocked(createProxiedEndpointIfNecessary).mockResolvedValue({
       endpoint: 'http://proxied.com',
       sign: true,
     });
     vi.mocked(homeAssistantGetSignedURLIfNecessary)
-      .mockReturnValueOnce(
-        new Promise((resolve) => {
-          resolveSign = resolve;
-        }),
-      )
+      .mockReturnValueOnce(signing.promise)
       .mockReturnValue(new Promise(() => {}));
 
     const controller = new SignedURLController(host, () => ({
@@ -921,7 +898,7 @@ describe('SignedURLController', () => {
     controller.hostUpdate();
 
     // Resolve the first signing request with null (stale).
-    resolveSign?.(null);
+    signing.resolve(null);
     await flushPromises();
 
     // Stale result should be discarded.
@@ -968,13 +945,9 @@ describe('SignedURLController', () => {
     const hass = createHASS();
     let url = 'http://test-url.com';
 
-    let resolveProxy: ((value: Endpoint | null) => void) | undefined;
+    const proxy = createPromiseWithResolvers<Endpoint | null>();
     vi.mocked(createProxiedEndpointIfNecessary)
-      .mockReturnValueOnce(
-        new Promise((resolve) => {
-          resolveProxy = resolve;
-        }),
-      )
+      .mockReturnValueOnce(proxy.promise)
       .mockReturnValue(new Promise(() => {}));
 
     const controller = new SignedURLController(host, () => ({
@@ -995,7 +968,7 @@ describe('SignedURLController', () => {
     url = 'http://new-url.com';
     controller.hostUpdate();
 
-    resolveProxy?.(null);
+    proxy.resolve(null);
     await flushPromises();
 
     expect(host.requestUpdate).not.toHaveBeenCalled();

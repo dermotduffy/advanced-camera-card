@@ -261,12 +261,8 @@ export class TimelineController {
   public handleThumbnailDataRequest = (request: ThumbnailDataRequestEvent): void => {
     const itemID = request.detail.item;
     const media = this._source?.dataset.get(itemID)?.media;
-    const cameraConfig = media
-      ? this._cameraManager?.getStore().getCameraConfigForMedia(media) ?? undefined
-      : undefined;
 
     request.detail.hass = this._hass ?? undefined;
-    request.detail.cameraConfig = cameraConfig;
     request.detail.cameraManager = this._cameraManager ?? undefined;
     request.detail.viewItemManager = this._viewItemManager ?? undefined;
     request.detail.media = media;

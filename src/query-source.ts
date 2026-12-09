@@ -122,7 +122,7 @@ export const sortByKey = <T>(items: T[], getSortKey: (item: T) => SortKey): T[] 
  * Keep the items that come after `cursor` in `order`, and the item with the
  * same ID as an inclusive cursor.
  */
-export const getItemsPastCursor = <T>(
+export const getItemsBeyondCursor = <T>(
   items: T[],
   getSortKey: (item: T) => SortKey,
   cursor: QueryCursor,
@@ -146,14 +146,16 @@ export const getItemsPastCursor = <T>(
     (entry) => entry.key,
   );
   const cursorIndex = sorted.indexOf(cursorEntry);
-  const past = new Set(
+  const beyond = new Set(
     order === 'oldest-first'
       ? sorted.slice(cursorIndex + 1)
       : sorted.slice(0, cursorIndex),
   );
 
   return entries
-    .filter((entry) => past.has(entry) || (!!cursor.inclusive && isAtCursor(entry.key)))
+    .filter(
+      (entry) => beyond.has(entry) || (!!cursor.inclusive && isAtCursor(entry.key)),
+    )
     .map(({ item }) => item);
 };
 
@@ -161,7 +163,7 @@ export const getItemsPastCursor = <T>(
  * The time range of the results of `query` that may come after its cursor, or
  * null when no result with a start time comes after the cursor.
  */
-export const getTimeRangePastCursor = (
+export const getTimeRangeBeyondCursor = (
   query: Partial<TimeBasedDataQuery> & Partial<LimitedDataQuery>,
 ): PartialDateRange | null => {
   const range = { start: query.start, end: query.end };

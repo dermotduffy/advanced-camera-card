@@ -22,6 +22,7 @@ import {
   flushPromises,
   useDeterministicTimers,
 } from '../../test-utils';
+import { createPromiseWithResolvers } from '../../utils/test-utils';
 
 interface TestRequest {
   key: string;
@@ -419,16 +420,11 @@ describe('HASSConnectionSubscriptionManager', () => {
     it('should not let a stale rejection from a swapped-out KSM clear the new submission marker', async () => {
       const { manager, push } = setup();
 
-      let rejectFirst: ((e: Error) => void) | undefined;
+      const first = createPromiseWithResolvers<() => Promise<void>>();
       const openCallback: HASSWebSocketOpenCallback = vi
         .fn()
         // First call (on the initial connection) rejects later.
-        .mockImplementationOnce(
-          () =>
-            new Promise<() => Promise<void>>((_, reject) => {
-              rejectFirst = reject;
-            }),
-        )
+        .mockReturnValueOnce(first.promise)
         // Subsequent calls succeed.
         .mockResolvedValue(vi.fn());
 
@@ -445,7 +441,7 @@ describe('HASSConnectionSubscriptionManager', () => {
       // Now reject the stale first call. The catch must NOT wipe the marker for
       // the in-flight second submission, so the next same-connection push must
       // NOT submit again.
-      rejectFirst?.(new Error('boom'));
+      first.reject(new Error('boom'));
       await flushPromises();
 
       push(hass2);

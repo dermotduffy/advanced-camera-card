@@ -13,6 +13,7 @@ import { loadLanguages } from '../../../src/localize/localize';
 import type { Initializer } from '../../../src/utils/initializer/initializer';
 import { createConfig } from '../../config/test-utils';
 import { createCardAPI, createHASS } from '../../test-utils';
+import { createPromiseWithResolvers } from '../../utils/test-utils';
 
 vi.mock('../../../src/localize/localize.js');
 vi.mock('../../../src/ha/side-load-ha-elements.js');
@@ -535,12 +536,9 @@ describe('InitializationManager', () => {
       vi.mocked(api.getConditionStateManager).mockReturnValue(stateManager);
       const manager = new InitializationManager(api);
 
-      let releaseCameras = (): void => {};
-      const blockedCameras = new Promise<void>((resolve) => {
-        releaseCameras = resolve;
-      });
+      const blockedCameras = createPromiseWithResolvers();
       vi.mocked(api.getCameraManager().initializeCamerasFromConfig).mockImplementation(
-        () => blockedCameras,
+        () => blockedCameras.promise,
       );
 
       const first = manager.initializeMandatory();
@@ -557,7 +555,7 @@ describe('InitializationManager', () => {
       manager.invalidateAspect(InitializationAspect.INITIAL_TRIGGER);
       manager.getSessionManager().end();
 
-      releaseCameras();
+      blockedCameras.resolve();
       await first;
       await second;
 
@@ -574,12 +572,9 @@ describe('InitializationManager', () => {
       vi.mocked(api.getConditionStateManager).mockReturnValue(stateManager);
       const manager = new InitializationManager(api);
 
-      let failCameras = (): void => {};
-      const blockedCameras = new Promise<void>((_, reject) => {
-        failCameras = (): void => reject(new Error('cameras torn down'));
-      });
+      const blockedCameras = createPromiseWithResolvers();
       vi.mocked(api.getCameraManager().initializeCamerasFromConfig).mockImplementation(
-        () => blockedCameras,
+        () => blockedCameras.promise,
       );
 
       const attempt = manager.initializeMandatory();
@@ -596,7 +591,7 @@ describe('InitializationManager', () => {
       manager.invalidateAspect(InitializationAspect.INITIAL_TRIGGER);
       manager.getSessionManager().end();
 
-      failCameras();
+      blockedCameras.reject(new Error('cameras torn down'));
       await attempt;
 
       expect(api.getIssueManager().trigger).not.toHaveBeenCalled();

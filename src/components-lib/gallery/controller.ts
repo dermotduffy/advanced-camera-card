@@ -7,7 +7,7 @@ import {
   thumbnailsControlBaseDefaults,
   type ThumbnailsControlBaseConfig,
 } from '../../config/schema/common/controls/thumbnails';
-import { getItemsPastCursor } from '../../query-source';
+import { getItemsBeyondCursor } from '../../query-source';
 import type { ViewItem } from '../../view/item';
 import { ViewItemClassifier } from '../../view/item-classifier';
 import type { QueryExtendDirection } from '../../view/types';
@@ -127,7 +127,7 @@ export class GalleryController implements ReactiveController {
       return null;
     }
     return (
-      getItemsPastCursor(
+      getItemsBeyondCursor(
         results,
         getViewItemSortKey,
         { ...span.reference, inclusive: true },

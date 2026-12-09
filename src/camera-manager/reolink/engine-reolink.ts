@@ -23,8 +23,8 @@ import type { EntityRegistryManager } from '../../ha/registry/entity/types';
 import type { ResolvedMediaCache } from '../../ha/resolved-media';
 import type { HomeAssistant } from '../../ha/types';
 import {
-  getItemsPastCursor,
-  getTimeRangePastCursor,
+  getItemsBeyondCursor,
+  getTimeRangeBeyondCursor,
   hasUnsupportedFilters,
   sortByKeyWithLimit,
   type Limited,
@@ -253,7 +253,7 @@ export class ReolinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
     query: Limited<EventQuery>,
     engineOptions?: EngineOptions,
   ): Promise<EventQueryResultsMap | null> {
-    const range = getTimeRangePastCursor(query);
+    const range = getTimeRangeBeyondCursor(query);
     if (hasUnsupportedFilters(query) || query.hasSnapshot || !range) {
       return null;
     }
@@ -291,7 +291,7 @@ export class ReolinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
                 isMediaWithinDates(media, perCameraQuery.start, perCameraQuery.end),
               ...(cursor && {
                 childrenFilter: (files: RichBrowseMedia<BrowseMediaMetadata>[]) =>
-                  getItemsPastCursor(files, getBrowseMediaSortKey, cursor, order),
+                  getItemsBeyondCursor(files, getBrowseMediaSortKey, cursor, order),
               }),
             }),
             {

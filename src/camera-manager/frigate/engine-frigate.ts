@@ -8,8 +8,8 @@ import { getEntityTitle } from '../../ha/get-entity-title';
 import type { EntityRegistryManager } from '../../ha/registry/entity/types';
 import type { HomeAssistant } from '../../ha/types';
 import {
-  getItemsPastCursor,
-  getTimeRangePastCursor,
+  getItemsBeyondCursor,
+  getTimeRangeBeyondCursor,
   hasUnsupportedFilters,
   QuerySource,
   sortByKeyWithLimit,
@@ -125,7 +125,7 @@ const REPEATED_MEDIA_ALLOWANCE = 20;
 /**
  * Fetch the media of `query` that come after its cursor.
  */
-const fetchMediaPastCursor = async <T extends FrigateEvent | FrigateReview>(
+const fetchMediaBeyondCursor = async <T extends FrigateEvent | FrigateReview>(
   query: Partial<LimitedDataQuery>,
   fetch: (limit?: number) => Promise<T[]>,
 ): Promise<T[]> => {
@@ -134,7 +134,7 @@ const fetchMediaPastCursor = async <T extends FrigateEvent | FrigateReview>(
   }
 
   const limit = query.limit ?? QUERY_LIMIT_DEFAULT;
-  return getItemsPastCursor(
+  return getItemsBeyondCursor(
     await fetch(limit + REPEATED_MEDIA_ALLOWANCE),
     getEventOrReviewSortKey,
     query.cursor,
@@ -515,7 +515,7 @@ export class FrigateCameraManagerEngine
       return null;
     }
 
-    const range = getTimeRangePastCursor(query);
+    const range = getTimeRangeBeyondCursor(query);
     if (!range) {
       return null;
     }
@@ -555,7 +555,7 @@ export class FrigateCameraManagerEngine
         ...getNativeSort(query),
       };
 
-      const events = await fetchMediaPastCursor(query, (limit) =>
+      const events = await fetchMediaBeyondCursor(query, (limit) =>
         getEvents(hass, { ...nativeQuery, limit: limit ?? QUERY_LIMIT_DEFAULT }),
       );
 
@@ -602,7 +602,7 @@ export class FrigateCameraManagerEngine
       return null;
     }
 
-    const range = getTimeRangePastCursor(query);
+    const range = getTimeRangeBeyondCursor(query);
     if (!range) {
       return null;
     }
@@ -637,7 +637,7 @@ export class FrigateCameraManagerEngine
         .filter((severity) => severity !== 'low')
         .map((severity) => (!!severity ? FRIGATE_SEVERITY_MAP[severity] : undefined))
         .map((frigateSeverity) =>
-          fetchMediaPastCursor(query, (limit) =>
+          fetchMediaBeyondCursor(query, (limit) =>
             getReviews(hass, {
               instance_id: instanceID,
               cameras: Array.from(
@@ -762,7 +762,7 @@ export class FrigateCameraManagerEngine
       });
 
       if (query.cursor) {
-        recordings = getItemsPastCursor(
+        recordings = getItemsBeyondCursor(
           recordings,
           getRecordingSortKey,
           query.cursor,
