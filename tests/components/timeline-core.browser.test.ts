@@ -400,6 +400,19 @@ describe('AdvancedCameraCardTimelineCore', () => {
       expect(panel.getAttribute('tier')).toBe('standard');
       expect(controls.getAttribute('tier')).toBe('compact');
     });
+
+    it('should show the thumbnail of a folder clip', async () => {
+      const card = await mountCardWithFolderClips([subMinutes(new Date(), 20)], []);
+
+      await hoverElement(await card.waitForSelector('.vis-item:not(.vis-background)'));
+      const popup = await card.waitForSelector(
+        'advanced-camera-card-timeline-thumbnail',
+      );
+      await card.waitForRender(
+        () => deepQuery(popup, 'advanced-camera-card-thumbnail'),
+        'the popup thumbnail',
+      );
+    });
   });
 
   describe('opening the timeline view', () => {
