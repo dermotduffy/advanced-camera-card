@@ -1,9 +1,7 @@
 import type { CameraConfig } from '../config/schema/cameras';
 import type { AdvancedCameraCardConfig } from '../config/schema/types';
 import { isMediaSourceID } from '../ha/media-source';
-import type { Entity } from '../ha/registry/entity/types';
 import { supportsFeature } from '../ha/supports-feature';
-import { errorToConsole } from '../utils/basic';
 import type { ViewMedia } from '../view/item';
 import { ViewItemClassifier } from '../view/item-classifier';
 import type { CardMediaPlayerAPI } from './types';
@@ -65,27 +63,13 @@ export class MediaPlayerManager {
       return false;
     };
 
-    const mediaPlayers = Object.keys(hass.states).filter(isValidMediaPlayer);
-    let mediaPlayerEntities: Map<string, Entity> | null = null;
-    try {
-      mediaPlayerEntities = await this._api
-        .getEntityRegistryManager()
-        .getEntities(hass, mediaPlayers);
-    } catch (e) {
-      // Failing to fetch media player information is not considered
-      // sufficiently serious to block card startup -- it is just logged and we
-      // move on.
-      errorToConsole(e);
-    }
-
     // Filter out entities that are marked as hidden (this information is not
-    // available in the HA state, only in the registry).
-    this._mediaPlayers = mediaPlayers.filter((entityID) => {
-      // Specifically allow for media players that are not found in the entity registry:
-      // See: https://github.com/dermotduffy/advanced-camera-card/issues/1016
-      const entity = mediaPlayerEntities?.get(entityID);
-      return !entity || !entity.hidden_by;
-    });
+    // available in the HA state, only in the registry). Media players that are
+    // not in the entity registry are kept:
+    // See: https://github.com/dermotduffy/advanced-camera-card/issues/1016
+    this._mediaPlayers = Object.keys(hass.states).filter(
+      (entityID) => isValidMediaPlayer(entityID) && !hass.entities[entityID]?.hidden,
+    );
 
     return true;
   }

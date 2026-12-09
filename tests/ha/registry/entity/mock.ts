@@ -38,18 +38,4 @@ export class EntityRegistryManagerMock implements EntityRegistryManager {
       return !!displayEntity && func(displayEntity);
     });
   }
-
-  public async getEntities(
-    hass: HomeAssistant,
-    entityIDs: string[],
-  ): Promise<Map<string, Entity>> {
-    const output: Map<string, Entity> = new Map();
-    for (const entityID of entityIDs) {
-      const entityData = await this.getEntity(hass, entityID);
-      if (entityData) {
-        output.set(entityID, entityData);
-      }
-    }
-    return output;
-  }
 }

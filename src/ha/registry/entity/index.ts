@@ -1,4 +1,4 @@
-import { errorToConsole } from '../../../utils/basic.js';
+import { errorToConsole, isTruthy } from '../../../utils/basic.js';
 import type { EntityRegistryDisplayEntry, HomeAssistant } from '../../types.js';
 import { homeAssistantWSRequest } from '../../ws-request.js';
 import {
@@ -53,13 +53,7 @@ export class EntityRegistryManagerLive implements EntityRegistryManager {
     const entityIDs = Object.values(hass.entities)
       .filter(func)
       .map((entity) => entity.entity_id);
-    return [...(await this.getEntities(hass, entityIDs)).values()];
-  }
 
-  public async getEntities(
-    hass: HomeAssistant,
-    entityIDs: string[],
-  ): Promise<Map<string, Entity>> {
     const toFetch = entityIDs.filter(
       (entityID) => !this._cache.has(entityID) && !this._fetches.has(entityID),
     );
@@ -72,14 +66,7 @@ export class EntityRegistryManagerLive implements EntityRegistryManager {
     await Promise.all(entityIDs.map((entityID) => this._fetches.get(entityID)));
 
     // Entities missing from the registry are left out of the output.
-    const output: Map<string, Entity> = new Map();
-    for (const entityID of entityIDs) {
-      const entity = this._cache.get(entityID);
-      if (entity) {
-        output.set(entityID, entity);
-      }
-    }
-    return output;
+    return entityIDs.map((entityID) => this._cache.get(entityID)).filter(isTruthy);
   }
 
   private async _fetchEntries(hass: HomeAssistant, entityIDs: string[]): Promise<void> {

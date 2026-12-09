@@ -23,7 +23,6 @@ export const entityEntriesSchema = z.record(z.string(), entitySchema.nullable())
 
 export interface EntityRegistryManager {
   getEntity(hass: HomeAssistant, entityID: string): Promise<Entity | null>;
-  getEntities(hass: HomeAssistant, entityIDs: string[]): Promise<Map<string, Entity>>;
   getMatchingEntities(
     hass: HomeAssistant,
     func: (entity: EntityRegistryDisplayEntry) => boolean,

@@ -112,6 +112,7 @@ export interface ServiceCallRequest {
 export interface EntityRegistryDisplayEntry {
   entity_id: string;
   device_id?: string;
+  hidden?: boolean;
   platform?: string;
 }
 
