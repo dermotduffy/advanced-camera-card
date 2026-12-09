@@ -75,16 +75,39 @@ $ yarn run test:e2e:down     # Remove a stack left by a killed run.
 
 # Against the Home Assistant beta.
 $ E2E_HOME_ASSISTANT_IMAGE=homeassistant/home-assistant:beta yarn run test:e2e
+
+# Against an unreleased Frigate integration: any branch or commit.
+$ E2E_FRIGATE_INTEGRATION_REF=<branch or commit> yarn run test:e2e
+
+# With a new Frigate seed (see below).
+$ E2E_FRIGATE_RESEED=1 yarn run test:e2e
+
+# With a video of each test's card (whether passed or failed) in
+# `.playwright/results/recordings/`.
+$ E2E_RECORD=1 yarn run test:e2e -g MSE
 ```
 
-Each worktree gets its own stack: a new Home Assistant, a go2rtc serving a
-generated test stream, and a container that runs Playwright. The first run
-downloads about 2 GB of images; after that, starting a stack takes about 5
-seconds.
+Each worktree gets its own stack. The stack runs:
+
+- Home Assistant, with the Frigate integration.
+- Frigate, with an MQTT broker.
+- go2rtc, serving test streams and a recorded camera video
+  (`tests/e2e/stack/assets/`).
+- Playwright, in its own container.
+
+The first run downloads about `4GB` of images.
+
+Frigate takes about 5 minutes to detect the people in the video. To skip that
+wait, a run caches Frigate's state as a seed in
+`~/.cache/advanced-camera-card/e2e/`. Later runs start Frigate from that seed,
+with detection off, so tests see the same reviews every time. A run makes a new
+seed only when the Frigate image, the video or the configuration changes. All
+worktrees share the seeds.
 
 Each run writes a report to `.playwright/e2e-test-report.html`. For each failed
 test, the report shows the card's video and diagnostics, the error, a
-screenshot, a video of the whole page and a Playwright trace.
+screenshot, a video of the whole page and a Playwright trace. The card's video
+is also saved in `.playwright/results/recordings/`.
 
 ### All tests
 

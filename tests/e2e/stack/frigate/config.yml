@@ -1,0 +1,46 @@
+mqtt:
+  host: mqtt
+
+# The database sits beside the recordings, so that one folder holds all of
+# Frigate's state for `scripts/e2e/seed-frigate.sh` to save and restore.
+database:
+  path: /media/frigate/frigate.db
+
+record:
+  enabled: true
+
+  # Frigate deletes recordings older than these limits, and a seed can be
+  # weeks old.
+  continuous:
+    days: 3650
+  alerts:
+    retain:
+      days: 3650
+  detections:
+    retain:
+      days: 3650
+
+review:
+  # The test video's events are ~20s apart. With the default cutoffs,
+  # neighboring events would merge into one review.
+  alerts:
+    cutoff_time: 10
+  detections:
+    cutoff_time: 10
+
+go2rtc:
+  streams:
+    stairwell: rtsp://go2rtc:8554/stairwell
+
+cameras:
+  stairwell:
+    ffmpeg:
+      inputs:
+        - path: rtsp://127.0.0.1:8554/stairwell
+          input_args: preset-rtsp-restream
+          roles: [detect, record]
+
+    # `scripts/e2e/seed-frigate.sh` turns detection on only while it makes a
+    # seed, so every test run sees the same reviews.
+    detect:
+      enabled: false

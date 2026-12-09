@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { promisify } from 'node:util';
 
 import { descriptionHtml } from 'allure-js-commons';
@@ -7,16 +8,21 @@ import { dump } from 'js-yaml';
 import { escape } from 'lodash-es';
 import { test as base } from 'playwright/test';
 
+// Force recording regardless of pass/fail.
+const RECORD = !!process.env.E2E_RECORD;
+
 /**
  * Playwright's `test`, which describes each failed test in the report with the
- * card's video and diagnostics.
+ * card's video and diagnostics, and saves the video to
+ * `.playwright/results/recordings/`. With `E2E_RECORD` set, it does the same for
+ * every test.
  *
  * Playwright records a failure at the level of the whole page, from before
  * Home Assistant loads. This fixture provides: a video of only the card, from
  * when the moment it appeared, and the card's full diagnostics.
  */
-export const test = base.extend<{ failureDescription: void }>({
-  failureDescription: [
+export const test = base.extend<{ cardDescription: void }>({
+  cardDescription: [
     async ({ page }, use, testInfo) => {
       // Playwright's video starts with the whole page which is created just
       // before this fixture.
@@ -32,7 +38,7 @@ export const test = base.extend<{ failureDescription: void }>({
       await use();
 
       const video = page.video();
-      if (testInfo.status === testInfo.expectedStatus || !video) {
+      if (!video || (testInfo.status === testInfo.expectedStatus && !RECORD)) {
         return;
       }
 
@@ -48,8 +54,23 @@ export const test = base.extend<{ failureDescription: void }>({
 
       const description: string[] = [];
       if (box && dateShown) {
+        // Each test file's recordings get their own folder, since test titles
+        // may be shared.
+        const [file, ...titles] = testInfo.titlePath;
+        const folder = join(
+          testInfo.project.outputDir,
+          'recordings',
+          file.replace('.e2e.test.ts', ''),
+        );
+
+        await mkdir(folder, { recursive: true });
+        const name = titles
+          .join(' ')
+          .toLowerCase()
+          .replaceAll(/[^a-z0-9]+/g, '-');
+        const path = join(folder, `${name}.webm`);
+
         // Cut Playwright's video down to the card from when it first appeared.
-        const path = testInfo.outputPath('card.webm');
         await promisify(execFile)('ffmpeg', [
           ...['-hide_banner', '-loglevel', 'error'],
 

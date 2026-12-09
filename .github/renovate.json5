@@ -1,0 +1,20 @@
+{
+  $schema: 'https://docs.renovatebot.com/renovate-schema.json',
+  baseBranchPatterns: ['dev'],
+
+  // Renovate updates only the stack's images, GitHub Actions and the Frigate
+  // integration: npm dependencies are updated by hand.
+  enabledManagers: ['custom.regex', 'docker-compose', 'github-actions'],
+
+  customManagers: [
+    {
+      // Custom matcher for the Frigate *integration*'s release tags.
+      customType: 'regex',
+      managerFilePatterns: ['/^tests/e2e/stack/compose\\.yml$/'],
+      matchStrings: ['E2E_FRIGATE_INTEGRATION_REF:-(?<currentValue>v[\\d.]+)'],
+      depNameTemplate: 'blakeblackshear/frigate-hass-integration',
+      datasourceTemplate: 'github-releases',
+      versioningTemplate: 'semver',
+    },
+  ],
+}
