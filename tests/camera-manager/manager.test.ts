@@ -718,40 +718,6 @@ describe('CameraManager', () => {
       );
     });
 
-    describe('should fetch entity list when required', () => {
-      it.each([['occupancy' as const], ['motion' as const], ['doorbell' as const]])(
-        'should fetch with %s trigger',
-        async (triggerKey) => {
-          const api = createCardAPI();
-          vi.mocked(api.getHASSManager().getHASS).mockReturnValue(createHASS());
-
-          const manager = createCameraManager(api, mock<CameraManagerEngine>(), [
-            {
-              config: createCameraConfig({
-                ...baseCameraConfig,
-                triggers: {
-                  [triggerKey]: true,
-                },
-              }),
-            },
-          ]);
-
-          await manager.initializeCamerasFromConfig();
-          expect(api.getEntityRegistryManager().fetchEntityList).toHaveBeenCalled();
-        },
-      );
-
-      it('should skip without entity based trigger', async () => {
-        const api = createCardAPI();
-        vi.mocked(api.getHASSManager().getHASS).mockReturnValue(createHASS());
-
-        const manager = createCameraManager(api);
-
-        await manager.initializeCamerasFromConfig();
-        expect(api.getEntityRegistryManager().fetchEntityList).not.toHaveBeenCalled();
-      });
-    });
-
     describe('generate default queries', () => {
       const setupManagerWithEngine = async () => {
         const api = createCardAPI();

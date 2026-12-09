@@ -181,14 +181,15 @@ export class FrigateCamera extends Camera<FrigateCameraInitializationOptions> {
     // Find the correct entities for the motion & occupancy sensors. They
     // are binary_sensors with the same config entry ID as the camera;
     // searching via unique_id ensures this still works if the user renames
-    // the entity_id.
-    const binarySensorEntities = await options.entityRegistryManager.getMatchingEntities(
-      hass,
-      (ent) =>
-        ent.config_entry_id === this._entity?.config_entry_id &&
-        !ent.disabled_by &&
-        ent.entity_id.startsWith('binary_sensor.'),
-    );
+    // the entity_id. Zone sensors belong to the zone's device rather than the
+    // camera's, so the search cannot be narrowed by device.
+    const binarySensorEntities = (
+      await options.entityRegistryManager.getMatchingEntities(
+        hass,
+        (ent) =>
+          ent.platform === 'frigate' && ent.entity_id.startsWith('binary_sensor.'),
+      )
+    ).filter((ent) => ent.config_entry_id === this._entity?.config_entry_id);
 
     if (config.triggers.motion) {
       const motionEntity = this._getMotionSensor(config, [

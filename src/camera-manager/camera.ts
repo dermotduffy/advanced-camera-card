@@ -189,38 +189,27 @@ export class Camera<
    */
   protected async _getTriggerEntities(
     hass: HomeAssistant,
-    options: Options,
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    _options: Options,
   ): Promise<void> {
-    await this._getDoorbellEntities(hass, options);
+    this._getDoorbellEntities(hass);
   }
 
-  private async _getDoorbellEntities(
-    hass: HomeAssistant,
-    options: Options,
-  ): Promise<void> {
-    if (
-      !this._config.triggers.doorbell ||
-      !this._entity?.device_id ||
-      !options.entityRegistryManager
-    ) {
+  private _getDoorbellEntities(hass: HomeAssistant): void {
+    const deviceID = this._entity?.device_id;
+    if (!this._config.triggers.doorbell || !deviceID) {
       return;
     }
-    const deviceID = this._entity.device_id;
 
     // `device_class` lives on state attributes (not the registry entry), so
     // narrow by `device_id` + domain first and filter by device_class against
     // `hass.states` second.
-    const candidates = await options.entityRegistryManager.getMatchingEntities(
-      hass,
-      (ent) =>
-        ent.device_id === deviceID &&
-        !ent.disabled_by &&
-        computeDomain(ent.entity_id) === 'event',
-    );
-
-    const doorbells = candidates
+    const doorbells = Object.values(hass.entities)
       .filter(
-        (ent) => hass.states[ent.entity_id]?.attributes?.device_class === 'doorbell',
+        (ent) =>
+          ent.device_id === deviceID &&
+          computeDomain(ent.entity_id) === 'event' &&
+          hass.states[ent.entity_id]?.attributes?.device_class === 'doorbell',
       )
       .map((ent) => ent.entity_id);
 

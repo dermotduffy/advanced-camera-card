@@ -2229,6 +2229,7 @@ describe('FrigateCamera', () => {
     const occupancySensorEntityAll: Partial<Entity> = {
       config_entry_id: 'config_entry_id',
       disabled_by: null,
+      platform: 'frigate',
       entity_id: 'binary_sensor.foo',
       unique_id: '8c4e19d258359e82bc0cf9d47b021c46:occupancy_sensor:front_door_all',
     };
@@ -2236,6 +2237,7 @@ describe('FrigateCamera', () => {
     const motionSensorEntity: Partial<Entity> = {
       config_entry_id: 'config_entry_id',
       disabled_by: null,
+      platform: 'frigate',
       entity_id: 'binary_sensor.foo',
       unique_id: '8c4e19d258359e82bc0cf9d47b021c46:motion_sensor:front_door',
     };

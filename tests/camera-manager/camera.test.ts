@@ -13,6 +13,7 @@ import { EntityRegistryManagerMock } from '../ha/registry/entity/mock.js';
 import {
   callEventWatcherCallback,
   callStateWatcherCallback,
+  createDisplayEntities,
   createHASS,
   createHASSEvent,
   createHASSManager,
@@ -522,6 +523,10 @@ describe('Camera', () => {
             new GenericCameraManagerEngine(createHASSManager()),
           );
           const stateWatcher = mock<StateWatcherSubscriptionInterface>();
+          const registryEntities = options?.registryEntities ?? [
+            cameraEntity,
+            doorbellEntity,
+          ];
           const hass = createHASS(
             options?.stateEntities ?? {
               'event.front_door_doorbell': createStateEntity({
@@ -530,12 +535,11 @@ describe('Camera', () => {
               }),
             },
           );
+          hass.entities = createDisplayEntities(registryEntities);
           await camera.initialize({
             hassManager: createHASSManager({ hass, stateWatcher }),
             ...(!options?.omitRegistryManager && {
-              entityRegistryManager: new EntityRegistryManagerMock(
-                options?.registryEntities ?? [cameraEntity, doorbellEntity],
-              ),
+              entityRegistryManager: new EntityRegistryManagerMock(registryEntities),
             }),
             capabilityOptions: {
               capabilities: createCapabilities({

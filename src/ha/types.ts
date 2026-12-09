@@ -107,11 +107,20 @@ export interface ServiceCallRequest {
   target?: HassServiceTarget;
 }
 
+// The subset of an entity registry entry that Home Assistant keeps in
+// `hass.entities`, which holds every enabled entity.
+export interface EntityRegistryDisplayEntry {
+  entity_id: string;
+  device_id?: string;
+  platform?: string;
+}
+
 export interface HomeAssistant {
   auth: Auth;
   connection: Connection;
   connected: boolean;
   states: HassEntities;
+  entities: Record<string, EntityRegistryDisplayEntry>;
   services: HassServices;
   config: HassConfig;
   themes: Themes;

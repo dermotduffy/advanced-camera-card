@@ -4,6 +4,7 @@ import type {
   PTZActionPhase,
   PTZBaseAction,
 } from '../../config/schema/actions/custom/ptz';
+import { computeDomain } from '../../ha/compute-domain';
 import type { DeviceRegistryManager } from '../../ha/registry/device/index';
 import type { Entity, EntityRegistryManager } from '../../ha/registry/entity/types';
 import type { HomeAssistant } from '../../ha/types';
@@ -244,14 +245,21 @@ export class ReolinkCamera extends EntityCamera<ReolinkCameraInitializationOptio
       return null;
     }
 
+    // Dual lens cameras put the camera entity on a child device of the one
+    // holding the PTZ entities, so the search cannot be narrowed by device.
     const uniqueIDPrefix = this._getPTZEntityUniqueIDPrefix();
-    const allRelevantEntities = await entityRegistry.getMatchingEntities(
-      hass,
+    const allRelevantEntities = (
+      await entityRegistry.getMatchingEntities(
+        hass,
+        (ent) =>
+          ent.platform === 'reolink' &&
+          ['button', 'number', 'select'].includes(computeDomain(ent.entity_id)),
+      )
+    ).filter(
       (ent: Entity) =>
         ent.config_entry_id === this._entity?.config_entry_id &&
         !!ent.unique_id &&
-        String(ent.unique_id).startsWith(uniqueIDPrefix) &&
-        !ent.disabled_by,
+        String(ent.unique_id).startsWith(uniqueIDPrefix),
     );
     const buttonEntities = allRelevantEntities.filter((ent: Entity) =>
       ent.entity_id.startsWith('button.'),

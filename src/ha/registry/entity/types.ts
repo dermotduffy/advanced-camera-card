@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { Cache } from '../../../cache/cache';
-import type { HomeAssistant } from '../../types';
+import type { EntityRegistryDisplayEntry, HomeAssistant } from '../../types';
 
 export const entitySchema = z.object({
   config_entry_id: z.string().nullable(),
@@ -18,17 +18,16 @@ export const entitySchema = z.object({
 });
 export type Entity = z.infer<typeof entitySchema>;
 
-export const entityListSchema = entitySchema.array();
-export type EntityList = z.infer<typeof entityListSchema>;
+// `config/entity_registry/get_entries` answers `null` for an unknown entity.
+export const entityEntriesSchema = z.record(z.string(), entitySchema.nullable());
 
 export interface EntityRegistryManager {
   getEntity(hass: HomeAssistant, entityID: string): Promise<Entity | null>;
   getEntities(hass: HomeAssistant, entityIDs: string[]): Promise<Map<string, Entity>>;
   getMatchingEntities(
     hass: HomeAssistant,
-    func: (arg: Entity) => boolean,
+    func: (entity: EntityRegistryDisplayEntry) => boolean,
   ): Promise<Entity[]>;
-  fetchEntityList(hass: HomeAssistant): Promise<void>;
 }
 
 export class EntityCache extends Cache<string, Entity> {}
