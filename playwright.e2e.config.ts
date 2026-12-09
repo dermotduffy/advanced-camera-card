@@ -2,16 +2,14 @@ import { defineConfig } from 'playwright/test';
 
 const VIEWPORT = { width: 1280, height: 800 };
 
-// These tests only run inside their Docker stack, which `yarn test:e2e` starts:
+// These tests only run inside their sandbox, which `yarn test:e2e` starts:
 // a real Home Assistant serving the built card, and a browser sharing the
 // network with Home Assistant.
 export default defineConfig({
   testDir: 'tests/e2e',
   testMatch: '**/*.e2e.test.ts',
 
-  globalSetup: './tests/e2e/global-setup.ts',
-
-  // All tests share one stack and rewrite the same dashboard, so they run
+  // All tests share one sandbox and rewrite the same dashboard, so they run
   // sequentially.
   workers: 1,
 

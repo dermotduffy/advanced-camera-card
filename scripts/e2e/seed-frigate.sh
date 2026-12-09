@@ -1,34 +1,42 @@
 #!/bin/bash
 
-# Starts Frigate in an end-to-end test stack from a seed, or prints the seed's
+# Starts Frigate in an end-to-end test sandbox from a seed, or prints the seed's
 # key:
 #
 #   seed-frigate.sh start <Compose project>
 #   seed-frigate.sh key
 #
 # A seed is Frigate's saved state after it has detected the people in one loop
-# of the stack's video (about 5 minutes). This script makes a seed only when
+# of the sandbox's video (about 5 minutes). This script makes a seed only when
 # none exists for the current Frigate image, video and configuration, or when
 # `E2E_FRIGATE_RESEED` is set. Every worktree on this machine shares the seeds.
 
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
-readonly STACK=tests/e2e/stack
+readonly SANDBOX=sandbox
 readonly SEEDS="$HOME/.cache/advanced-camera-card/e2e/frigate-seeds"
 
-# The video's events (see `tests/e2e/stack/assets/README.md`).
+# The video's events (see `sandbox/assets/README.md`).
 readonly STAIRWELL_EVENTS=10
 
 # Tests rely on at least this many reviews.
 readonly MIN_REVIEWS=5
 
-# Prints a key that changes whenever Frigate could make a different seed.
+# Seeds last this long, because Frigate deletes recordings older than 8 days
+# (see `sandbox/frigate/config.yml`), which would break anything that relies on
+# a seed's recordings, such as the end-to-end tests.
+readonly SEED_DAYS=7
+
+# Prints a key that changes whenever Frigate could make a different seed, and
+# every `SEED_DAYS`.
 get_key() {
   {
-    grep -o 'ghcr.io/blakeblackshear/frigate:[^ ]*' "$STACK/compose.yml"
-    cat "$STACK/assets/stairwell.mp4" "$STACK/frigate/config.yml" \
-      "$STACK/go2rtc/go2rtc.yaml" scripts/e2e/seed-frigate.sh
+    # Changes the key every `SEED_DAYS`.
+    echo "$(($(date +%s) / (SEED_DAYS * 24 * 60 * 60)))"
+    grep -o 'ghcr.io/blakeblackshear/frigate:[^ ]*' "$SANDBOX/compose.yml"
+    cat "$SANDBOX/assets/stairwell.mp4" "$SANDBOX/frigate/config.yml" \
+      "$SANDBOX/go2rtc/go2rtc.yaml" scripts/e2e/seed-frigate.sh
   } | sha256sum | cut -c 1-16
 }
 
@@ -75,13 +83,22 @@ make_seed() {
   # Frigate writes everything out when it stops.
   "${COMPOSE[@]}" stop frigate
 
+  # A unique file name, because a run in another worktree may be making the
+  # same seed.
+  local PARTIAL
   mkdir -p "$SEEDS"
+  PARTIAL="$(mktemp "$SEED.XXXXXX")"
   "${COMPOSE[@]}" run --rm --no-deps -T --entrypoint tar frigate \
-    -C /media/frigate -cf - . >"$SEED.partial"
-  mv "$SEED.partial" "$SEED"
+    -C /media/frigate -cf - . >"$PARTIAL"
+  mv "$PARTIAL" "$SEED"
 }
 
 start() {
+  # Expire seeds older than `SEED_DAYS`.
+  if [[ -d "$SEEDS" ]]; then
+    find "$SEEDS" -type f -mtime "+$SEED_DAYS" -delete
+  fi
+
   local SEED
   SEED="$SEEDS/$(get_key).tar"
   if [[ ! -f "$SEED" || -n "${E2E_FRIGATE_RESEED:-}" ]]; then
@@ -104,7 +121,7 @@ case "${1:-}" in
       usage
     fi
     readonly COMPOSE=(
-      docker compose --file "$STACK/compose.yml" --project-name "$2"
+      docker compose --file "$SANDBOX/compose.yml" --project-name "$2"
       --progress quiet
     )
     start
