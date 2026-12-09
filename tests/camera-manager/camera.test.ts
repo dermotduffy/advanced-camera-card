@@ -575,9 +575,12 @@ describe('Camera', () => {
         });
 
         it('should skip discovery when entityRegistryManager is not provided', async () => {
+          // `hass.entities` still lists the doorbell on the camera's device, but
+          // without the registry manager the camera's own device is unknown.
           const { camera } = await initializeDoorbellCamera({
             omitRegistryManager: true,
           });
+          expect(camera.getEntity()).toBeNull();
           expect(camera.getConfig().triggers.entities).toEqual([]);
         });
 
@@ -604,6 +607,44 @@ describe('Camera', () => {
                 disabled_by: 'user',
               }),
             ],
+          });
+          expect(camera.getConfig().triggers.entities).toEqual([]);
+        });
+
+        it('should ignore doorbell event entities on other devices', async () => {
+          const { camera } = await initializeDoorbellCamera({
+            registryEntities: [
+              createRegistryEntity({
+                entity_id: 'camera.front_door',
+                device_id: 'device_1',
+              }),
+              createRegistryEntity({
+                entity_id: 'event.front_door_doorbell',
+                device_id: 'device_2',
+              }),
+            ],
+          });
+          expect(camera.getConfig().triggers.entities).toEqual([]);
+        });
+
+        it('should ignore doorbell entities outside the event domain', async () => {
+          const { camera } = await initializeDoorbellCamera({
+            registryEntities: [
+              createRegistryEntity({
+                entity_id: 'camera.front_door',
+                device_id: 'device_1',
+              }),
+              createRegistryEntity({
+                entity_id: 'sensor.front_door_doorbell',
+                device_id: 'device_1',
+              }),
+            ],
+            stateEntities: {
+              'sensor.front_door_doorbell': createStateEntity({
+                entity_id: 'sensor.front_door_doorbell',
+                attributes: { device_class: 'doorbell' },
+              }),
+            },
           });
           expect(camera.getConfig().triggers.entities).toEqual([]);
         });
