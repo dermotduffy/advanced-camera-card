@@ -1,0 +1,56 @@
+name: End-to-end test
+description: Build the card and run the end-to-end tests in their Docker stack.
+
+inputs:
+  home-assistant-image:
+    description: The Home Assistant image to test with.
+
+runs:
+  using: composite
+  steps:
+    # Frigate's image is about 2 GB, so it downloads while the steps below run.
+    # The test step shows how long it took. If the tests start first, their own
+    # pull of the image waits for this download to finish.
+    - name: Start downloading Frigate image
+      shell: bash
+      run: |
+        IMAGE="$(grep -o 'ghcr.io/blakeblackshear/frigate:[^ ]*' tests/e2e/stack/compose.yml)"
+        {
+          SECONDS=0
+          echo "Downloading $IMAGE..."
+          docker pull --quiet "$IMAGE"
+          echo "Downloaded $IMAGE in ${SECONDS}s."
+        } >"$RUNNER_TEMP/frigate-pull.log" 2>&1 &
+
+    - name: Setup Node and Yarn
+      uses: volta-cli/action@v5
+
+    - name: Install dependencies
+      shell: bash
+      run: yarn install --immutable
+
+    - name: Build
+      shell: bash
+      run: yarn run build
+
+    - name: Compute Frigate seed data key
+      id: frigate-seed
+      shell: bash
+      run: echo "key=$(scripts/e2e/seed-frigate.sh key)" >>"$GITHUB_OUTPUT"
+
+    # Saves about 5 minutes of Frigate detection on every run except the first
+    # for each Frigate version and config (see `scripts/e2e/seed-frigate.sh`).
+    - name: Cache Frigate seed data
+      uses: actions/cache@v6
+      with:
+        path: ~/.cache/advanced-camera-card/e2e/frigate-seeds
+        key: frigate-seed-${{ steps.frigate-seed.outputs.key }}
+
+    - name: End-to-end test
+      shell: bash
+      env:
+        # The stack uses its own image when this is empty.
+        E2E_HOME_ASSISTANT_IMAGE: ${{ inputs.home-assistant-image }}
+      run: |
+        cat "$RUNNER_TEMP/frigate-pull.log"
+        yarn run test:e2e

@@ -10,11 +10,52 @@ services:
         bind:
           # Refuse a missing `dist/` folder instead of creating it.
           create_host_path: false
+      - frigate-integration:/config/custom_components/frigate:ro
+    depends_on:
+      frigate-integration:
+        condition: service_completed_successfully
+
+  # Downloads the Frigate integration into a volume for Home Assistant.
+  frigate-integration:
+    image: alpine:3.25
+    environment:
+      # A release tag by default. `E2E_FRIGATE_INTEGRATION_REF` can name any
+      # branch or commit instead, to test unreleased integration changes.
+      REF: ${E2E_FRIGATE_INTEGRATION_REF:-v5.16.0}
+    command: >-
+      sh -euo pipefail -c 'wget -qO-
+      "https://github.com/blakeblackshear/frigate-hass-integration/archive/$$REF.tar.gz"
+      | tar -xz -C /tmp && cp -R /tmp/*/custom_components/frigate/. /integration/'
+    volumes:
+      - frigate-integration:/integration
 
   go2rtc:
     image: alexxit/go2rtc:1.9.14
     volumes:
       - ./go2rtc/go2rtc.yaml:/config/go2rtc.yaml:ro
+      - ./assets:/assets:ro
+
+  mqtt:
+    image: eclipse-mosquitto:2.1.4-alpine
+    volumes:
+      - ./mqtt/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+
+  frigate:
+    image: ghcr.io/blakeblackshear/frigate:0.18.4
+
+    # Frigate asks for at least 146 MB for one 1280x720 camera.
+    shm_size: 256mb
+
+    volumes:
+      # Read-only, because Frigate would otherwise rewrite this file in the
+      # checkout to migrate it (Frigate logs an error at the start instead).
+      - ./frigate/config.yml:/config/config.yml:ro
+
+      # All of Frigate's state: its database, recordings and thumbnails.
+      - frigate-data:/media/frigate
+    depends_on:
+      - go2rtc
+      - mqtt
 
   runner:
     build:
@@ -36,6 +77,7 @@ services:
     depends_on:
       - home-assistant
       - go2rtc
+      - frigate
 
     init: true
     ipc: host
@@ -48,7 +90,14 @@ services:
     environment:
       # Default home is '/' which cannot be written to.
       HOME: /tmp
+
+      # Optional: record every test.
+      E2E_RECORD: ${E2E_RECORD:-}
     volumes:
       # The repository: Playwright reads the tests and `node_modules` from it,
       # and writes its output into `.playwright/`.
       - ../../..:/work
+
+volumes:
+  frigate-data:
+  frigate-integration:

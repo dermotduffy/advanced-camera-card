@@ -47,7 +47,11 @@ export default defineConfig({
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
 
+    // `E2E_RECORD` keeps every test's video (see `tests/e2e/fixtures.ts`).
     // Playwright otherwise scales the video down to fit 800x800.
-    video: { mode: 'retain-on-failure', size: VIEWPORT },
+    video: {
+      mode: process.env.E2E_RECORD ? 'on' : 'retain-on-failure',
+      size: VIEWPORT,
+    },
   },
 });

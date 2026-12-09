@@ -90,8 +90,35 @@ const getAccessToken = async (authCode: string): Promise<string> => {
   return accessToken;
 };
 
+const flowResultSchema = z.object({
+  flow_id: z.string(),
+  type: z.string(),
+});
+
 /**
- * Onboard Home Assistant on the stack's first start.
+ * Add an integration through its config flow.
+ */
+const addIntegration = async (
+  domain: string,
+  input: Record<string, unknown>,
+  accessToken: string,
+): Promise<void> => {
+  const form = flowResultSchema.parse(
+    await post('/api/config/config_entries/flow', { handler: domain }, accessToken),
+  );
+  const result = await post(
+    `/api/config/config_entries/flow/${form.flow_id}`,
+    input,
+    accessToken,
+  );
+  if (flowResultSchema.parse(result).type !== 'create_entry') {
+    throw new Error(`Adding ${domain} failed: ${JSON.stringify(result)}`);
+  }
+};
+
+/**
+ * Onboard Home Assistant on the stack's first start, and add the integrations
+ * for the stack's other services.
  */
 export default async (): Promise<void> => {
   const steps = await waitForOnboardingSteps();
@@ -130,4 +157,18 @@ export default async (): Promise<void> => {
     { client_id: CLIENT_ID, redirect_uri: CLIENT_ID },
     accessToken,
   );
+
+  // The Frigate integration depends on MQTT, so MQTT is added first.
+  await addIntegration(
+    'mqtt',
+    {
+      broker: 'mqtt',
+      port: 1883,
+
+      // Disable client and broker certificates.
+      other_settings: { set_client_cert: false, set_ca_cert: 'off' },
+    },
+    accessToken,
+  );
+  await addIntegration('frigate', { url: 'http://frigate:5000' }, accessToken);
 };

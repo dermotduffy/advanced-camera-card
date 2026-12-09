@@ -16,20 +16,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Setup Node and Yarn
-        uses: volta-cli/action@v5
-
-      - name: Install dependencies
-        run: yarn install --immutable
-
-      # These tests read a build rather than making one.
-      - name: Build
-        run: yarn run build
-
       - name: End-to-end test
-        run: yarn run test:e2e
-        env:
-          E2E_HOME_ASSISTANT_IMAGE: homeassistant/home-assistant:beta
+        uses: ./.github/actions/e2e-test
+        with:
+          home-assistant-image: homeassistant/home-assistant:beta
 
       # GitHub opens an unarchived artifact in the browser, so one click shows
       # the report.

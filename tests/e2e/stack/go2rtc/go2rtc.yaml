@@ -3,6 +3,10 @@ api:
   # page).
   origin: '*'
 
+ffmpeg:
+  # Loop file input.
+  file_loop: -re -stream_loop -1 -i {input}
+
 streams:
   # go2rtc generates this test pattern itself and encodes it to H.264, so the
   # stack needs no media file or camera.
@@ -14,3 +18,7 @@ streams:
   # go2rtc sends MJPEG only from an MJPEG source. go2rtc's codec listing is
   # faster with a separate stream than with a second source on `test`.
   test_mjpeg: 'ffmpeg:virtual?video&size=640x360&rate=25#video=mjpeg'
+
+  # Recorded footage of a stairwell (in a loop).
+  # See: ``../assets/README.md`
+  stairwell: 'ffmpeg:/assets/stairwell.mp4#input=file_loop#video=copy'
