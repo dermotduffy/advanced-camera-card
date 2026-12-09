@@ -692,7 +692,7 @@ describe('should handle exceptions', () => {
 
     const api = createInitializedCardAPI();
     const manager = new ViewManager(api, { viewFactory, viewQueryExecutor });
-    const queryExecutorOptions = { folder: 'folder' };
+    const queryExecutorOptions = { selectResult: { id: 'id' } };
 
     await manager.setViewByParametersWithNewQuery({ queryExecutorOptions });
 
@@ -1371,9 +1371,7 @@ describe('should prepare views with the view transition policy', () => {
       viewQueryExecutor,
       viewTransitionPolicy,
     });
-    await manager.setViewByParametersWithNewQuery({
-      queryExecutorOptions: { folder: 'office' },
-    });
+    await manager.setViewByParametersWithNewQuery({ folder: 'office' });
 
     expect(viewTransitionPolicy.prepareQuery).toHaveBeenCalledWith(null, view, {
       queryType: 'new',
@@ -1416,11 +1414,12 @@ describe('should prepare views with the view transition policy', () => {
       viewQueryExecutor,
       viewTransitionPolicy,
     });
+    const rejectResults = () => false;
     await manager.setViewByParametersWithNewQuery({
-      queryExecutorOptions: { folder: 'office' },
+      queryExecutorOptions: { rejectResults },
     });
 
-    const queryExecutorOptions = { folder: 'office', selectResult: { id: 'id' } };
+    const queryExecutorOptions = { rejectResults, selectResult: { id: 'id' } };
     expect(viewQueryExecutor.getQueryModifiers).toHaveBeenCalledWith(view, {
       allowCached: false,
       ...queryExecutorOptions,
