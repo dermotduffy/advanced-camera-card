@@ -89,6 +89,7 @@ export class AdvancedCameraCardGalleryCore extends LitElement {
   protected render(): TemplateResult | void {
     return html`${this.extendUp && this._showLoaderTop ? this._renderLoader() : ''}
       <div class="grid">
+        <slot name="up"></slot>
         <slot
           ${ref(this._refSlot)}
           @slotchange=${() => this._controller.updateContents()}

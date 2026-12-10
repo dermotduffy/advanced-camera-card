@@ -13,6 +13,16 @@ export type GalleryColumnCountRoundMethod = 'ceil' | 'floor';
 
 type GalleryExtendDirection = 'up' | 'down';
 
+// An item the controller keeps in view as newer items load above it.
+interface GalleryAnchor {
+  element: Element;
+
+  // The distance in pixels from the top of the gallery's contents (not just the
+  // visible part) to the top of the element, which changes only when the
+  // contents above the element grow or shrink.
+  top: number;
+}
+
 interface GalleryCoreOptions {
   columnWidth?: number;
   columnCountRoundMethod?: GalleryColumnCountRoundMethod;
@@ -48,6 +58,9 @@ export class GalleryCoreController implements ReactiveController {
   private _showLoader: Record<GalleryExtendDirection, (show: boolean) => void>;
 
   private _wasEverNonEmpty = false;
+
+  // The first item, set only while newer items load. Anchors scrolling.
+  private _anchor: GalleryAnchor | null = null;
 
   constructor(
     host: LitElement,
@@ -185,6 +198,11 @@ export class GalleryCoreController implements ReactiveController {
     this._extending.add(direction);
     this._showLoader[direction](true);
 
+    if (direction === 'up') {
+      await this._host.updateComplete;
+      this._anchor = this._getAnchor();
+    }
+
     const start = new Date();
     await this._waitForExtend(direction);
     const delta = new Date().getTime() - start.getTime();
@@ -205,7 +223,46 @@ export class GalleryCoreController implements ReactiveController {
     }
 
     this._showLoader[direction](false);
+
+    if (direction === 'up') {
+      await this._host.updateComplete;
+      this._adjustScrollToMaintainAnchor();
+      this._anchor = null;
+    }
+
     this._extending.delete(direction);
+  }
+
+  private _getAnchor(): GalleryAnchor | null {
+    // Anchor on the first item in the default slot, not the folder's 'Up' item
+    // (in its own slot), which stays above newer items and so never moves.
+    const element = this._getSlot()?.assignedElements()[0];
+    return element ? { element, top: this._getContentTop(element) } : null;
+  }
+
+  private _getContentTop(element: Element): number {
+    return (
+      // The element's distance below the top of the gallery's visible part.
+      element.getBoundingClientRect().top -
+      this._host.getBoundingClientRect().top +
+      // The height of the contents scrolled out of view above that part.
+      this._host.scrollTop
+    );
+  }
+
+  // Scroll by as much as the contents above the anchor grew or shrank.
+  private _adjustScrollToMaintainAnchor(): void {
+    if (!this._anchor?.element.isConnected) {
+      return;
+    }
+    // Where the anchor sits in the contents now.
+    const top = this._getContentTop(this._anchor.element);
+
+    // Scroll by as far as the anchor moved, so it stays where the user sees it.
+    this._host.scrollTop += top - this._anchor.top;
+
+    // Measure the next move from where the anchor sits now.
+    this._anchor.top = top;
   }
 
   // The observer reports the sentinel only when it comes into view, so the
@@ -234,6 +291,8 @@ export class GalleryCoreController implements ReactiveController {
   }
 
   public updateContents(): void {
+    this._adjustScrollToMaintainAnchor();
+
     const slot = this._getSlot();
 
     if (!slot) {

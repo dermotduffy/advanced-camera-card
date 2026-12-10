@@ -648,6 +648,33 @@ describe('AdvancedCameraCardGallery', () => {
       expect(getThumbnails(card.card)).toHaveLength(events.length);
     });
 
+    it('should keep the first thumbnail in place when newer media loads above it', async () => {
+      // The gallery starts with a full chunk of thumbnails, such that when newer
+      // media loads above them, the original top thumbnail can be verified as
+      // staying in the same position.
+      const events = createEvents(CHUNK_SIZE * 2);
+      const { card, frigate, hass } = await mountGallery(events.slice(0, CHUNK_SIZE));
+      await waitForThumbnails(card, CHUNK_SIZE);
+
+      const core = getGalleryCore(card);
+      const top = getThumbnails(card.card)[0];
+      const getOffset = (): number =>
+        top.getBoundingClientRect().top - core.getBoundingClientRect().top;
+
+      frigate.setEvents(events);
+      const answerEventQueries = holdEventQueries(hass);
+      scrollUpFromTop(card);
+      await waitForProgressIndicator(card);
+      const offset = getOffset();
+
+      answerEventQueries();
+      await waitForThumbnails(card, events.length);
+      expect(getOffset()).toBeCloseTo(offset, 0);
+
+      await waitForNoProgressIndicator(card);
+      expect(getOffset()).toBeCloseTo(offset, 0);
+    });
+
     it('should show a progress indicator below the media while older media loads', async () => {
       const { card, hass } = await mountGallery(createEvents(EVENT_COUNT));
       await waitForThumbnails(card, CHUNK_SIZE);
@@ -1389,6 +1416,51 @@ describe('AdvancedCameraCardGallery with a folder', () => {
       await scrollThroughAll(card, clipIDs.length);
 
       expect(new Set(getThumbnailIDs(card))).toEqual(new Set(clipIDs));
+    });
+
+    it('should keep the first thumbnail after "Up" in place when newer media loads above it', async () => {
+      const hass = createCameraHASS([createFrigateCameraDescription()]);
+      const subfolderID = `${FRONT_DOOR_FOLDER_CONTENT_ID}/Subfolder`;
+      const getClipIDs = (from: number, count: number): string[] =>
+        Array.from(
+          { length: count },
+          (_, index) =>
+            `${subfolderID}/clip-${String(from + index).padStart(3, '0')}.mp4`,
+        );
+      const registerSubfolder = (clipIDs: string[]): void =>
+        hass.registerBrowsableMedia({
+          ...createFolder(subfolderID),
+          children: clipIDs.map(createClip),
+        });
+
+      registerFrontDoorFolder(hass, [createFolder(subfolderID)]);
+      registerSubfolder(getClipIDs(0, CHUNK_SIZE));
+      const card = await mountFolderCard(hass, []);
+
+      await waitForThumbnails(card, 1);
+      await clickThumbnail(card.card, 0);
+
+      // "Up", then the clips.
+      await waitForThumbnails(card, CHUNK_SIZE + 1);
+      const core = getGalleryCore(card);
+      const first = getThumbnails(card.card)[1];
+      const getOffset = (): number =>
+        first.getBoundingClientRect().top - core.getBoundingClientRect().top;
+      const getProgressIndicator = (): Element | null =>
+        deepQuery(core, 'advanced-camera-card-progress-indicator');
+
+      registerSubfolder(getClipIDs(0, CHUNK_SIZE * 2));
+      scrollUpFromTop(card);
+      await card.waitForRender(getProgressIndicator, 'the progress indicator');
+      const offset = getOffset();
+
+      await waitForThumbnails(card, CHUNK_SIZE * 2 + 1);
+      await card.waitForRender(
+        () => (getProgressIndicator() ? null : true),
+        'the progress indicator to go',
+      );
+
+      expect(getOffset()).toBeCloseTo(offset, 0);
     });
 
     it('should select the viewed clip in a gallery of clips without a date', async () => {
