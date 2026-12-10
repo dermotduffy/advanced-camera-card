@@ -66,7 +66,7 @@ services:
   # Onboards Home Assistant and adds the sandbox's integrations, the card and a
   # dashboard.
   setup:
-    image: node:24.18.0-alpine
+    image: node:24.24.0-alpine
     command: node /setup/setup.ts
     volumes:
       - ./setup:/setup:ro
