@@ -1,6 +1,5 @@
 import { expect, test, type Locator, type Page } from 'playwright/test';
 
-import { DASHBOARD_URL_PATH } from '../../sandbox/setup/dashboard';
 import type { RawAdvancedCameraCardConfig } from '../../src/config/types';
 import type { HomeAssistant } from '../../src/ha/types';
 import type { Size } from '../../src/utils/basic';
@@ -14,6 +13,10 @@ export const FRIGATE_CAMERA_ENTITY = 'camera.stairwell';
 export const FRIGATE_CAMERA_SIZE: Size = { width: 1280, height: 720 };
 
 const VIEW_PATH = 'test';
+
+interface Dashboard {
+  url_path: string;
+}
 
 interface CardSetup {
   config: RawAdvancedCameraCardConfig;
@@ -29,6 +32,10 @@ export const showCard = async (
   page: Page,
   config: RawAdvancedCameraCardConfig,
 ): Promise<Locator> => {
+  // Each Playwright worker shows its cards on its own dashboard, so that workers
+  // running at the same time do not replace each other's card.
+  const dashboardURLPath = `e2e-test-${test.info().parallelIndex}`;
+
   // Home Assistant logs in a page that arrives from a trusted network, then
   // shows its default panel.
   await page.goto('/');
@@ -57,7 +64,22 @@ export const showCard = async (
         throw new Error('Home Assistant is not connected');
       }
 
-      // `../../sandbox/setup/setup.ts` created this dashboard.
+      const dashboards = await element.hass.callWS<Dashboard[]>({
+        type: 'lovelace/dashboards/list',
+      });
+      if (
+        !dashboards.some((dashboard) => dashboard.url_path === setup.dashboardURLPath)
+      ) {
+        await element.hass.callWS({
+          type: 'lovelace/dashboards/create',
+          url_path: setup.dashboardURLPath,
+          mode: 'storage',
+          title: setup.dashboardURLPath,
+          require_admin: false,
+          show_in_sidebar: false,
+        });
+      }
+
       await element.hass.callWS({
         type: 'lovelace/config/save',
         url_path: setup.dashboardURLPath,
@@ -68,12 +90,12 @@ export const showCard = async (
     },
     {
       config,
-      dashboardURLPath: DASHBOARD_URL_PATH,
+      dashboardURLPath,
       viewPath: VIEW_PATH,
     },
   );
 
-  await page.goto(`/${DASHBOARD_URL_PATH}/${VIEW_PATH}`);
+  await page.goto(`/${dashboardURLPath}/${VIEW_PATH}`);
 
   const card = page.locator('advanced-camera-card');
   await expect(card).toBeVisible();
