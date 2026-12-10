@@ -1,6 +1,6 @@
 services:
   home-assistant:
-    image: ${E2E_HOME_ASSISTANT_IMAGE:-homeassistant/home-assistant:2026.12.1}
+    image: ${E2E_HOME_ASSISTANT_IMAGE:-homeassistant/home-assistant:2026.12.2}
     environment:
       TZ: ${TZ:-UTC}
     volumes:
