@@ -167,6 +167,20 @@ describe('AdvancedCameraCardViewerCarousel', () => {
     expect(getSelectedThumbnail(card.card)).toBe(getThumbnails(card.card)[0]);
   });
 
+  it('should show the newest media first in the thumbnail carousel', async () => {
+    // Opened on the newest event, which is selected.
+    const card = await mountViewer(EVENTS, {
+      config: {
+        media_viewer: {
+          controls: { thumbnails: { mode: 'below', order: 'newest-first' } },
+        },
+      },
+    });
+
+    await waitForMediaViewerMedia(card, 'clip.webm?event=newer');
+    expect(getSelectedThumbnail(card.card)).toBe(getThumbnails(card.card)[0]);
+  });
+
   it('should draw the carousel thumbnails at the configured aspect ratio', async () => {
     const card = await mountViewer(EVENTS, {
       config: {

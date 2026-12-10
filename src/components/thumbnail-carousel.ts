@@ -22,6 +22,10 @@ import {
   navigateUp,
   type FolderNavigationParamaters,
 } from '../components-lib/navigation.js';
+import {
+  getThumbnailCarouselSlides,
+  type ThumbnailCarouselSlides,
+} from '../components-lib/thumbnail/carousel-slides.js';
 import { setThumbnailDimensionsStyle } from '../components-lib/thumbnail/dimensions.js';
 import {
   resolveThumbnailStyle,
@@ -37,7 +41,7 @@ import type { CarouselDirection } from '../utils/embla/carousel-controller.js';
 import { fireAdvancedCameraCardEvent } from '../utils/fire-advanced-camera-card-event.js';
 import { showMediaInfoNotification } from '../utils/media-actions.js';
 import { ViewItemClassifier } from '../view/item-classifier.js';
-import type { ViewItem, ViewMedia } from '../view/item.js';
+import type { ViewFolder, ViewItem, ViewMedia } from '../view/item.js';
 import { UnifiedQueryBuilder } from '../view/unified-query-builder.js';
 import { getBooleanQueryFilter } from '../view/utils/query-filter.js';
 
@@ -127,14 +131,22 @@ export class AdvancedCameraCardThumbnailCarousel extends LitElement {
     }
   }
 
-  private _getSelectedSlide(): number | null {
-    const view = this.viewManagerEpoch?.manager.getView();
-    const selectedIndex = view?.queryResults?.getSelectedIndex() ?? null;
-    if (selectedIndex === null) {
+  private _getSlides(upFolder: ViewFolder | null): ThumbnailCarouselSlides | null {
+    if (!this.config) {
       return null;
     }
-    const hasUpFolder = !!getUpFolderItem(this._getFolderNavOptions());
-    return hasUpFolder ? selectedIndex + 1 : selectedIndex;
+    const queryResults = this.viewManagerEpoch?.manager.getView()?.queryResults;
+    return getThumbnailCarouselSlides({
+      results: queryResults?.getResults() ?? [],
+      selected: queryResults?.getSelectedResult() ?? null,
+      order: this.config.order,
+      upFolder,
+    });
+  }
+
+  private _getSelectedSlide(): number | null {
+    const upFolder = getUpFolderItem(this._getFolderNavOptions());
+    return this._getSlides(upFolder)?.selectedIndex ?? null;
   }
 
   private _handleMediaClick(item: ViewMedia): void {
@@ -209,40 +221,34 @@ export class AdvancedCameraCardThumbnailCarousel extends LitElement {
   }
 
   private _renderThumbnails(): TemplateResult[] {
-    const upFolderItem = getUpFolderItem(this._getFolderNavOptions());
-    const thumbnails: TemplateResult[] = upFolderItem
-      ? [
-          this._renderThumbnail(upFolderItem, false, (_item: ViewItem, ev: Event) => {
-            stopEventFromActivatingCardWideActions(ev);
-            navigateUp(this._getFolderNavOptions());
-          }),
-        ]
-      : [];
-    const view = this.viewManagerEpoch?.manager.getView();
-    const selectedIndex = this._getSelectedSlide();
-
-    for (const item of view?.queryResults?.getResults() ?? []) {
-      const clickHandler = (item: ViewItem, ev: Event) => {
-        stopEventFromActivatingCardWideActions(ev);
-        if (ViewItemClassifier.isMedia(item)) {
-          this._handleMediaClick(item);
-        } else if (ViewItemClassifier.isFolder(item)) {
-          navigateDownIntoFolder(item, this._getFolderNavOptions());
-        }
-      };
-      thumbnails.push(
-        this._renderThumbnail(
-          item,
-          selectedIndex === thumbnails.length,
-          clickHandler,
-          view?.context?.mediaViewer?.seek,
-          getBooleanQueryFilter('reviewed', view?.query, item) ?? undefined,
-          getBooleanQueryFilter('favorite', view?.query, item) ?? undefined,
-        ),
-      );
+    const upFolder = getUpFolderItem(this._getFolderNavOptions());
+    const slides = this._getSlides(upFolder);
+    if (!slides) {
+      return [];
     }
+    const view = this.viewManagerEpoch?.manager.getView();
 
-    return thumbnails;
+    const clickHandler = (item: ViewItem, ev: Event) => {
+      stopEventFromActivatingCardWideActions(ev);
+      if (item === upFolder) {
+        navigateUp(this._getFolderNavOptions());
+      } else if (ViewItemClassifier.isMedia(item)) {
+        this._handleMediaClick(item);
+      } else if (ViewItemClassifier.isFolder(item)) {
+        navigateDownIntoFolder(item, this._getFolderNavOptions());
+      }
+    };
+
+    return slides.items.map((item, index) =>
+      this._renderThumbnail(
+        item,
+        index === slides.selectedIndex,
+        clickHandler,
+        view?.context?.mediaViewer?.seek,
+        getBooleanQueryFilter('reviewed', view?.query, item) ?? undefined,
+        getBooleanQueryFilter('favorite', view?.query, item) ?? undefined,
+      ),
+    );
   }
 
   private _getDirection(): CarouselDirection | null {
