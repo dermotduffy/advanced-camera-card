@@ -1,7 +1,11 @@
 import type { Page } from 'playwright/test';
 
+import {
+  CAMERA_ENTITY_TEST_SIGNAL,
+  GO2RTC_URL,
+  VIDEO_SIZE_TEST_SIGNAL,
+} from '../../../sandbox/setup/const';
 import type { Go2RTCMode, LiveProvider } from '../../../src/config/schema/cameras';
-import type { Size } from '../../../src/utils/basic';
 import { expectToPlay, showCard, type PlaybackWatch } from '../test-utils';
 
 // @ 25fps, 1 second without a frame is considered a stall.
@@ -13,15 +17,6 @@ export const SHORT_WATCH: PlaybackWatch = {
   watchSeconds: 2,
   frameTimeoutSeconds: STALL_SECONDS,
 };
-
-export const GO2RTC_URL = 'http://go2rtc:1984';
-
-// go2rtc generates its test signal streams at this size (see
-// `../../../sandbox/go2rtc/go2rtc.yaml`).
-export const TEST_SIGNAL_VIDEO_SIZE: Size = { width: 640, height: 360 };
-
-// Home Assistant's `ffmpeg` camera, which reads go2rtc's `test_signal` stream.
-const CAMERA_ENTITY_TEST_SIGNAL = 'camera.test_signal';
 
 const GO2RTC_WATCHES: Record<Go2RTCMode, PlaybackWatch> = {
   mjpeg: SHORT_WATCH,
@@ -60,7 +55,7 @@ export const expectGo2RTCToPlay = async (
 
   await expectToPlay(
     card.locator(`advanced-camera-card-live-${provider} ${surface}`),
-    TEST_SIGNAL_VIDEO_SIZE,
+    VIDEO_SIZE_TEST_SIGNAL,
     GO2RTC_WATCHES[mode],
   );
 };
@@ -75,7 +70,7 @@ export const expectCameraEntityToPlay = async (
   surface: string,
   watch: PlaybackWatch,
   cameraEntity = CAMERA_ENTITY_TEST_SIGNAL,
-  size = TEST_SIGNAL_VIDEO_SIZE,
+  size = VIDEO_SIZE_TEST_SIGNAL,
 ): Promise<void> => {
   const card = await showCard(page, {
     type: 'custom:advanced-camera-card',

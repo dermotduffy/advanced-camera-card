@@ -1,13 +1,12 @@
 import { expect } from 'playwright/test';
 
-import type { RawAdvancedCameraCardConfig } from '../../../src/config/types';
-import { test } from '../fixtures';
 import {
   CAMERA_ENTITY_STAIRWELL,
-  expectToPlay,
-  showCard,
-  STAIRWELL_VIDEO_SIZE,
-} from '../test-utils';
+  VIDEO_SIZE_STAIRWELL,
+} from '../../../sandbox/setup/const';
+import type { RawAdvancedCameraCardConfig } from '../../../src/config/types';
+import { test } from '../fixtures';
+import { expectToPlay, showCard } from '../test-utils';
 
 // `scripts/e2e/seed-frigate.sh` makes no seed with fewer than this many reviews.
 const MIN_REVIEWS = 5;
@@ -48,7 +47,7 @@ test('should play a Frigate review opened from the live view', async ({ page }) 
 
   await expectToPlay(
     card.locator('advanced-camera-card-viewer-provider video'),
-    STAIRWELL_VIDEO_SIZE,
+    VIDEO_SIZE_STAIRWELL,
     { watchSeconds: 2, frameTimeoutSeconds: 1 },
   );
 });

@@ -34,6 +34,8 @@ services:
 
     working_dir: /work
     environment:
+      TZ: ${TZ:-UTC}
+
       # Default home is '/' which cannot be written to.
       HOME: /tmp
 

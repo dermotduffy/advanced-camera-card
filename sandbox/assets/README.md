@@ -1,8 +1,10 @@
 # Assets
 
-Recorded video the sandbox plays as a camera, so Frigate has people to detect.
+Recorded video the sandbox plays as cameras: the stairwell, so Frigate has
+people to detect, and the parking lot, whose clips are also a folder camera's
+media.
 
-## `stairwell.mp4`
+## `stairwell/`
 
 **Link**: each source clip in the events table below links to its original
 file. The dataset is at https://mevadata.org/.
@@ -64,7 +66,7 @@ events into one review.
 clips, about 1 GB, into `/tmp/meva`.
 
 ```sh
-mkdir -p /tmp/meva
+mkdir -p /tmp/meva sandbox/assets/stairwell
 inputs=''
 filters=''
 streams=''
@@ -97,7 +99,99 @@ EOF
 ffmpeg $inputs \
   -filter_complex "${filters}${streams}concat=n=$n:v=1:a=0[out]" -map '[out]' \
   -c:v libx264 -preset slow -crf 36 -g 20 -bf 0 -pix_fmt yuv420p \
-  -movflags +faststart -y sandbox/assets/stairwell.mp4
+  -movflags +faststart -y sandbox/assets/stairwell/stairwell.mp4
+```
+
+## `parking-lot/`
+
+**Link**: each source clip in the events table below links to its original
+file. The dataset is at https://mevadata.org/.
+
+**Description**: A fixed security camera on a parking lot (camera
+`bus.G340`), with eight events from four days of recording: four of cars and
+four of people. Each event is one clip in `parking-lot/`, named after its order
+and label (e.g. `01-car.mp4`), with a thumbnail of the same name (e.g.
+`01-car.jpg`). `playlist.txt` lists the clips in order, and go2rtc plays them
+one after another, in a loop of 2 minutes 6 seconds, as the parking lot
+camera's live stream.
+
+`../setup/setup.ts` copies the clips into Home Assistant's media, as the parking
+lot camera's folder: a folder for each of the two days before today, holding
+four clips each, renamed after their start time on that day.
+
+**Copyright**: Kitware, Inc. and the Intelligence Advanced Research Projects
+Activity, from the Multiview Extended Video with Activities (MEVA) dataset.
+
+**License**: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Changed
+from the original: cut, scaled, denoised and re-encoded; thumbnails taken from
+it.
+
+**Format**: as `stairwell.mp4`, 10.1 MB in all. Thumbnails: JPEG, 640x360,
+0.4 MB in all.
+
+In the live stream, go2rtc plays the clips back to back without a gap, so no
+joined copy of them is needed.
+
+**Events**:
+
+| #   | Time in the loop | Label  | What happens                       | Source clip                          | Window kept  | Thumbnail at |
+| --- | ---------------- | ------ | ---------------------------------- | ------------------------------------ | ------------ | ------------ |
+| 1   | 0:00             | car    | A white SUV pulls up               | [`2018-03-05.13-15-00.13-20-00`][p1] | 75 to 87 s   | 81.0 s       |
+| 2   | 0:12             | person | Its driver unloads the trunk       | [`2018-03-05.13-15-00.13-20-00`][p1] | 89 to 108 s  | 105.2 s      |
+| 3   | 0:31             | car    | The white SUV reverses away        | [`2018-03-05.13-15-00.13-20-00`][p1] | 142 to 158 s | 154.2 s      |
+| 4   | 0:47             | car    | A minivan reverses                 | [`2018-03-07.16-50-00.16-55-00`][p2] | 40 to 58 s   | 49.1 s       |
+| 5   | 1:05             | person | Someone gets into the minivan      | [`2018-03-07.16-50-00.16-55-00`][p2] | 159 to 175 s | 162.5 s      |
+| 6   | 1:21             | car    | A silver SUV pulls in and reverses | [`2018-03-07.16-55-00.17-00-00`][p3] | 15 to 35 s   | 25.7 s       |
+| 7   | 1:41             | person | Someone walks past, texting        | [`2018-03-07.11-05-06.11-10-06`][p4] | 61 to 75 s   | 66.1 s       |
+| 8   | 1:55             | person | A cyclist rides past               | [`2018-03-15.14-50-04.14-55-04`][p5] | 252 to 263 s | 254.8 s      |
+
+[p1]: https://mevadata-public-01.s3.amazonaws.com/drops-123-r13/2018-03-05/13/2018-03-05.13-15-00.13-20-00.bus.G340.r13.avi
+[p2]: https://mevadata-public-01.s3.amazonaws.com/drops-123-r13/2018-03-07/16/2018-03-07.16-50-00.16-55-00.bus.G340.r13.avi
+[p3]: https://mevadata-public-01.s3.amazonaws.com/drops-123-r13/2018-03-07/17/2018-03-07.16-55-00.17-00-00.bus.G340.r13.avi
+[p4]: https://mevadata-public-01.s3.amazonaws.com/drops-123-r13/2018-03-07/11/2018-03-07.11-05-06.11-10-06.bus.G340.r13.avi
+[p5]: https://mevadata-public-01.s3.amazonaws.com/drops-123-r13/2018-03-15/14/2018-03-15.14-50-04.14-55-04.bus.G340.r13.avi
+
+Each thumbnail shows the frame where the event's car or person is largest in
+MEVA's box annotations (`<clip>.bus.G340.geom.yml`, beside the activities file
+described in [Finding more events](#finding-more-events)), leaving out boxes
+that touch the frame's edge.
+
+**Rebuild**: from the repository root, with `curl` and an `ffmpeg` that has
+`libx264` (last built with ffmpeg 8.0.1). The script downloads the five source
+clips, about 770 MB, into `/tmp/meva`.
+
+```sh
+mkdir -p /tmp/meva sandbox/assets/parking-lot
+: >sandbox/assets/parking-lot/playlist.txt
+n=0
+
+# Each line: the source clip's path in the MEVA bucket, the first second and
+# length of the window kept, the second the thumbnail shows, then the label.
+while read -r key start length thumbnail label; do
+  file="/tmp/meva/${key##*/}"
+  [ -f "$file" ] ||
+    curl -fsSL -o "$file" "https://mevadata-public-01.s3.amazonaws.com/$key"
+  n=$((n + 1))
+  name="sandbox/assets/parking-lot/$(printf '%02d' "$n")-$label"
+
+  # `-nostdin` stops ffmpeg reading the rest of this list.
+  ffmpeg -nostdin -ss "$start" -t "$length" -i "$file" \
+    -vf 'fps=10,scale=1280:720,hqdn3d=8:6:12:9,setsar=1' -an \
+    -c:v libx264 -preset slow -crf 36 -g 20 -bf 0 -pix_fmt yuv420p \
+    -movflags +faststart -y "$name.mp4"
+  ffmpeg -nostdin -ss "$thumbnail" -i "$file" \
+    -frames:v 1 -vf scale=640:360 -q:v 4 -y "$name.jpg"
+  echo "file '${name##*/}.mp4'" >>sandbox/assets/parking-lot/playlist.txt
+done <<'EOF'
+drops-123-r13/2018-03-05/13/2018-03-05.13-15-00.13-20-00.bus.G340.r13.avi 75 12 81.0 car
+drops-123-r13/2018-03-05/13/2018-03-05.13-15-00.13-20-00.bus.G340.r13.avi 89 19 105.2 person
+drops-123-r13/2018-03-05/13/2018-03-05.13-15-00.13-20-00.bus.G340.r13.avi 142 16 154.2 car
+drops-123-r13/2018-03-07/16/2018-03-07.16-50-00.16-55-00.bus.G340.r13.avi 40 18 49.1 car
+drops-123-r13/2018-03-07/16/2018-03-07.16-50-00.16-55-00.bus.G340.r13.avi 159 16 162.5 person
+drops-123-r13/2018-03-07/17/2018-03-07.16-55-00.17-00-00.bus.G340.r13.avi 15 20 25.7 car
+drops-123-r13/2018-03-07/11/2018-03-07.11-05-06.11-10-06.bus.G340.r13.avi 61 14 66.1 person
+drops-123-r13/2018-03-15/14/2018-03-15.14-50-04.14-55-04.bus.G340.r13.avi 252 11 254.8 person
+EOF
 ```
 
 ## Finding more events

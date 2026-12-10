@@ -1,4 +1,11 @@
 import type { RawAdvancedCameraCardConfig } from '../../src/config/types';
+import {
+  CAMERA_ENTITY_PARKING_LOT,
+  CAMERA_ENTITY_STAIRWELL,
+  CAMERA_ENTITY_TEST_SIGNAL,
+  CAMERA_ENTITY_TEST_SIGNAL_HLS,
+  FOLDER_PARKING_LOT,
+} from './const.ts';
 
 // Home Assistant requires a dash in a dashboard's URL path.
 export const DASHBOARD_URL_PATH = 'advanced-camera-card';
@@ -19,7 +26,7 @@ export const DASHBOARD_CONFIG = {
         getCard({
           cameras: [
             {
-              camera_entity: 'camera.stairwell',
+              camera_entity: CAMERA_ENTITY_STAIRWELL,
               // The Frigate integration ignores the browser's WebRTC candidates,
               // so the default provider cannot play this camera outside the
               // sandbox.
@@ -27,8 +34,17 @@ export const DASHBOARD_CONFIG = {
             },
           ],
         }),
-        getCard({ cameras: [{ camera_entity: 'camera.test_signal' }] }),
-        getCard({ cameras: [{ camera_entity: 'camera.test_signal_hls' }] }),
+        getCard({
+          cameras: [
+            {
+              camera_entity: CAMERA_ENTITY_PARKING_LOT,
+              media: { type: 'folder', folders: [FOLDER_PARKING_LOT.id] },
+            },
+          ],
+          folders: [FOLDER_PARKING_LOT],
+        }),
+        getCard({ cameras: [{ camera_entity: CAMERA_ENTITY_TEST_SIGNAL }] }),
+        getCard({ cameras: [{ camera_entity: CAMERA_ENTITY_TEST_SIGNAL_HLS }] }),
       ],
     },
   ],
