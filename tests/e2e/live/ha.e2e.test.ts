@@ -13,7 +13,7 @@ const HLS_WATCH: PlaybackWatch = { ...SHORT_WATCH, firstFrameTimeoutSeconds: 15 
 const WEBRTC_SURFACE = 'advanced-camera-card-ha-web-rtc-player:not(.hidden) video';
 
 // Home Assistant's `ffmpeg` camera that offers only HLS (see
-// `../stack/home-assistant/configuration.yaml`).
+// `../../../sandbox/home-assistant/configuration.yaml`).
 const HLS_CAMERA_ENTITY = 'camera.test_hls';
 
 // Home Assistant's go2rtc provider drops the browser's early WebRTC candidates
@@ -24,7 +24,7 @@ test.fixme('should play with WebRTC', async ({ page }) => {
 });
 
 // The Frigate integration answers this camera's WebRTC offers itself (see
-// `../global-setup.ts`).
+// `../../../sandbox/setup/setup.ts`).
 test('should play a Frigate camera with WebRTC', async ({ page }) => {
   await expectCameraEntityToPlay(
     page,

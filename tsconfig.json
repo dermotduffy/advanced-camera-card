@@ -3,6 +3,10 @@
     "target": "es2021",
     "module": "es2020",
     "moduleResolution": "bundler",
+
+    // Node, which runs the sandbox's setup without a build step, needs
+    // the extension on an import of a TypeScript file.
+    "allowImportingTsExtensions": true,
     "allowJs": true,
     "verbatimModuleSyntax": true,
     "isolatedModules": true,

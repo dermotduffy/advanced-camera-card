@@ -165,8 +165,8 @@ away, use the [`image live provider`](./configuration/cameras/live-provider.md?i
 
 ### Media query failed: `extra keys not allowed`
 
-Scrolling up in the gallery shows `Media query failed` with `extra keys not
-allowed @ data['sort']`.
+Scrolling up in the gallery, or opening the gallery from the media viewer, shows
+`Media query failed` with `extra keys not allowed @ data['sort']`.
 
 Your Frigate integration is too old to fetch newer media. Update to [Frigate
 Integration
@@ -342,8 +342,9 @@ Frigate can only fetch media a whole second at a time. When the
 [gallery](./configuration/media-gallery.md) loads more media from Frigate, some
 may end up skipped if more than 20 events or reviews start in the same second,
 or if more than 20 reviews are in progress at the same time. Only loading _more_
-is affected: the gallery's first page and the
-[timeline](./configuration/timeline.md) show every media.
+media, and opening the gallery from the media viewer, are affected: the
+[timeline](./configuration/timeline.md) and a gallery opened from any other view
+show every media.
 
 ### Custom `go2rtc` server only works on Home Network
 

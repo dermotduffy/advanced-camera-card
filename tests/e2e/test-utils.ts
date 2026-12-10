@@ -1,27 +1,23 @@
 import { expect, test, type Locator, type Page } from 'playwright/test';
 
+import { DASHBOARD_URL_PATH } from '../../sandbox/setup/dashboard';
 import type { RawAdvancedCameraCardConfig } from '../../src/config/types';
 import type { HomeAssistant } from '../../src/ha/types';
 import type { Size } from '../../src/utils/basic';
 
-// Home Assistant serves the mounted `dist/` folder at this path.
-const CARD_RESOURCE_URL = '/local/advanced-camera-card/advanced-camera-card.js';
-
-// The Frigate integration's entity for the stack's Frigate camera (see
-// `stack/frigate/config.yml`).
+// The Frigate integration's entity for the sandbox's Frigate camera (see
+// `../../sandbox/frigate/config.yml`).
 export const FRIGATE_CAMERA_ENTITY = 'camera.stairwell';
 
-// Frigate streams and records the stack's video at the video's own size (see
-// `stack/assets/README.md`).
+// Frigate streams and records the sandbox's video at the video's own size (see
+// `../../sandbox/assets/README.md`).
 export const FRIGATE_CAMERA_SIZE: Size = { width: 1280, height: 720 };
 
-const DASHBOARD_URL_PATH = 'acc-e2e-test';
 const VIEW_PATH = 'test';
 
 interface CardSetup {
   config: RawAdvancedCameraCardConfig;
   dashboardURLPath: string;
-  resourceURL: string;
   viewPath: string;
 }
 
@@ -60,36 +56,9 @@ export const showCard = async (
       if (!hasHASS(element)) {
         throw new Error('Home Assistant is not connected');
       }
-      const hass = element.hass;
 
-      const resources = await hass.callWS<{ url: string }[]>({
-        type: 'lovelace/resources',
-      });
-      if (!resources.some((resource) => resource.url === setup.resourceURL)) {
-        await hass.callWS({
-          type: 'lovelace/resources/create',
-          res_type: 'module',
-          url: setup.resourceURL,
-        });
-      }
-
-      const dashboards = await hass.callWS<{ url_path: string }[]>({
-        type: 'lovelace/dashboards/list',
-      });
-      if (
-        !dashboards.some((dashboard) => dashboard.url_path === setup.dashboardURLPath)
-      ) {
-        await hass.callWS({
-          type: 'lovelace/dashboards/create',
-          url_path: setup.dashboardURLPath,
-          mode: 'storage',
-          title: 'Test',
-          require_admin: false,
-          show_in_sidebar: false,
-        });
-      }
-
-      await hass.callWS({
+      // `../../sandbox/setup/setup.ts` created this dashboard.
+      await element.hass.callWS({
         type: 'lovelace/config/save',
         url_path: setup.dashboardURLPath,
         config: {
@@ -100,13 +69,10 @@ export const showCard = async (
     {
       config,
       dashboardURLPath: DASHBOARD_URL_PATH,
-      resourceURL: CARD_RESOURCE_URL,
       viewPath: VIEW_PATH,
     },
   );
 
-  // A full page load: the setup above may have just added the card's resource,
-  // and Home Assistant only loads resources when a page loads.
   await page.goto(`/${DASHBOARD_URL_PATH}/${VIEW_PATH}`);
 
   const card = page.locator('advanced-camera-card');

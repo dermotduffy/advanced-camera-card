@@ -2,12 +2,19 @@ default_config:
 
 homeassistant:
   auth_providers:
-    # The test browser shares this container's network, so Home Assistant sees
-    # it on loopback and logs it in as the only user.
+    # Home Assistant lets any client that reaches it sign in as the only user,
+    # without a password: the test browser shares this container's network
+    # (loopback), and the dev container and `setup` are on the sandbox's network
+    # (private addresses). The sandbox publishes no port, so nothing else can
+    # reach it.
     - type: trusted_networks
       trusted_networks:
         - 127.0.0.1
         - ::1
+        - 10.0.0.0/8
+        - 172.16.0.0/12
+        - 192.168.0.0/16
+        - fd00::/8
       allow_bypass_login: true
 
     # Onboarding creates the user through this provider.

@@ -1,28 +1,26 @@
 // See https://aka.ms/vscode-remote/devcontainer.json for format details.
 {
-  "dockerComposeFile": "../docker-compose.yml",
+  "dockerComposeFile": "compose.yml",
   "service": "devcontainer",
   "features": {
     "ghcr.io/devcontainers/features/docker-outside-of-docker:1": {
       "moby": false
     }
   },
+  "remoteUser": "ubuntu",
   "updateRemoteUserUID": true,
   "workspaceFolder": "${localWorkspaceFolder}",
-  "initializeCommand": [".devcontainer/scripts/devcontainer_initialize.sh"],
+  "initializeCommand": [".devcontainer/initialize.sh"],
   "postCreateCommand": ["yarn", "install"],
-  "postAttachCommand": {
-    "preview": "yarn build && yarn preview"
-  },
-  "forwardPorts": [10001, "homeassistant:8123", "frigate:5000"],
+  "forwardPorts": ["home-assistant:8123", "frigate:5000"],
   "portsAttributes": {
-    "10001": {
-      "label": "Vite",
-      "onAutoForward": "silent"
-    },
-    "homeassistant:8123": {
+    "home-assistant:8123": {
       "label": "Home Assistant",
-      "onAutoForward": "silent"
+      "onAutoForward": "silent",
+
+      // VS Code warns when it can't forward to local port 8123, which
+      // `.vscode/launch.json` opens.
+      "requireLocalPort": true
     },
     "frigate:5000": {
       "label": "Frigate",

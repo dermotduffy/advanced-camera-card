@@ -1,6 +1,7 @@
 import { errorToConsole, isTruthy } from '../../../utils/basic.js';
+import { ERR_NOT_FOUND } from '../../const.js';
 import type { EntityRegistryDisplayEntry, HomeAssistant } from '../../types.js';
-import { homeAssistantWSRequest } from '../../ws-request.js';
+import { HomeAssistantRequestError, homeAssistantWSRequest } from '../../ws-request.js';
 import {
   entityEntriesSchema,
   entitySchema,
@@ -36,7 +37,10 @@ export class EntityRegistryManagerLive implements EntityRegistryManager {
         entity_id: entityID,
       });
     } catch (e) {
-      errorToConsole(e);
+      // Don't log to the console for missing registry entities.
+      if (!(e instanceof HomeAssistantRequestError && e.code === ERR_NOT_FOUND)) {
+        errorToConsole(e);
+      }
       return null;
     }
     this._cache.set(entity.entity_id, entity);

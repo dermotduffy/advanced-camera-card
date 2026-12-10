@@ -2,9 +2,11 @@ services:
   home-assistant:
     image: ${E2E_HOME_ASSISTANT_IMAGE:-homeassistant/home-assistant:2026.11.0}
     volumes:
+      # Home Assistant's state, which outlives a recreated container.
+      - home-assistant-config:/config
       - ./home-assistant/configuration.yaml:/config/configuration.yaml:ro
       - type: bind
-        source: ../../../dist
+        source: ../dist
         target: /config/www/advanced-camera-card
         read_only: true
         bind:
@@ -14,6 +16,10 @@ services:
     depends_on:
       frigate-integration:
         condition: service_completed_successfully
+    healthcheck:
+      test: curl -fs http://localhost:8123/manifest.json
+      start_period: 5m
+      start_interval: 1s
 
   # Downloads the Frigate integration into a volume for Home Assistant.
   frigate-integration:
@@ -57,47 +63,20 @@ services:
       - go2rtc
       - mqtt
 
-  runner:
-    build:
-      context: runner
-      args:
-        # `scripts/e2e-test.sh` sets the version from the installed `playwright` package.
-        PLAYWRIGHT_VERSION: ${PLAYWRIGHT_VERSION:?Run the tests with yarn test:e2e}
-
-    # Rebuild the image on every run.
-    pull_policy: build
-
-    # The profile keeps a bare `docker compose up` from starting this service.
-    profiles: [runner]
-
-    # This container shares Home Assistant's network, so the browser reaches
-    # Home Assistant as `localhost`: a secure context, and an address Home
-    # Assistant trusts without a login.
-    network_mode: service:home-assistant
-    depends_on:
-      - home-assistant
-      - go2rtc
-      - frigate
-
-    init: true
-    ipc: host
-
-    # Memory limits to prevent a runaway browser from taking down the host.
-    mem_limit: 2g
-    memswap_limit: 2g
-
-    working_dir: /work
-    environment:
-      # Default home is '/' which cannot be written to.
-      HOME: /tmp
-
-      # Optional: record every test.
-      E2E_RECORD: ${E2E_RECORD:-}
+  # Onboards Home Assistant and adds the sandbox's integrations, the card and a
+  # dashboard.
+  setup:
+    image: node:24.18.0-alpine
+    command: node /setup/setup.ts
     volumes:
-      # The repository: Playwright reads the tests and `node_modules` from it,
-      # and writes its output into `.playwright/`.
-      - ../../..:/work
+      - ./setup:/setup:ro
+    depends_on:
+      home-assistant:
+        condition: service_healthy
+      frigate:
+        condition: service_healthy
 
 volumes:
   frigate-data:
   frigate-integration:
+  home-assistant-config:

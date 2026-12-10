@@ -69,9 +69,9 @@ The end-to-end tests run the built card on a real Home Assistant, in Docker.
 Like the dist tests, they test whatever `dist/` holds.
 
 ```sh
-$ yarn run test:e2e          # Start a stack, run the tests, remove the stack.
+$ yarn run test:e2e          # Start a sandbox, run the tests, remove it.
 $ yarn run test:e2e -g MSE   # Arguments go to Playwright.
-$ yarn run test:e2e:down     # Remove a stack left by a killed run.
+$ yarn run test:e2e:down     # Remove a sandbox left by a killed run.
 
 # Against the Home Assistant beta.
 $ E2E_HOME_ASSISTANT_IMAGE=homeassistant/home-assistant:beta yarn run test:e2e
@@ -87,12 +87,12 @@ $ E2E_FRIGATE_RESEED=1 yarn run test:e2e
 $ E2E_RECORD=1 yarn run test:e2e -g MSE
 ```
 
-Each worktree gets its own stack. The stack runs:
+Each worktree gets its own sandbox (`sandbox/`), which runs:
 
 - Home Assistant, with the Frigate integration.
 - Frigate, with an MQTT broker.
 - go2rtc, serving test streams and a recorded camera video
-  (`tests/e2e/stack/assets/`).
+  (`sandbox/assets/`).
 - Playwright, in its own container.
 
 The first run downloads about `4GB` of images.
@@ -151,35 +151,52 @@ To add translations, you can manually edit the JSON translation files in
 
 [![Open in Dev Containers](https://img.shields.io/static/v1?label=Dev%20Containers&message=Open&color=blue&logo=visualstudiocode)](https://vscode.dev/redirect?url=vscode://ms-vscode-remote.remote-containers/cloneInVolume?url=https://github.com/dermotduffy/advanced-camera-card)
 
-You can use the [VS Code Dev Containers](https://code.visualstudio.com/docs/devcontainers/containers) extension to speed up the development environment creation. Simply:
+The [VS Code Dev
+Containers](https://code.visualstudio.com/docs/devcontainers/containers)
+extension opens this repository in a container with everything needed to build
+and test the card, next to a Home Assistant that runs the card:
 
-1. Clone the repository to your machine
-2. Open VS Code on it
-3. Reopen the folder in the Dev Container
-4. Once done, press `F5` to start debugging
+1. Clone the repository and open it in VS Code.
+2. Reopen the folder in the dev container.
+3. Press `F5` to open Chrome on the card's dashboard.
 
-Everything should just work without any additional configuration. Under the
-hood, the dev container setup takes care of bringing up:
+The dev container runs on the same sandbox (`sandbox/`) as the end-to-end tests,
+with its own copy for each worktree:
 
-- Home Assistant (port `8123` or the next available one)
-- Frigate (ports `5000` or the next available one)
-- MQTT (port `1883` or the next available one)
+- Home Assistant (port `8123` or the next available one), which logs browsers
+  in without a password.
+- Frigate, with the Frigate integration and an MQTT broker (Frigate on port
+  `5000` or the next available one). Frigate detects the people in its camera's
+  video as they appear, so reviews start to arrive about a minute after Frigate
+  starts.
+- go2rtc, serving test streams.
 
-As docker-compose containers.
+Home Assistant loads the card from `dist/`, which `yarn start` rebuilds after
+every change (VS Code runs it when the folder opens). Home Assistant tells
+browsers to cache the card, so hard-reload the page to see a change. The Chrome
+window that `F5` opens needs only a normal reload, because VS Code's debugger
+turns its cache off.
 
-- The Frigate Home Assistant Integration is registered as a `git submodule` at `.devcontainer/frigate-hass-integration`, and VS Code will initialize/clone it for you before opening the dev container.
+VS Code stops the dev container sandbox when its window closes. Over Remote-SSH
+this may not work, due to a VS Code
+[bug](https://github.com/microsoft/vscode-remote-release/issues/8991).
 
-Some environment variables are supported in a `.env` file:
+Stop it from the host with:
 
-- `FRIGATE_VERSION`: The version of Frigate to use. Defaults to the latest stable version.
-- `HA_VERSION`: The version of Home Assistant to use. Defaults to the latest stable version.
+```sh
+$ yarn run dev:stop
+```
 
-> [!TIP]
-> When not specifying any version, it's recommended that you `docker-compose pull` the stack from time to time to ensure you have the latest versions of the images.
+The dev container sandbox keeps its state, such as changes to the dashboard, until it is removed from the host with:
 
-The Home Assistant container will get preconfigured during first initialization,
-therefore, if you changed the Home Assistant configuration, you will need to
-remove the HA container and start another.
+```sh
+$ yarn run dev:down
+```
+
+> [!WARNING]
+> Your browser runs outside the sandbox, so it can't play a card that connects
+> to one of the sandbox's containers by name, such as a `go2rtc` camera at
+> `http://go2rtc:1984`.
 
 ### Documentation
 

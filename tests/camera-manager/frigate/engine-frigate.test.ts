@@ -1448,9 +1448,9 @@ describe('FrigateCameraManagerEngine', () => {
     });
 
     it.each([
-      ['newest' as const, undefined, undefined],
-      ['oldest' as const, 'oldest-first' as const, 'date_asc'],
-    ])('should ask Frigate for the %s reviews', async (_name, order, sort) => {
+      ['newest' as const, undefined, undefined, 5],
+      ['oldest' as const, 'oldest-first' as const, 'date_asc', QUERY_LIMIT_DEFAULT],
+    ])('should ask Frigate for the %s reviews', async (_name, order, sort, limit) => {
       const hass = createHASS();
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
@@ -1466,8 +1466,52 @@ describe('FrigateCameraManagerEngine', () => {
         order,
       });
 
-      expect(vi.mocked(getReviews).mock.calls[0][1].sort).toBe(sort);
+      const nativeQuery = vi.mocked(getReviews).mock.calls[0][1];
+      expect(nativeQuery.sort).toBe(sort);
+      expect(nativeQuery.limit).toBe(limit);
     });
+
+    it.each([
+      ['with a cursor', cursor, ['plus-1', 'plus-2']],
+      ['without a cursor', undefined, ['before-cursor', 'plus-1']],
+    ])(
+      'should return the oldest reviews of an oldest-first query %s when Frigate returns the newest first',
+      async (_name, queryCursor, expectedIDs) => {
+        const createReview = (id: string, secondsAfterCursorSecond: number) =>
+          createFrigateReview({
+            id,
+            camera: 'camera-1',
+            start_time: cursorSecond + secondsAfterCursorSecond,
+          });
+        const config = createCameraConfig({
+          frigate: { camera_name: 'camera-1', client_id: 'client-1' },
+        });
+        vi.mocked(getReviews).mockResolvedValue([
+          createReview('plus-3', 3),
+          createReview('plus-2', 2),
+          createReview('plus-1', 1),
+          createReview('before-cursor', 0.1),
+        ]);
+
+        const result = await createEngine().getReviews(
+          createHASS(),
+          createStore([{ cameraID: 'camera-1', config }]),
+          {
+            type: QueryType.Review,
+            source: QuerySource.Camera,
+            cameraIDs: new Set(['camera-1']),
+            limit: 2,
+            order: 'oldest-first',
+            cursor: queryCursor,
+          },
+        );
+
+        assert(result);
+        const queryResult = [...result.values()][0];
+        assert(FrigateQueryResultsClassifier.isFrigateReviewQueryResults(queryResult));
+        expect(queryResult.reviews.map((review) => review.id)).toEqual(expectedIDs);
+      },
+    );
 
     it('should ignore low severity', async () => {
       const config = createCameraConfig({

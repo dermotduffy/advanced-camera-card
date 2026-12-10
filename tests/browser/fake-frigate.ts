@@ -458,7 +458,10 @@ export class FakeFrigate {
   private _queryReviews(message: MessageBase): FrigateReview[] {
     const query = readReviewQuery(message);
     const matching = this._reviews.filter((review) => matchesReviewQuery(review, query));
-    return getLimited(matching, query);
+
+    // TEMPORARY: released Frigate versions ignore `sort` for reviews.
+    // See: https://github.com/dermotduffy/advanced-camera-card/issues/2971
+    return getLimited(matching, { limit: query.limit });
   }
 
   // Mark reviews as reviewed, which Frigate calls 'viewed'. The card sends this

@@ -1,0 +1,45 @@
+# The end-to-end tests' sandbox: the shared sandbox, plus the container that
+# runs Playwright.
+include:
+  - path: ../../sandbox/compose.yml
+
+services:
+  runner:
+    build:
+      context: ../../sandbox/runner
+      target: runner
+      args:
+        # `scripts/e2e-test.sh` sets the version from the installed `playwright` package.
+        PLAYWRIGHT_VERSION: ${PLAYWRIGHT_VERSION:?Run the tests with yarn test:e2e}
+
+    # Rebuild the image on every run.
+    pull_policy: build
+
+    # This container shares Home Assistant's network, so the browser reaches
+    # Home Assistant as `localhost`: a secure context, and an address Home
+    # Assistant trusts without a login.
+    network_mode: service:home-assistant
+    depends_on:
+      go2rtc:
+        condition: service_started
+      setup:
+        condition: service_completed_successfully
+
+    init: true
+    ipc: host
+
+    # Memory limits to prevent a runaway browser from taking down the host.
+    mem_limit: 2g
+    memswap_limit: 2g
+
+    working_dir: /work
+    environment:
+      # Default home is '/' which cannot be written to.
+      HOME: /tmp
+
+      # Optional: record every test.
+      E2E_RECORD: ${E2E_RECORD:-}
+    volumes:
+      # The repository: Playwright reads the tests and `node_modules` from it,
+      # and writes its output into `.playwright/`.
+      - ../..:/work
