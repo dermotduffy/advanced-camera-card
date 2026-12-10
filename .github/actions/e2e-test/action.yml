@@ -8,30 +8,6 @@ inputs:
 runs:
   using: composite
   steps:
-    # The sandbox's images take over a minute to download and build, so that
-    # happens while the steps below run, and the test step waits for it.
-    - name: Fetch sandbox images in the background
-      shell: bash
-      env:
-        # The sandbox uses its own image when this is empty.
-        E2E_HOME_ASSISTANT_IMAGE: ${{ inputs.home-assistant-image }}
-      run: |
-        # Read from `package.json`, because `node_modules` isn't installed yet.
-        PLAYWRIGHT_VERSION="$(sed -n 's/^ *"playwright": "\(.*\)",$/\1/p' package.json)"
-        export PLAYWRIGHT_VERSION
-        COMPOSE=(
-          docker compose --file tests/e2e/compose.yml --progress quiet
-          --project-name "$(sandbox/project-name.sh e2e-test)"
-        )
-        {
-          SECONDS=0
-          "${COMPOSE[@]}" pull --ignore-buildable &
-          "${COMPOSE[@]}" build &
-          wait
-          echo "Prepared the sandbox's images in ${SECONDS}s."
-          touch "$RUNNER_TEMP/sandbox-images.done"
-        } >"$RUNNER_TEMP/sandbox-images.log" 2>&1 &
-
     - name: Setup Node and Yarn
       uses: volta-cli/action@v5
 
@@ -61,7 +37,4 @@ runs:
       env:
         # The sandbox uses its own image when this is empty.
         E2E_HOME_ASSISTANT_IMAGE: ${{ inputs.home-assistant-image }}
-      run: |
-        until [[ -f "$RUNNER_TEMP/sandbox-images.done" ]]; do sleep 1; done
-        cat "$RUNNER_TEMP/sandbox-images.log"
-        yarn run test:e2e
+      run: yarn run test:e2e
