@@ -9,9 +9,12 @@ export default defineConfig({
   testDir: 'tests/e2e',
   testMatch: '**/*.e2e.test.ts',
 
-  // All tests share one sandbox and rewrite the same dashboard, so they run
-  // sequentially.
-  workers: 1,
+  // Each worker shows its cards on its own dashboard (see `tests/e2e/test-utils.ts`).
+  // GitHub's free runners have 4 CPUs, where 2 workers finish faster than 4,
+  // because each worker's browser shares the CPUs with the sandbox (Playwright's
+  // default is also half the CPUs). A fixed 2 also stops a bigger machine from
+  // running more browsers than its memory allows.
+  workers: 2,
 
   outputDir: '.playwright/results',
 
