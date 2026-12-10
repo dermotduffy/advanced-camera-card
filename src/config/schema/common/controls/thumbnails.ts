@@ -13,6 +13,7 @@ export const thumbnailsControlBaseDefaults = {
   aspect_ratio: [1, 1],
   size: THUMBNAIL_SIZE_DEFAULT,
   style: 'auto' as const,
+  show_age: false,
   show_favorite_control: true,
   show_timeline_control: false,
   show_download_control: false,
@@ -29,6 +30,7 @@ export const thumbnailsControlBaseSchema = z.object({
     .max(THUMBNAIL_SIZE_MAX)
     .default(thumbnailsControlBaseDefaults.size),
   style: thumbnailStyleSchema.default(thumbnailsControlBaseDefaults.style),
+  show_age: z.boolean().default(thumbnailsControlBaseDefaults.show_age),
   show_favorite_control: z
     .boolean()
     .default(thumbnailsControlBaseDefaults.show_favorite_control),

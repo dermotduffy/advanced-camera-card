@@ -163,6 +163,7 @@ export class AdvancedCameraCardGallery extends LitElement {
           .thumbnailStyle=${this._controller.getResolvedThumbnailStyle() ?? undefined}
           .size=${this.galleryConfig?.controls.thumbnails.size}
           .aspectRatio=${this.galleryConfig?.controls.thumbnails.aspect_ratio}
+          ?show_age=${this.galleryConfig?.controls.thumbnails.show_age}
           ?show_favorite_control=${!!this.galleryConfig?.controls.thumbnails
             .show_favorite_control}
           ?show_timeline_control=${!!this.galleryConfig?.controls.thumbnails

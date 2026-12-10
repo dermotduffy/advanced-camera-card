@@ -300,6 +300,7 @@
             "none": "None",
             "right": "Right drawer"
           },
+          "show_age": "Show age",
           "show_download_control": "Show download control",
           "show_favorite_control": "Show favorite control",
           "show_info_control": "Show info control",

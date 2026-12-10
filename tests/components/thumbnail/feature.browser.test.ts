@@ -75,6 +75,29 @@ const getFavoriteControls = (card: MountedCard): HTMLElement[] =>
   });
 
 describe('AdvancedCameraCardThumbnailFeature', () => {
+  it('should show the age of visible media and release the clock when hidden', async () => {
+    const { card } = await mountCardWithFrigate(
+      [createTestFrigateEvent('clip', EVENT_TIME_NEWER)],
+      {
+        view: { default: 'clips' },
+        media_gallery: { controls: { thumbnails: { show_age: true, style: 'plain' } } },
+      },
+    );
+    const badge = await card.waitForSelector<HTMLElement & { datetime: Date }>(
+      'ha-relative-time',
+    );
+    expect(badge.datetime).toEqual(new Date(EVENT_TIME_NEWER * 1000));
+    expect(getComputedStyle(badge).pointerEvents).toBe('none');
+
+    card.card.style.display = 'none';
+    await expect.poll(() => badge.isConnected).toBe(false);
+    card.card.style.display = '';
+    await card.waitForSelector('ha-relative-time');
+    await clickThumbnail(card.card, 0);
+    await card.waitForSelector('advanced-camera-card-viewer-carousel');
+    expect(deepQuery(card.card, 'ha-relative-time')).toBeNull();
+  });
+
   it('should dim the picture of a reviewed item', async () => {
     const opacity = async (hasBeenReviewed: boolean): Promise<number> => {
       const card = await mountCardWithReview('all', {

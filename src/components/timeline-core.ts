@@ -117,6 +117,7 @@ export class AdvancedCameraCardTimelineThumbnail extends LitElement {
       .thumbnailStyle=${this.thumbnailStyle}
       .size=${dataRequest.size}
       .aspectRatio=${dataRequest.aspectRatio}
+      ?show_age=${dataRequest.showAge}
     >
     </advanced-camera-card-thumbnail>`;
   }

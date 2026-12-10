@@ -36,6 +36,7 @@ const createThumbnailConfig = (
   aspect_ratio: [1, 1],
   size: THUMBNAIL_SIZE_DEFAULT,
   style: 'panel',
+  show_age: false,
   show_favorite_control: true,
   show_timeline_control: true,
   show_download_control: true,

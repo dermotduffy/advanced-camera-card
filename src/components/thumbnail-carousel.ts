@@ -182,6 +182,7 @@ export class AdvancedCameraCardThumbnailCarousel extends LitElement {
       .thumbnailStyle=${this._getResolvedThumbnailStyle() ?? undefined}
       .size=${this.config?.size}
       .aspectRatio=${this.config?.aspect_ratio}
+      ?show_age=${this.config?.show_age}
       ?show_favorite_control=${this.config?.show_favorite_control}
       ?show_timeline_control=${this.config?.show_timeline_control}
       ?show_download_control=${this.config?.show_download_control}

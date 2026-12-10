@@ -17,6 +17,7 @@ export interface ThumbnailDataRequest {
   viewItemManager?: ViewItemManager;
   size?: number;
   aspectRatio?: number[];
+  showAge?: boolean;
 }
 
 export class ThumbnailDataRequestEvent extends CustomEvent<ThumbnailDataRequest> {}

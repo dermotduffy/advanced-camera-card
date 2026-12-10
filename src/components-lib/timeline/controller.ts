@@ -269,6 +269,7 @@ export class TimelineController {
     request.detail.viewManagerEpoch = this._viewManagerEpoch ?? undefined;
     request.detail.size = this._thumbnailConfig?.size;
     request.detail.aspectRatio = this._thumbnailConfig?.aspect_ratio;
+    request.detail.showAge = this._thumbnailConfig?.show_age;
   };
 
   public getEffectivePanMode(): TimelinePanMode {

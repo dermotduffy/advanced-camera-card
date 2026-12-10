@@ -98,6 +98,11 @@ export const getThumbnailsSchema = (options?: {
   schema.push(
     createGrid([
       {
+        name: 'show_age',
+        label: localize('config.common.controls.thumbnails.show_age'),
+        selector: { boolean: {} },
+      },
+      {
         name: 'show_favorite_control',
         label: localize('config.common.controls.thumbnails.show_favorite_control'),
         selector: { boolean: {} },
