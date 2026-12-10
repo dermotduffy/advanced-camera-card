@@ -69,7 +69,7 @@ services:
   # Onboards Home Assistant and adds the sandbox's integrations, the card, a
   # dashboard and a folder of media clips.
   setup:
-    image: node:24.18.0-alpine
+    image: node:26.15.0-alpine
     command: node /setup/setup.ts
     environment:
       TZ: ${TZ:-UTC}
