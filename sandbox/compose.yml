@@ -36,7 +36,7 @@ services:
       - frigate-integration:/integration
 
   go2rtc:
-    image: alexxit/go2rtc:1.9.14
+    image: alexxit/go2rtc:1.10.0
     volumes:
       - ./go2rtc/go2rtc.yaml:/config/go2rtc.yaml:ro
       - ./assets:/assets:ro
