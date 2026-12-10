@@ -91,7 +91,7 @@ Each worktree gets its own sandbox (`sandbox/`), which runs:
 
 - Home Assistant, with the Frigate integration.
 - Frigate, with an MQTT broker.
-- go2rtc, serving test streams and a recorded camera video
+- go2rtc, serving test signal streams and a recorded camera video
   (`sandbox/assets/`).
 - Playwright, in its own container.
 
@@ -169,7 +169,7 @@ with its own copy for each worktree:
   `5000` or the next available one). Frigate detects the people in its camera's
   video as they appear, so reviews start to arrive about a minute after Frigate
   starts.
-- go2rtc, serving test streams.
+- go2rtc, serving test signal streams.
 
 Home Assistant loads the card from `dist/`, which `yarn start` rebuilds after
 every change (VS Code runs it when the folder opens). Home Assistant tells

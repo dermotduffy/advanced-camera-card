@@ -23,11 +23,11 @@ homeassistant:
 # Camera entities for the `ha` and `image` providers.
 camera:
   - platform: ffmpeg
-    name: Test
-    input: rtsp://go2rtc:8554/test
+    name: Test Signal
+    input: rtsp://go2rtc:8554/test_signal
 
   # Home Assistant offers WebRTC only for stream URLs whose scheme go2rtc
   # supports, so FFmpeg's `async:` prefix leaves this camera with HLS only.
   - platform: ffmpeg
-    name: Test HLS
-    input: 'async:http://go2rtc:1984/api/stream.ts?src=test'
+    name: Test Signal HLS
+    input: 'async:http://go2rtc:1984/api/stream.ts?src=test_signal'
