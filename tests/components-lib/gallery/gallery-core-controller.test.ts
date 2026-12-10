@@ -521,6 +521,7 @@ describe('GalleryCoreController', () => {
         // in flight can stop the second gesture.
         vi.advanceTimersByTime(10000);
         host.dispatchEvent(new WheelEvent('wheel', { deltaY: -100 }));
+        await flushPromises();
 
         expect(extendUpCallback).toHaveBeenCalledTimes(1);
 
@@ -557,6 +558,126 @@ describe('GalleryCoreController', () => {
 
         await flushPromises();
         expect(sleep).not.toHaveBeenCalled();
+      });
+
+      describe('should keep the first item in place while newer items load', () => {
+        // A gallery whose first item sits `top` pixels into the gallery's
+        // contents, wherever the gallery is scrolled.
+        const createAnchorHost = (): {
+          host: LitElement;
+          slot: HTMLSlotElement;
+          first: HTMLElement;
+          setTop: (top: number) => void;
+        } => {
+          const first = document.createElement('div');
+          const slot = createSlot();
+          const host = createSlotHost({
+            slot,
+            children: [first, document.createElement('div')],
+          });
+          document.body.append(host);
+          host.scrollTop = 0;
+
+          // The first item starts below a progress indicator 10 pixels tall.
+          let top = 10;
+
+          // jsdom does no layout, so the first item reports where it would be:
+          // `top` pixels into the contents (moved by `setTop`), less how far the
+          // gallery has scrolled.
+          first.getBoundingClientRect = vi
+            .fn()
+            .mockImplementation(() => ({ top: top - host.scrollTop }));
+          return { host, slot, first, setTop: (value) => (top = value) };
+        };
+
+        const extendUp = async (
+          host: LitElement,
+          controller: GalleryCoreController,
+          whileExtending: () => void,
+        ): Promise<void> => {
+          controller.setOptions({ extendUp: true });
+          controller.hostConnected();
+
+          host.addEventListener(
+            'advanced-camera-card:gallery:extend:up',
+            (ev: Event) => {
+              whileExtending();
+              (ev as CustomEvent<GalleryExtendEvent>).detail.resolve();
+            },
+          );
+
+          host.dispatchEvent(new WheelEvent('wheel', { deltaY: -100 }));
+          await flushPromises();
+        };
+
+        it('should scroll by the height of the items added above it', async () => {
+          const { host, slot, setTop } = createAnchorHost();
+          const controller = createController({ host, getSlot: () => slot });
+
+          let scrollTopOnceAdded: number | null = null;
+          await extendUp(host, controller, () => {
+            setTop(210);
+            controller.updateContents();
+            scrollTopOnceAdded = host.scrollTop;
+          });
+
+          expect(scrollTopOnceAdded).toBe(200);
+          expect(host.scrollTop).toBe(200);
+        });
+
+        it('should scroll back by the height of the progress indicator once it is hidden', async () => {
+          const { host, slot, setTop } = createAnchorHost();
+          const controller = createController({
+            host,
+            getSlot: () => slot,
+            showLoaderTopCallback: (show) => {
+              if (!show) {
+                setTop(200);
+              }
+            },
+          });
+
+          await extendUp(host, controller, () => {
+            setTop(210);
+            controller.updateContents();
+          });
+
+          expect(host.scrollTop).toBe(190);
+        });
+
+        it('should not scroll once the first item is removed', async () => {
+          const { host, slot, first, setTop } = createAnchorHost();
+          const controller = createController({ host, getSlot: () => slot });
+
+          await extendUp(host, controller, () => {
+            setTop(210);
+            first.remove();
+            controller.updateContents();
+          });
+
+          expect(host.scrollTop).toBe(0);
+        });
+
+        it('should not scroll without items', async () => {
+          const slot = createSlot();
+          const host = createSlotHost({ slot });
+          host.scrollTop = 0;
+          const controller = createController({ host, getSlot: () => slot });
+
+          await extendUp(host, controller, () => controller.updateContents());
+
+          expect(host.scrollTop).toBe(0);
+        });
+
+        it('should not scroll without a slot', async () => {
+          const host = createLitElement();
+          host.scrollTop = 0;
+          const controller = createController({ host });
+
+          await extendUp(host, controller, () => controller.updateContents());
+
+          expect(host.scrollTop).toBe(0);
+        });
       });
     });
 
