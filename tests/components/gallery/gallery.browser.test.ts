@@ -15,7 +15,13 @@ import {
   FRONT_DOOR_FOLDER_CONTENT_ID,
   registerFrontDoorFolder,
 } from '../../browser/browse-media';
-import { deepQuery, deepQueryAll, hoverElement, pressKey } from '../../browser/dom';
+import {
+  deepQuery,
+  deepQueryAll,
+  hoverElement,
+  pressKey,
+  waitForFrame,
+} from '../../browser/dom';
 import {
   createFrigateCameraDescription,
   createTestFrigateEvent,
@@ -648,12 +654,17 @@ describe('AdvancedCameraCardGallery', () => {
       expect(getThumbnails(card.card)).toHaveLength(events.length);
     });
 
-    it('should keep the first thumbnail in place when newer media loads above it', async () => {
+    it('should keep the first thumbnail at the same height when newer media loads above it', async () => {
       // The gallery starts with a full chunk of thumbnails, such that when newer
       // media loads above them, the original top thumbnail can be verified as
       // staying in the same position.
       const events = createEvents(CHUNK_SIZE * 2);
-      const { card, frigate, hass } = await mountGallery(events.slice(0, CHUNK_SIZE));
+      const { card, frigate, hass } = await mountGallery(events.slice(0, CHUNK_SIZE), {
+        // Unlike other styles, which keep a fixed aspect ratio, panel thumbnails
+        // take their height from what they draw, so the gallery can measure
+        // them only once they have drawn.
+        media_gallery: { controls: { thumbnails: { style: 'panel' } } },
+      });
       await waitForThumbnails(card, CHUNK_SIZE);
 
       const core = getGalleryCore(card);
@@ -669,10 +680,34 @@ describe('AdvancedCameraCardGallery', () => {
 
       answerEventQueries();
       await waitForThumbnails(card, events.length);
-      expect(getOffset()).toBeCloseTo(offset, 0);
+
+      await waitForFrame();
+
+      // Browsers scroll by whole pixels, so the test allows +/- 1px.
+      expect(Math.abs(getOffset() - offset)).toBeLessThan(1);
 
       await waitForNoProgressIndicator(card);
-      expect(getOffset()).toBeCloseTo(offset, 0);
+      expect(Math.abs(getOffset() - offset)).toBeLessThan(1);
+    });
+
+    it('should keep every thumbnail in the same column when newer media loads above it', async () => {
+      // Three newer events fill only part of a row, so without the spacer every
+      // thumbnail would move to another column.
+      const events = createEvents(CHUNK_SIZE + 3);
+      const { card, frigate } = await mountGallery(events.slice(0, CHUNK_SIZE));
+      await waitForThumbnails(card, CHUNK_SIZE);
+
+      const thumbnails = getThumbnails(card.card);
+      const getLefts = (): number[] =>
+        thumbnails.map((thumbnail) => thumbnail.getBoundingClientRect().left);
+      const lefts = getLefts();
+
+      frigate.setEvents(events);
+
+      scrollUpFromTop(card);
+      await waitForThumbnails(card, events.length);
+
+      expect(getLefts()).toEqual(lefts);
     });
 
     it('should show a progress indicator below the media while older media loads', async () => {
@@ -1418,7 +1453,7 @@ describe('AdvancedCameraCardGallery with a folder', () => {
       expect(new Set(getThumbnailIDs(card))).toEqual(new Set(clipIDs));
     });
 
-    it('should keep the first thumbnail after "Up" in place when newer media loads above it', async () => {
+    it('should keep the first thumbnail after "Up" at the same height when newer media loads above it', async () => {
       const hass = createCameraHASS([createFrigateCameraDescription()]);
       const subfolderID = `${FRONT_DOOR_FOLDER_CONTENT_ID}/Subfolder`;
       const getClipIDs = (from: number, count: number): string[] =>
