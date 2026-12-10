@@ -3,10 +3,10 @@ import { expect } from 'playwright/test';
 import type { RawAdvancedCameraCardConfig } from '../../../src/config/types';
 import { test } from '../fixtures';
 import {
+  CAMERA_ENTITY_STAIRWELL,
   expectToPlay,
-  FRIGATE_CAMERA_ENTITY,
-  FRIGATE_CAMERA_SIZE,
   showCard,
+  STAIRWELL_VIDEO_SIZE,
 } from '../test-utils';
 
 // `scripts/e2e/seed-frigate.sh` makes no seed with fewer than this many reviews.
@@ -15,7 +15,7 @@ const MIN_REVIEWS = 5;
 // The live view's thumbnails stay on screen below the video.
 const CARD_CONFIG: RawAdvancedCameraCardConfig = {
   type: 'custom:advanced-camera-card',
-  cameras: [{ camera_entity: FRIGATE_CAMERA_ENTITY }],
+  cameras: [{ camera_entity: CAMERA_ENTITY_STAIRWELL }],
   live: { controls: { thumbnails: { mode: 'below' } } },
 };
 
@@ -48,7 +48,7 @@ test('should play a Frigate review opened from the live view', async ({ page }) 
 
   await expectToPlay(
     card.locator('advanced-camera-card-viewer-provider video'),
-    FRIGATE_CAMERA_SIZE,
+    STAIRWELL_VIDEO_SIZE,
     { watchSeconds: 2, frameTimeoutSeconds: 1 },
   );
 });

@@ -6,11 +6,11 @@ import type { Size } from '../../src/utils/basic';
 
 // The Frigate integration's entity for the sandbox's Frigate camera (see
 // `../../sandbox/frigate/config.yml`).
-export const FRIGATE_CAMERA_ENTITY = 'camera.stairwell';
+export const CAMERA_ENTITY_STAIRWELL = 'camera.stairwell';
 
-// Frigate streams and records the sandbox's video at the video's own size (see
-// `../../sandbox/assets/README.md`).
-export const FRIGATE_CAMERA_SIZE: Size = { width: 1280, height: 720 };
+// go2rtc and Frigate show the sandbox's stairwell video at the video's own size
+// (see `../../sandbox/assets/README.md`).
+export const STAIRWELL_VIDEO_SIZE: Size = { width: 1280, height: 720 };
 
 const VIEW_PATH = 'test';
 

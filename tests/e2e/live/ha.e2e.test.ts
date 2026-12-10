@@ -1,7 +1,7 @@
 import { test } from '../fixtures';
 import {
-  FRIGATE_CAMERA_ENTITY,
-  FRIGATE_CAMERA_SIZE,
+  CAMERA_ENTITY_STAIRWELL,
+  STAIRWELL_VIDEO_SIZE,
   type PlaybackWatch,
 } from '../test-utils';
 import { expectCameraEntityToPlay, SHORT_WATCH } from './test-utils';
@@ -14,7 +14,7 @@ const WEBRTC_SURFACE = 'advanced-camera-card-ha-web-rtc-player:not(.hidden) vide
 
 // Home Assistant's `ffmpeg` camera that offers only HLS (see
 // `../../../sandbox/home-assistant/configuration.yaml`).
-const HLS_CAMERA_ENTITY = 'camera.test_hls';
+const CAMERA_ENTITY_TEST_SIGNAL_HLS = 'camera.test_signal_hls';
 
 // Home Assistant's go2rtc provider drops the browser's early WebRTC candidates
 // (home-assistant/core#197236), so this stream sometimes never connects.
@@ -31,8 +31,8 @@ test('should play a Frigate camera with WebRTC', async ({ page }) => {
     'ha',
     WEBRTC_SURFACE,
     SHORT_WATCH,
-    FRIGATE_CAMERA_ENTITY,
-    FRIGATE_CAMERA_SIZE,
+    CAMERA_ENTITY_STAIRWELL,
+    STAIRWELL_VIDEO_SIZE,
   );
 });
 
@@ -42,6 +42,6 @@ test('should play with HLS', async ({ page }) => {
     'ha',
     'advanced-camera-card-ha-hls-player video',
     HLS_WATCH,
-    HLS_CAMERA_ENTITY,
+    CAMERA_ENTITY_TEST_SIGNAL_HLS,
   );
 });
