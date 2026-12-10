@@ -21,4 +21,5 @@ WORKSPACE=$PWD
 GIT_COMMON_DIR=$(git rev-parse --path-format=absolute --git-common-dir)
 E2E_CACHE=$E2E_CACHE
 PLAYWRIGHT_VERSION=$(sed -n 's/^ *"playwright": "\(.*\)",$/\1/p' package.json)
+TZ=$(sandbox/get-time-zone.sh)
 EOF

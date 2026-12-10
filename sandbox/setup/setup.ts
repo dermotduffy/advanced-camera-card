@@ -6,8 +6,11 @@
 // not code or packages.
 
 import { randomUUID } from 'node:crypto';
+import { copyFile, mkdir, readdir, rm } from 'node:fs/promises';
 import { constants } from 'node:http2';
+import { join } from 'node:path';
 
+import { MEDIA_DIRECTORY_PARKING_LOT } from './const.ts';
 import { DASHBOARD_CONFIG, DASHBOARD_URL_PATH } from './dashboard.ts';
 
 const HA_URL = 'http://home-assistant:8123';
@@ -15,6 +18,21 @@ const CLIENT_ID = `${HA_URL}/`;
 
 // Home Assistant serves the mounted `dist/` folder at this path.
 const CARD_RESOURCE_URL = '/local/advanced-camera-card/advanced-camera-card.js';
+
+// The parking lot camera's clips and their thumbnails, e.g. `01-car.mp4` and
+// `01-car.jpg`, and the local media directory Home Assistant shares with this
+// container.
+const CLIPS_DIRECTORY_PARKING_LOT = '/assets/parking-lot';
+const MEDIA = '/media';
+
+// Parking lot clips are split evenly across this many days, ending "yesterday".
+const COUNT_DAYS_PARKING_LOT = 2;
+
+// Each day's clip starts at this hour...
+const CLIP_FIRST_HOUR_PARKING_LOT = 9;
+
+// ... and this far apart.
+const CLIP_INTERVAL_MINUTES_PARKING_LOT = 30;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
@@ -161,7 +179,59 @@ const callWebSocket = async (
   }
 };
 
+const pad = (value: number): string => String(value).padStart(2, '0');
+
+/**
+ * Copy the parking lot camera's clips into Home Assistant's media directory, in
+ * a folder for each of the days before today, each clip named after its start
+ * time on that day.
+ */
+const copyAndDateParkingLotClipsToMediaDirectory = async (): Promise<void> => {
+  const files = (await readdir(CLIPS_DIRECTORY_PARKING_LOT))
+    .filter((file) => /\.(jpg|mp4)$/.test(file))
+    .sort();
+  const clips = [...new Set(files.map((file) => file.replace(/\.[^.]+$/, '')))];
+  const clipsPerDay = Math.ceil(clips.length / COUNT_DAYS_PARKING_LOT);
+  const directory = join(MEDIA, MEDIA_DIRECTORY_PARKING_LOT);
+
+  // Remove older versions from prior runs (if any).
+  await rm(directory, { recursive: true, force: true });
+
+  const today = new Date();
+  for (const [index, clip] of clips.entries()) {
+    const start = new Date(today);
+    start.setDate(
+      today.getDate() - COUNT_DAYS_PARKING_LOT + Math.floor(index / clipsPerDay),
+    );
+    start.setHours(
+      CLIP_FIRST_HOUR_PARKING_LOT,
+      (index % clipsPerDay) * CLIP_INTERVAL_MINUTES_PARKING_LOT,
+      0,
+      0,
+    );
+
+    // e.g. `01-car` on 8 December at 09:00:00 local time becomes
+    // `2026-12-08/09:00:00-car`, which the card reads as the browser's local time.
+    const day = `${start.getFullYear()}-${pad(start.getMonth() + 1)}-${pad(start.getDate())}`;
+    const time = `${pad(start.getHours())}:${pad(start.getMinutes())}:${pad(start.getSeconds())}`;
+    const dayDirectory = join(directory, day);
+    const label = clip.replace(/^\d+-/, '');
+    const name = `${time}-${label}`;
+
+    await mkdir(dayDirectory, { recursive: true });
+
+    for (const file of files.filter((file) => file.startsWith(`${clip}.`))) {
+      await copyFile(
+        join(CLIPS_DIRECTORY_PARKING_LOT, file),
+        join(dayDirectory, name + file.slice(clip.length)),
+      );
+    }
+  }
+};
+
 const setUp = async (): Promise<void> => {
+  await copyAndDateParkingLotClipsToMediaDirectory();
+
   const steps = await getOnboardingSteps();
   const isDone = (step: string): boolean =>
     steps === null || hasItem(steps, { step, done: true });

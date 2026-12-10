@@ -35,7 +35,7 @@ get_key() {
     # Changes the key every `SEED_DAYS`.
     echo "$(($(date +%s) / (SEED_DAYS * 24 * 60 * 60)))"
     grep -o 'ghcr.io/blakeblackshear/frigate:[^ ]*' "$SANDBOX/compose.yml"
-    cat "$SANDBOX/assets/stairwell.mp4" "$SANDBOX/frigate/config.yml" \
+    cat "$SANDBOX/assets/stairwell/stairwell.mp4" "$SANDBOX/frigate/config.yml" \
       "$SANDBOX/go2rtc/go2rtc.yaml" scripts/e2e/seed-frigate.sh
   } | sha256sum | cut -c 1-16
 }

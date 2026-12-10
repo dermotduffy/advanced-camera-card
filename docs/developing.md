@@ -89,9 +89,10 @@ $ E2E_RECORD=1 yarn run test:e2e -g MSE
 
 Each worktree gets its own sandbox (`sandbox/`), which runs:
 
-- Home Assistant, with the Frigate integration.
+- Home Assistant, with the Frigate integration and a folder of a camera's
+  clips.
 - Frigate, with an MQTT broker.
-- go2rtc, serving test signal streams and a recorded camera video
+- go2rtc, serving test signal streams and two recorded camera videos
   (`sandbox/assets/`).
 - Playwright, in its own container.
 

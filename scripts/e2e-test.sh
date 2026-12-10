@@ -16,6 +16,9 @@ readonly PROJECT
 PLAYWRIGHT_VERSION="$(node -p "require('./node_modules/playwright/package.json').version")"
 export PLAYWRIGHT_VERSION
 
+TZ="$(sandbox/get-time-zone.sh)"
+export TZ
+
 readonly COMPOSE=(
   docker compose --file tests/e2e/compose.yml --project-name "$PROJECT"
 )

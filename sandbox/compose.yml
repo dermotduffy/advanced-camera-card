@@ -1,6 +1,8 @@
 services:
   home-assistant:
     image: ${E2E_HOME_ASSISTANT_IMAGE:-homeassistant/home-assistant:2026.12.1}
+    environment:
+      TZ: ${TZ:-UTC}
     volumes:
       # Home Assistant's state, which outlives a recreated container.
       - home-assistant-config:/config
@@ -13,6 +15,7 @@ services:
           # Refuse a missing `dist/` folder instead of creating it.
           create_host_path: false
       - frigate-integration:/config/custom_components/frigate:ro
+      - home-assistant-media:/media:ro
     depends_on:
       frigate-integration:
         condition: service_completed_successfully
@@ -63,13 +66,17 @@ services:
       - go2rtc
       - mqtt
 
-  # Onboards Home Assistant and adds the sandbox's integrations, the card and a
-  # dashboard.
+  # Onboards Home Assistant and adds the sandbox's integrations, the card, a
+  # dashboard and a folder of media clips.
   setup:
     image: node:24.18.0-alpine
     command: node /setup/setup.ts
+    environment:
+      TZ: ${TZ:-UTC}
     volumes:
       - ./setup:/setup:ro
+      - ./assets/parking-lot:/assets/parking-lot:ro
+      - home-assistant-media:/media
     depends_on:
       home-assistant:
         condition: service_healthy
@@ -80,3 +87,4 @@ volumes:
   frigate-data:
   frigate-integration:
   home-assistant-config:
+  home-assistant-media:

@@ -1,6 +1,9 @@
 default_config:
 
 homeassistant:
+  # The host's time zone (same as the browser).
+  time_zone: !env_var TZ UTC
+
   auth_providers:
     # Home Assistant lets any client that reaches it sign in as the only user,
     # without a password: the test browser shares this container's network
@@ -25,6 +28,10 @@ camera:
   - platform: ffmpeg
     name: Test Signal
     input: rtsp://go2rtc:8554/test_signal
+
+  - platform: ffmpeg
+    name: Parking Lot
+    input: rtsp://go2rtc:8554/parking_lot
 
   # Home Assistant offers WebRTC only for stream URLs whose scheme go2rtc
   # supports, so FFmpeg's `async:` prefix leaves this camera with HLS only.

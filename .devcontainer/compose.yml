@@ -12,6 +12,9 @@ services:
         PLAYWRIGHT_VERSION: ${PLAYWRIGHT_VERSION}
     init: true
     command: sleep infinity
+    environment:
+      # A test run started in the dev container uses the host's time zone.
+      TZ: ${TZ:-UTC}
 
     # The startup script of the `docker-outside-of-docker` feature, listed in
     # `devcontainer.json`, needs root to give `remoteUser` access to the host's

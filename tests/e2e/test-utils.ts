@@ -4,14 +4,6 @@ import type { RawAdvancedCameraCardConfig } from '../../src/config/types';
 import type { HomeAssistant } from '../../src/ha/types';
 import type { Size } from '../../src/utils/basic';
 
-// The Frigate integration's entity for the sandbox's Frigate camera (see
-// `../../sandbox/frigate/config.yml`).
-export const CAMERA_ENTITY_STAIRWELL = 'camera.stairwell';
-
-// go2rtc and Frigate show the sandbox's stairwell video at the video's own size
-// (see `../../sandbox/assets/README.md`).
-export const STAIRWELL_VIDEO_SIZE: Size = { width: 1280, height: 720 };
-
 const VIEW_PATH = 'test';
 
 interface Dashboard {
