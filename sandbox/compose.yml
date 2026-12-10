@@ -1,6 +1,6 @@
 services:
   home-assistant:
-    image: ${E2E_HOME_ASSISTANT_IMAGE:-homeassistant/home-assistant:2026.11.0}
+    image: ${E2E_HOME_ASSISTANT_IMAGE:-homeassistant/home-assistant:2026.12.1}
     volumes:
       # Home Assistant's state, which outlives a recreated container.
       - home-assistant-config:/config
