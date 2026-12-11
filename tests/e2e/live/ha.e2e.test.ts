@@ -13,11 +13,20 @@ const HLS_WATCH: PlaybackWatch = { ...SHORT_WATCH, firstFrameTimeoutSeconds: 15 
 
 const WEBRTC_SURFACE = 'advanced-camera-card-ha-web-rtc-player:not(.hidden) video';
 
-// Home Assistant's go2rtc provider drops the browser's early WebRTC candidates
-// (home-assistant/core#197236), so this stream sometimes never connects.
-// Disable the test until the fix is merged.
-test.fixme('should play with WebRTC', async ({ page }) => {
-  await expectCameraEntityToPlay(page, 'ha', WEBRTC_SURFACE, SHORT_WATCH);
+test.describe(() => {
+  // Home Assistant's go2rtc provider drops the browser's WebRTC candidates on a
+  // camera's first connection (home-assistant/core#197236), and Home
+  // Assistant's player gives up on a stream that never played. Playwright's
+  // retry makes a second connection, which go2rtc then answers in time.
+  //
+  // This can be removed when this PR has merged and been released:
+  // https://github.com/home-assistant/core/pull/197236
+  //
+  test.describe.configure({ retries: 1 });
+
+  test('should play with WebRTC', async ({ page }) => {
+    await expectCameraEntityToPlay(page, 'ha', WEBRTC_SURFACE, SHORT_WATCH);
+  });
 });
 
 // The Frigate integration answers this camera's WebRTC offers itself (see
