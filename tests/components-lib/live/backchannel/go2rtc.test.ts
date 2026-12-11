@@ -338,6 +338,102 @@ describe('Go2RTCBackchannel', () => {
     });
   });
 
+  describe('setSending', () => {
+    it('should detach and reattach the microphone without reconnecting', async () => {
+      const { backchannel, pc, websocket } = setup();
+      const stream = createStream();
+      const started = backchannel.start(stream.asMediaStream());
+      await connect(pc, websocket);
+      await started;
+      const replaceTrack = pc.getMicrophoneTransceiver().sender.replaceTrack;
+
+      backchannel.setSending(false);
+      expect(replaceTrack).toHaveBeenLastCalledWith(null);
+
+      backchannel.setSending(true);
+      expect(replaceTrack).toHaveBeenLastCalledWith(stream.getAudioTracks()[0]);
+      expect(pc.close).not.toHaveBeenCalled();
+    });
+
+    it('should connect without the microphone when not sending', async () => {
+      const { backchannel, pc, websocket } = setup();
+      backchannel.setSending(false);
+
+      const started = backchannel.start(createStream().asMediaStream());
+      await connect(pc, websocket);
+      await started;
+
+      const transceiver = pc.getMicrophoneTransceiver();
+      expect(transceiver.receiver.track.kind).toBe('audio');
+      expect(transceiver.sender.track).toBeNull();
+      expect(transceiver.direction).toBe('sendonly');
+    });
+
+    it('should only attach a new stream once sending', async () => {
+      const { backchannel, pc, websocket } = setup();
+      const started = backchannel.start(createStream().asMediaStream());
+      await connect(pc, websocket);
+      await started;
+      backchannel.setSending(false);
+      const replaceTrack = pc.getMicrophoneTransceiver().sender.replaceTrack;
+      replaceTrack.mockClear();
+
+      const replacement = createStream();
+      await backchannel.setStream(replacement.asMediaStream());
+      expect(replaceTrack).not.toHaveBeenCalled();
+
+      backchannel.setSending(true);
+      expect(replaceTrack).toHaveBeenCalledWith(replacement.getAudioTracks()[0]);
+    });
+
+    it('should report a microphone that cannot be reattached', async () => {
+      const errorCallback = vi.fn();
+      const { backchannel, pc, websocket } = setup({ errorCallback });
+      const started = backchannel.start(createStream().asMediaStream());
+      await connect(pc, websocket);
+      await started;
+      pc.getMicrophoneTransceiver().sender.replaceTrack.mockRejectedValue(
+        new Error('replace failed'),
+      );
+
+      backchannel.setSending(false);
+      await flushPromises();
+
+      expect(errorCallback).toHaveBeenCalledWith(
+        expect.objectContaining({ reason: 'no_microphone' }),
+      );
+      expect(pc.close).toHaveBeenCalled();
+    });
+
+    it('should not report a failure from a connection since closed', async () => {
+      const errorCallback = vi.fn();
+      const { backchannel, pc, websocket } = setup({ errorCallback });
+      const started = backchannel.start(createStream().asMediaStream());
+      await connect(pc, websocket);
+      await started;
+      pc.getMicrophoneTransceiver().sender.replaceTrack.mockRejectedValue(
+        new Error('closed'),
+      );
+
+      backchannel.setSending(false);
+      backchannel.stop();
+      await flushPromises();
+
+      expect(errorCallback).not.toHaveBeenCalled();
+    });
+
+    it('should do nothing when unchanged', async () => {
+      const { backchannel, pc, websocket } = setup();
+      const started = backchannel.start(createStream().asMediaStream());
+      await connect(pc, websocket);
+      await started;
+
+      backchannel.setSending(true);
+
+      expect(pc.getMicrophoneTransceiver().sender.replaceTrack).not.toHaveBeenCalled();
+    });
+  });
+
   describe('stop', () => {
     it('should close the connection but leave the microphone running', async () => {
       const { backchannel, pc, websocket } = setup();

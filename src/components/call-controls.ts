@@ -11,16 +11,22 @@ import { customElement, property, state } from 'lit/decorators.js';
 import { classMap } from 'lit/directives/class-map.js';
 import { styleMap } from 'lit/directives/style-map.js';
 
+import { actionHandler } from '../action-handler-directive.js';
 import { dispatchActionExecutionRequest } from '../card-controller/actions/utils/execution-request.js';
 import type { MicrophoneState } from '../card-controller/types.js';
-import type { ActionConfig } from '../config/schema/actions/types.js';
-import type { CallButtonsConfig } from '../config/schema/live.js';
+import type { HalfDuplexStatus } from '../components-lib/live/half-duplex-controller.js';
+import type { ActionConfig, Actions } from '../config/schema/actions/types.js';
+import type {
+  CallButtonsConfig,
+  MicrophoneHalfDuplexConfig,
+} from '../config/schema/live.js';
 import { localize } from '../localize/localize.js';
 import callControlsStyle from '../scss/call-controls.scss?inline';
 import {
   createCallAnswerAction,
   createCallEndAction,
   createGeneralAction,
+  getActionConfigGivenAction,
   stopEventFromActivatingCardWideActions,
 } from '../utils/action.js';
 import { hasPopOutAnimationEnded } from '../utils/animation.js';
@@ -29,11 +35,22 @@ import { getStyleWithStateIconColor } from '../utils/style.js';
 
 import './icon.js';
 
+// Only in half-duplex microphone mode.
+export interface HalfDuplexCallControls {
+  type: MicrophoneHalfDuplexConfig['type'];
+  status: HalfDuplexStatus;
+
+  // Whether a call is open on this camera. Before that, the overlay already
+  // offers the talk button, as the first press opens the call.
+  callActive: boolean;
+}
+
 /**
  * The on-screen overlay shown during a two-way audio call: a centered pill
  * whose contents depend on call state. Pre-answer (inbound ringing) shows
  * reject + answer; post-answer (or outbound) shows end-call + microphone
- * toggle + mute toggle.
+ * toggle + mute toggle. In half-duplex microphone mode, post-answer shows
+ * end-call + talk button + talk status + mute toggle instead.
  *
  * This is a purely presentational control showing state and emitting intents.
  * Button taps dispatch actions; the mute button fires an
@@ -66,6 +83,9 @@ export class AdvancedCameraCardCallControls extends LitElement {
 
   @property({ attribute: false })
   public buttonsConfig?: CallButtonsConfig;
+
+  @property({ attribute: false })
+  public halfDuplex?: HalfDuplexCallControls;
 
   // True while the exit animation plays after `active` turns false.
   @state()
@@ -122,9 +142,11 @@ export class AdvancedCameraCardCallControls extends LitElement {
         @click=${(ev: Event) => stopEventFromActivatingCardWideActions(ev)}
         @animationend=${this._handleAnimationEnd}
       >
-        ${this._type === 'answered'
-          ? this._renderPostAnswerButtons()
-          : this._renderPreAnswerButtons()}
+        ${this._type === 'unanswered'
+          ? this._renderPreAnswerButtons()
+          : this.halfDuplex
+            ? this._renderHalfDuplexButtons(this.halfDuplex)
+            : this._renderPostAnswerButtons()}
       </div>
     </div>`;
   }
@@ -157,8 +179,6 @@ export class AdvancedCameraCardCallControls extends LitElement {
 
   private _renderPostAnswerButtons(): TemplateResult {
     const microphoneMuted = this.microphoneState?.muted ?? true;
-    const audioAvailable = this.muted !== undefined;
-    const audioMuted = this.muted ?? true;
 
     return html`
       <div class="buttons">
@@ -184,23 +204,89 @@ export class AdvancedCameraCardCallControls extends LitElement {
             ),
           },
         )}
-        ${this._renderButton(
-          'mute',
-          audioMuted ? 'mdi:volume-off' : 'mdi:volume-high',
-          audioMuted
-            ? localize('config.live.controls.call.unmute_audio')
-            : localize('config.live.controls.call.mute_audio'),
-          {
-            disabled: !audioAvailable,
-            handler: () => fireAdvancedCameraCardEvent(this, 'call:mute-toggle'),
-          },
-        )}
+        ${this._renderMuteButton()}
       </div>
     `;
   }
 
+  private _renderHalfDuplexButtons(halfDuplex: HalfDuplexCallControls): TemplateResult {
+    const microphoneMuted = this.microphoneState?.muted ?? true;
+    const unmute = createGeneralAction('microphone_unmute');
+    const mute = createGeneralAction('microphone_mute');
+    const talkLabel = microphoneMuted
+      ? localize(`config.live.controls.call.half_duplex.${halfDuplex.type}`)
+      : localize('config.live.controls.call.mute_microphone');
+    const phase = halfDuplex.status.phase;
+
+    return html`
+      <div class="buttons">
+        ${halfDuplex.callActive
+          ? this._renderButton(
+              'end',
+              'mdi:phone-hangup',
+              localize('config.live.controls.call.end'),
+              { emphasis: 'negative', action: createCallEndAction() },
+            )
+          : nothing}
+        ${this._renderButton(
+          'microphone',
+          microphoneMuted ? 'mdi:microphone-off' : 'mdi:microphone',
+          talkLabel,
+          {
+            emphasis: microphoneMuted ? undefined : 'negative',
+            actions:
+              halfDuplex.type === 'momentary'
+                ? { start_tap_action: unmute, end_tap_action: mute }
+                : { tap_action: microphoneMuted ? unmute : mute },
+          },
+        )}
+        <span class=${classMap({ [phase]: true })} role="status"
+          >${this._getHalfDuplexStatusText(halfDuplex, talkLabel)}</span
+        >
+        ${halfDuplex.callActive ? this._renderMuteButton() : nothing}
+      </div>
+    `;
+  }
+
+  private _getHalfDuplexStatusText(
+    halfDuplex: HalfDuplexCallControls,
+    talkLabel: string,
+  ): string {
+    const { phase, remainingSeconds } = halfDuplex.status;
+    if (this.connecting) {
+      return localize('config.live.controls.call.half_duplex.connecting');
+    }
+    if (remainingSeconds !== null) {
+      return localize(
+        'config.live.controls.call.half_duplex.talking_remaining',
+        '{seconds}',
+        String(remainingSeconds),
+      );
+    }
+    // Before the call is open there is no one to listen to yet.
+    if (!halfDuplex.callActive && phase === 'listening') {
+      return talkLabel;
+    }
+    return localize(`config.live.controls.call.half_duplex.${phase}`);
+  }
+
+  private _renderMuteButton(): TemplateResult {
+    const audioMuted = this.muted ?? true;
+    return this._renderButton(
+      'mute',
+      audioMuted ? 'mdi:volume-off' : 'mdi:volume-high',
+      audioMuted
+        ? localize('config.live.controls.call.unmute_audio')
+        : localize('config.live.controls.call.mute_audio'),
+      {
+        disabled: this.muted === undefined,
+        handler: () => fireAdvancedCameraCardEvent(this, 'call:mute-toggle'),
+      },
+    );
+  }
+
   private _handleKeyDown = (ev: KeyboardEvent): void => {
-    if (this.active && ev.key === 'Escape') {
+    if (this.active && this.halfDuplex?.callActive !== false && ev.key === 'Escape') {
       dispatchActionExecutionRequest(this, { actions: createCallEndAction() });
       ev.stopPropagation();
       ev.preventDefault();
@@ -223,6 +309,9 @@ export class AdvancedCameraCardCallControls extends LitElement {
       inProgress?: boolean;
       action?: ActionConfig;
       handler?: () => void;
+
+      // Unlike `action`, also supports `start_tap_action` and `end_tap_action`.
+      actions?: Actions;
     },
   ): TemplateResult {
     // As for a menu button: a configured icon replaces the button's own, a
@@ -240,6 +329,13 @@ export class AdvancedCameraCardCallControls extends LitElement {
           'in-progress': inProgress,
         })}
         style=${styleMap(getStyleWithStateIconColor(config?.style))}
+        .actionHandler=${options?.actions ? actionHandler() : nothing}
+        @action=${(ev: CustomEvent<{ action: string }>) => {
+          const action = getActionConfigGivenAction(ev.detail.action, options?.actions);
+          if (action) {
+            dispatchActionExecutionRequest(this, { actions: action });
+          }
+        }}
         @click=${() => {
           if (options?.handler) {
             options.handler();

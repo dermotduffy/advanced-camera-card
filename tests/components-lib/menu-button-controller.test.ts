@@ -1614,6 +1614,41 @@ describe('MenuButtonController', () => {
       );
     });
 
+    it('should have a microphone button without an active call in half-duplex mode', () => {
+      const microphoneManager = mock<MicrophoneManager>();
+      vi.mocked(microphoneManager.isForbidden).mockReturnValue(false);
+      vi.mocked(microphoneManager.isMuted).mockReturnValue(true);
+      vi.mocked(microphoneManager.isSupported).mockReturnValue(true);
+      const callManager = mock<CallManager>();
+      vi.mocked(callManager.isActive).mockReturnValue(false);
+
+      const cameraManager = createCameraManager(
+        createStore([
+          {
+            cameraID: 'camera-1',
+            capabilities: createCapabilities({ '2-way-audio': true }),
+          },
+        ]),
+      );
+      const buttons = calculateButtons(controller, {
+        cameraManager,
+        microphoneManager,
+        callManager,
+        config: createConfig({ live: { microphone: { mode: 'half_duplex' } } }),
+      });
+
+      expect(buttons).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            title: 'Microphone',
+            start_tap_action: expect.objectContaining({
+              advanced_camera_card_action: 'microphone_unmute',
+            }),
+          }),
+        ]),
+      );
+    });
+
     it('should have a microphone button with a forbidden microphone', () => {
       const microphoneManager = mock<MicrophoneManager>();
       const callManager = mock<CallManager>();

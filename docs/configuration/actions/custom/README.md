@@ -302,6 +302,12 @@ advanced_camera_card_action: microphone_mute
 
 Unmute the microphone during [2-way audio](../../../usage/2-way-audio.md).
 
+In [`half_duplex`](../../live.md?id=half_duplex) microphone mode, if no call is
+in progress this first starts one on the selected camera (as
+[`call_start`](#call_start) would), then unmutes -- unless a
+[`microphone_mute`](#microphone_mute) arrived while the call was starting (e.g.
+the talk button was released early).
+
 ```yaml
 action: custom:advanced-camera-card-action
 advanced_camera_card_action: microphone_unmute

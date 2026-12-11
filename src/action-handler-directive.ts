@@ -36,6 +36,10 @@ const isPointerPosition = (value: unknown): value is PointerPosition =>
 // A mouse event holds `clientX` and `clientY` itself. A touch event holds no
 // position of its own: it lists a `Touch` per finger, and the first one is the
 // finger that began the press.
+// A touch device follows a touch with compatibility mouse events (mousedown,
+// click) within this delay: they continue that touch, not a new press.
+const TOUCH_COMPATIBILITY_MS = 1000;
+
 const getEventPoint = (ev: Event): Point | null => {
   const position = isPointerPosition(ev)
     ? ev
@@ -53,6 +57,7 @@ class ActionHandler extends HTMLElement implements ActionHandlerInterface {
 
   private held = false;
   private started = false;
+  private touchEndedAt: Date | null = null;
 
   private holdOrigin: Point | null = null;
 
@@ -110,9 +115,14 @@ class ActionHandler extends HTMLElement implements ActionHandlerInterface {
         this.held = true;
       });
 
-      // Without this check we get double start_tap events from touchstart and
-      // mousedown events (on Android).
-      if (!this.started) {
+      // A touch always starts a new press, since a drag or a scroll ends
+      // without the click that would close the previous one. A mousedown that
+      // only mirrors a touch (on touch devices) starts nothing.
+      const mirrorsTouch =
+        this.started ||
+        (!!this.touchEndedAt &&
+          new Date().getTime() - this.touchEndedAt.getTime() < TOUCH_COMPATIBILITY_MS);
+      if (ev.type === 'touchstart' || !mirrorsTouch) {
         this.started = true;
         fireHASSEvent(element, 'action', { action: 'start_tap' });
       }
@@ -136,13 +146,19 @@ class ActionHandler extends HTMLElement implements ActionHandlerInterface {
         stopEventFromActivatingCardWideActions(ev);
       }
 
+      const isTouchEnd = ['touchend', 'touchcancel'].includes(ev.type);
+      if (isTouchEnd) {
+        this.touchEndedAt = new Date();
+      }
       if (
-        ['touchend', 'touchcancel'].includes(ev.type) &&
+        isTouchEnd &&
         // This action handler by default relies on synthetic click events for
         // touch devices, in order to ensure that embedded cards (e.g. WebRTC)
         // can use stock click handlers. The exception is for hold events.
         !this.held
       ) {
+        // The press itself ends here: a drag or a scroll gets no click.
+        endTap(ev);
         return;
       }
 
