@@ -55,6 +55,7 @@ export class GalleryCoreController implements ReactiveController {
 
   private _getSlot: () => HTMLSlotElement | null;
   private _getSentinelBottom: () => HTMLElement | null;
+  private _getSpacer: () => HTMLElement | null;
   private _showLoader: Record<GalleryExtendDirection, (show: boolean) => void>;
 
   private _wasEverNonEmpty = false;
@@ -62,10 +63,17 @@ export class GalleryCoreController implements ReactiveController {
   // The first item, set only while newer items load. Anchors scrolling.
   private _anchor: GalleryAnchor | null = null;
 
+  private _columnCount = 1;
+
+  // The element the controller keeps in the first column (e.g. a media or folder
+  // thumbnail).
+  private _firstColumnElement: Element | null = null;
+
   constructor(
     host: LitElement,
     getSlot: () => HTMLSlotElement | null,
     getSentinelBottom: () => HTMLElement | null,
+    getSpacer: () => HTMLElement | null,
     showLoaderTopCallback: (show: boolean) => void,
     showLoaderBottomCallback: (show: boolean) => void,
   ) {
@@ -74,6 +82,7 @@ export class GalleryCoreController implements ReactiveController {
 
     this._getSlot = getSlot;
     this._getSentinelBottom = getSentinelBottom;
+    this._getSpacer = getSpacer;
     this._showLoader = {
       up: showLoaderTopCallback,
       down: showLoaderBottomCallback,
@@ -155,6 +164,33 @@ export class GalleryCoreController implements ReactiveController {
       '--advanced-camera-card-gallery-columns',
       String(columns),
     );
+    this._columnCount = columns;
+    this._updateSpacer();
+  }
+
+  // Keep existing items in their columns as newer items load above them, by
+  // spanning the spacer over enough cells to keep the same item in the first
+  // column.
+  private _updateSpacer(): void {
+    const items = this._getSlot()?.assignedElements() ?? [];
+    let itemsBefore = items.findIndex((item) => item === this._firstColumnElement);
+
+    if (itemsBefore < 0) {
+      // The element kept in the first column is gone (e.g. a new query replaced
+      // the contents) or not yet set, so the controller (re-)stores the new first
+      // element.
+      this._firstColumnElement = items[0] ?? null;
+      itemsBefore = 0;
+    }
+
+    const remainder = itemsBefore % this._columnCount;
+    const span = remainder ? this._columnCount - remainder : 0;
+
+    const spacer = this._getSpacer();
+    if (spacer) {
+      spacer.hidden = !span;
+      spacer.style.gridColumn = `span ${span}`;
+    }
   }
 
   private _touchStartHandler = (ev: TouchEvent): void => {
@@ -291,13 +327,16 @@ export class GalleryCoreController implements ReactiveController {
   }
 
   public updateContents(): void {
-    this._adjustScrollToMaintainAnchor();
-
     const slot = this._getSlot();
-
     if (!slot) {
       return;
     }
+
+    this._updateSpacer();
+
+    // New items draw themselves only *after* the slot changes, so the
+    // controller measures them in the *next* frame.
+    window.requestAnimationFrame(() => this._adjustScrollToMaintainAnchor());
 
     const contents = slot
       .assignedElements()

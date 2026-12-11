@@ -1,5 +1,14 @@
 import type { LitElement } from 'lit';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 
 import {
   GalleryCoreController,
@@ -31,6 +40,7 @@ describe('GalleryCoreController', () => {
     host?: LitElement;
     getSlot?: () => HTMLSlotElement | null;
     getSentinelBottom?: () => HTMLElement | null;
+    getSpacer?: () => HTMLElement | null;
     showLoaderTopCallback?: (show: boolean) => void;
     showLoaderBottomCallback?: (show: boolean) => void;
   }) => {
@@ -38,6 +48,7 @@ describe('GalleryCoreController', () => {
       options?.host ?? createLitElement(),
       options?.getSlot ?? (() => null),
       options?.getSentinelBottom ?? (() => null),
+      options?.getSpacer ?? (() => null),
       options?.showLoaderTopCallback ?? (() => null),
       options?.showLoaderBottomCallback ?? (() => null),
     );
@@ -276,6 +287,76 @@ describe('GalleryCoreController', () => {
       expect(host.style.getPropertyValue('--advanced-camera-card-gallery-columns')).toBe(
         '4',
       );
+    });
+  });
+
+  describe('should keep items in their original columns as newer items load above them', () => {
+    const createItems = (count: number): HTMLElement[] =>
+      Array.from({ length: count }, () => document.createElement('div'));
+
+    // A gallery 5 columns wide, holding two items.
+    const createColumnHost = (): {
+      host: LitElement;
+      spacer: HTMLElement;
+      controller: GalleryCoreController;
+    } => {
+      const slot = createSlot();
+      const host = createSlotHost({ slot, children: createItems(2) });
+      Object.defineProperty(host, 'clientWidth', { value: 500, configurable: true });
+      const spacer = document.createElement('div');
+
+      const controller = createController({
+        host,
+        getSlot: () => slot,
+        getSpacer: () => spacer,
+      });
+      controller.setOptions({ columnWidth: 100 });
+      controller.updateContents();
+      return { host, spacer, controller };
+    };
+
+    it('should span the spacer over the empty cells when newer items fill part of a row', () => {
+      const { host, spacer, controller } = createColumnHost();
+
+      host.prepend(...createItems(3));
+      controller.updateContents();
+
+      expect(spacer.hidden).toBe(false);
+      expect(spacer.style.gridColumn).toBe('span 2');
+    });
+
+    it('should hide the spacer when newer items fill whole rows', () => {
+      const { host, spacer, controller } = createColumnHost();
+
+      host.prepend(...createItems(3));
+      controller.updateContents();
+      host.prepend(...createItems(2));
+      controller.updateContents();
+
+      expect(spacer.hidden).toBe(true);
+    });
+
+    it('should resize the spacer when the number of columns changes', () => {
+      const { host, spacer, controller } = createColumnHost();
+
+      host.prepend(...createItems(3));
+      controller.updateContents();
+      Object.defineProperty(host, 'clientWidth', { value: 400 });
+      callResizeHandler([{ target: host, width: 400, height: 200 }]);
+
+      expect(spacer.style.gridColumn).toBe('span 1');
+    });
+
+    it('should keep the new first item in the first column once the old one is removed', () => {
+      const { host, spacer, controller } = createColumnHost();
+
+      host.replaceChildren(...createItems(2));
+      controller.updateContents();
+      expect(spacer.hidden).toBe(true);
+
+      host.prepend(...createItems(1));
+      controller.updateContents();
+      expect(spacer.style.gridColumn).toBe('span 4');
     });
   });
 
@@ -611,17 +692,29 @@ describe('GalleryCoreController', () => {
         };
 
         it('should scroll by the height of the items added above it', async () => {
+          const frames: FrameRequestCallback[] = [];
+          const requestAnimationFrame = vi
+            .spyOn(window, 'requestAnimationFrame')
+            .mockImplementation((callback) => frames.push(callback));
+          onTestFinished(() => requestAnimationFrame.mockRestore());
+
           const { host, slot, setTop } = createAnchorHost();
           const controller = createController({ host, getSlot: () => slot });
 
-          let scrollTopOnceAdded: number | null = null;
+          let scrollTop: number | null = null;
           await extendUp(host, controller, () => {
-            setTop(210);
+            // The added items change height when they draw (moving the first item
+            // from 1000 pixels to 210), so the controller must measure them in
+            // the next frame.
+            setTop(1000);
             controller.updateContents();
-            scrollTopOnceAdded = host.scrollTop;
+            setTop(210);
+
+            frames.forEach((callback) => callback(0));
+            scrollTop = host.scrollTop;
           });
 
-          expect(scrollTopOnceAdded).toBe(200);
+          expect(scrollTop).toBe(200);
           expect(host.scrollTop).toBe(200);
         });
 
