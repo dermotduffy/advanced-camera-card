@@ -408,7 +408,6 @@ describe('ReolinkCameraManagerEngine', () => {
                     cameraID: 'office',
                     // Date parsed from directory '2024/11/4' + time '21:37:00' in local time
                     startTime: new Date(2024, 10, 4, 21, 37, 0),
-                    endTime: new Date(2024, 10, 4, 21, 37, 0),
                   },
                   can_expand: false,
                   can_play: true,
@@ -955,7 +954,7 @@ describe('ReolinkCameraManagerEngine', () => {
         });
       });
 
-      it('should end a recording at its start when its end time is unusable', async () => {
+      it('should leave the end time of a recording unknown when it is unusable', async () => {
         // The clocks went back an hour during the recording.
         expect(
           await getFileMetadata({
@@ -965,7 +964,6 @@ describe('ReolinkCameraManagerEngine', () => {
         ).toEqual({
           cameraID: 'office',
           startTime: new Date('2024-11-04T01:50:00'),
-          endTime: new Date('2024-11-04T01:50:00'),
           what: ['person'],
         });
         expect(
@@ -976,7 +974,6 @@ describe('ReolinkCameraManagerEngine', () => {
         ).toEqual({
           cameraID: 'office',
           startTime: new Date('2024-11-04T01:50:00'),
-          endTime: new Date('2024-11-04T01:50:00'),
         });
       });
     });

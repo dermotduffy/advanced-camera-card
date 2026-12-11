@@ -146,11 +146,10 @@ export class MotionEyeCameraManagerEngine extends BrowseMediaCameraManagerEngine
         return null;
       }
     }
+
     return {
       cameraID: cameraID,
       startTime,
-      // MotionEye only has start times, the event is effectively a 'point'
-      endTime: startTime,
     };
   }
 

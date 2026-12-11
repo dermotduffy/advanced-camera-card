@@ -13,3 +13,10 @@ export const isValidDay = (day: string): boolean => {
   // survives a round trip rather than only that it parsed.
   return isValidDate(date) && date.toISOString().startsWith(day);
 };
+
+// An end time is unknown when it isn't after its start time or couldn't be
+// read.
+export const getEndTimeIfAfterStartTime = (
+  startTime: Date,
+  endTime?: Date,
+): Date | null => (endTime && endTime > startTime ? endTime : null);

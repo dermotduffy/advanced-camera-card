@@ -955,6 +955,37 @@ describe('MotionEyeCameraManagerEngine', () => {
         expect(metadata.startTime.getMinutes()).toBe(15);
       });
 
+      it('should leave the end time of a media item unknown', async () => {
+        const walker = mock<BrowseMediaWalker>();
+        walker.walk.mockResolvedValue([]);
+        const engine = createEngine({ walker });
+        const store = await createMotionEyeStore(engine);
+
+        await engine.getEvents(createHASS(), store, createDefaultEventQuery());
+
+        const fileStep = getFileConfig(walker);
+        assert(fileStep.metadataGenerator);
+
+        const metadata = fileStep.metadataGenerator(
+          createRichBrowseMedia({
+            title: '20-15-00.mp4',
+            media_class: 'video',
+          }),
+          createRichBrowseMedia({
+            _metadata: {
+              cameraID: 'camera-1',
+              startTime: new Date('2026-03-14T00:00:00'),
+              endTime: endOfDay(new Date('2026-03-14')),
+            },
+          }),
+        );
+
+        expect(metadata).toEqual({
+          cameraID: 'camera-1',
+          startTime: new Date('2026-03-14T20:15:00'),
+        });
+      });
+
       it('should match only non-expandable files', async () => {
         const walker = mock<BrowseMediaWalker>();
         walker.walk.mockResolvedValue([]);
