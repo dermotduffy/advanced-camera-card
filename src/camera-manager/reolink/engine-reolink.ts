@@ -32,7 +32,7 @@ import {
 import { allPromises } from '../../utils/basic';
 import { formatISODate } from '../../utils/date/iso';
 import type { PartialDateRange } from '../../utils/date/range';
-import { isValidDate } from '../../utils/date/validity';
+import { getEndTimeIfAfterStartTime, isValidDate } from '../../utils/date/validity';
 import type { ViewMedia } from '../../view/item';
 import { BrowseMediaCameraManagerEngine } from '../browse-media/engine-browse-media';
 import type { Camera } from '../camera';
@@ -124,7 +124,13 @@ export class ReolinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
     if (!isValidDate(startTime)) {
       return null;
     }
-    const endTime = parse(idTimes.end, REOLINK_FILE_ID_TIME_FORMAT, new Date());
+
+    // Reolink times are wall-clock times, which repeat when daylight saving
+    // time ends, so a recording can appear to end before it starts.
+    const endTime = getEndTimeIfAfterStartTime(
+      startTime,
+      parse(idTimes.end, REOLINK_FILE_ID_TIME_FORMAT, new Date()),
+    );
 
     const what =
       media.title
@@ -136,11 +142,8 @@ export class ReolinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
     return {
       cameraID: cameraID,
       startTime: startTime,
-
-      // Reolink times are wall-clock times, which repeat when daylight saving
-      // time ends, so a recording can appear to end before it starts.
-      endTime: isValidDate(endTime) && endTime > startTime ? endTime : startTime,
-      ...(what && { what: what }),
+      ...(endTime && { endTime }),
+      ...(what && { what }),
     };
   }
 
