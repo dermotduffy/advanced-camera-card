@@ -139,6 +139,25 @@ describe('getDiagnostics', () => {
     expect(diagnostics.custom_integrations.frigate).toEqual({ detected: false });
   });
 
+  it('should report a Frigate device by its config entry ID', async () => {
+    const deviceRegistryManager = mock<DeviceRegistryManager>();
+    deviceRegistryManager.getMatchingDevices.mockResolvedValue([
+      {
+        id: 'id1',
+        manufacturer: 'Frigate',
+        model: '4.0.0/0.13.0-aded314',
+        config_entry_id: 'ac4e79d258449a83bc0cf6d47a021c46',
+      },
+    ]);
+
+    const diagnostics = await getDiagnostics({ hass, deviceRegistryManager });
+
+    expect(diagnostics.custom_integrations.frigate).toEqual({
+      detected: false,
+      devices: { ac4e79d258449a83bc0cf6d47a021c46: '4.0.0/0.13.0-aded314' },
+    });
+  });
+
   it('should fetch diagnostics without hass or config', async () => {
     expect(await getDiagnostics()).toEqual({
       browser: 'AdvancedCameraCardTest/1.0',

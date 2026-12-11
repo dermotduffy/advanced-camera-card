@@ -88,7 +88,10 @@ describe('DeviceRegistryManager', () => {
       vi.mocked(hass.callWS).mockResolvedValueOnce([testDevice, childDevice]);
 
       expect(await manager.getDevice(hass, 'test')).toEqual(testDevice);
-      expect(await manager.getDevice(hass, 'child')).toEqual({ id: 'child' });
+      expect(await manager.getDevice(hass, 'child')).toEqual({
+        id: 'child',
+        config_entry_id: 'config-entry',
+      });
       expect(console.warn).not.toHaveBeenCalled();
     });
 
