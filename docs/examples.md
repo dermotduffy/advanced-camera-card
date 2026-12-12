@@ -232,7 +232,7 @@ cameras:
 ```
 
 <details>
-  <summary>Recording</summary>
+  <summary>Screenshot</summary>
 
 ![Scrolling to the next camera, then choosing a camera from the menu](https://media.card.camera/examples/cameras/multiple-cameras.webp ':size=400')
 
@@ -1721,14 +1721,14 @@ You can add submenus to the menu -- buttons that when pressed reveal a dropdown 
 ```yaml
 type: custom:advanced-camera-card
 cameras:
-  - camera_entity: camera.office
+  - camera_entity: camera.parking_lot
 elements:
   - type: custom:advanced-camera-card-menu-submenu
     icon: mdi:menu
     items:
       - title: Lights
         icon: mdi:lightbulb
-        entity: light.office_main_lights
+        entity: light.parking_lot_lights
         tap_action:
           action: toggle
       - title: Google
@@ -1742,6 +1742,13 @@ elements:
           action: custom:advanced-camera-card-action
           advanced_camera_card_action: fullscreen
 ```
+
+<details>
+  <summary>Screenshot</summary>
+
+![Toggling the lights from the submenu, then entering and leaving fullscreen](https://media.card.camera/examples/submenus/basic-submenu.webp ':size=400')
+
+</details>
 
 ### Conditional submenu
 
@@ -1803,7 +1810,7 @@ elements:
 ```
 
 <details>
-  <summary>Recording</summary>
+  <summary>Screenshot</summary>
 
 ![A submenu of lights for each camera](https://media.card.camera/examples/submenus/conditional-submenu.webp ':size=400')
 

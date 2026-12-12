@@ -105,6 +105,12 @@ with detection off, so tests see the same reviews every time. A run makes a new
 seed only when the Frigate image, the video or the configuration changes. All
 worktrees share the seeds.
 
+All tests in a run share one Home Assistant. A test that changes entities (e.g.
+toggles a light) must declare a Playwright lock for each entity, e.g.
+`{ lock: ['light.office'] }` in the test's details. This ensures the entities
+have a known starting state (`off`) and that multiple tests don't interact with
+the same entities at the same time.
+
 Each run writes a report to `.playwright/e2e-test-report.html`. For each failed
 test, the report shows the card's video and diagnostics, the error, a
 screenshot, a video of the whole page and a Playwright trace. The card's video
@@ -123,6 +129,13 @@ of that test along with its YAML, to show a reader what to expect:
    per file, where `<section>` is the example's section in `examples.md` (e.g.
    `cameras`). The test's card configuration is the example's YAML, using the
    sandbox's entities (`sandbox/setup/const.ts`).
+
+   > [!TIP]
+   > The recording shows only the card boundary by default. To include anything
+   > beyond it (e.g. a menu reaching past the card's edge, or the card in
+   > fullscreen), the test should call `recording.include(<locator>)` while the
+   > element is shown.
+
 2. Add a block for the recording under the example's YAML. The recording's URL
    follows the test's path, e.g.
    `tests/e2e/examples/cameras/multiple-cameras.e2e.test.ts` is recorded to
@@ -130,7 +143,7 @@ of that test along with its YAML, to show a reader what to expect:
 
    ```md
    <details>
-     <summary>Recording</summary>
+     <summary>Screenshot</summary>
 
    ![Description of the example](https://media.card.camera/examples/cameras/multiple-cameras.webp ':size=400')
 

@@ -10,8 +10,7 @@ import {
   getNextCameraButton,
   WEBRTC_SURFACE_HA_PROVIDER,
 } from '../../live/test-utils';
-import { showCard } from '../../test-utils';
-import { pauseForViewer } from '../test-utils';
+import { chooseFromSubmenu, showCard, unhideMenu } from '../../test-utils';
 
 // The "Multiple cameras" example in `docs/examples.md`.
 test.describe(() => {
@@ -44,13 +43,14 @@ test.describe(() => {
       WEBRTC_SURFACE_HA_PROVIDER,
     );
 
-    await card
-      .getByRole('button', { name: 'Iris / Default View / Unhide menu' })
-      .click();
-    await pauseForViewer(page);
-    await card.getByRole('button', { name: 'Cameras' }).click();
-    await pauseForViewer(page);
-    await card.getByRole('menuitem', { name: 'Parking Lot' }).click();
+    await unhideMenu(card, { pause: true });
+    await chooseFromSubmenu(
+      card.getByRole('button', { name: 'Cameras' }),
+      'Parking Lot',
+      {
+        pause: true,
+      },
+    );
     await expectLiveToPlay(
       card,
       CAMERA_ENTITY_PARKING_LOT,
