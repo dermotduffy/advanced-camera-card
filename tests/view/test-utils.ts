@@ -15,6 +15,7 @@ import {
   type ReviewViewMedia,
 } from '../../src/view/item';
 import { QueryResults } from '../../src/view/query-results';
+import type { QuerySpan } from '../../src/view/unified-query';
 import { View, type ViewParameters } from '../../src/view/view';
 
 export class TestViewMedia extends ViewMedia implements EventViewMedia, ReviewViewMedia {
@@ -206,6 +207,15 @@ export const createFolderQuery = (folderId: string): FolderQuery => ({
   source: QuerySource.Folder,
   folder: { id: folderId, type: 'ha', title: folderId, navigation: 'restricted' },
   path: [{}],
+});
+
+export const createQuerySpan = (
+  startTime: Date,
+  options?: { id?: string | null; before?: number; after?: number },
+): QuerySpan => ({
+  reference: { startTime, isFolder: false, id: options?.id ?? null },
+  before: options?.before ?? 10,
+  after: options?.after ?? 10,
 });
 
 export const isEventQuery = (node: {

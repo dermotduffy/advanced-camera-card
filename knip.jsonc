@@ -6,11 +6,12 @@
     // it by URL. See `tests/browser/mock-service-worker.ts`.
     "tests/browser/public/mock-service-worker.js",
 
-    // Playwright and Allure load these configs and the end-to-end tests' global
-    // setup by path, so nothing imports them.
+    // Playwright and Allure load these configs directly.
     "allurerc.mjs",
     "playwright.e2e.config.ts",
-    "tests/e2e/global-setup.ts",
+
+    // Sandbox runs its setup by path.
+    "sandbox/setup/setup.ts",
   ],
 
   // Vendored docsify assets, loaded by `<script src>` tags in `docs/index.html`.

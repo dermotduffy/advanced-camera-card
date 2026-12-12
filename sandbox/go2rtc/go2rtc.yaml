@@ -1,0 +1,32 @@
+api:
+  # The card connects to go2rtc from a different origin (the Home Assistant
+  # page).
+  origin: '*'
+
+ffmpeg:
+  # Loop file input.
+  file_loop: -re -stream_loop -1 -i {input}
+
+  # Loop the files a playlist names in order.
+  playlist_loop: -re -f concat -safe 0 -stream_loop -1 -i {input}
+
+streams:
+  # go2rtc generates this test pattern itself and encodes it to H.264, so the
+  # sandbox needs no media file or camera.
+  #
+  # At 25 frames a second, go2rtc's keyframe every 50 frames comes every 2 s, as
+  # on a typical camera.
+  test_signal: 'ffmpeg:virtual?video&size=640x360&rate=25#video=h264'
+
+  # go2rtc sends MJPEG only from an MJPEG source. go2rtc's codec listing is
+  # faster with a separate stream than with a second source on `test_signal`.
+  test_signal_mjpeg: 'ffmpeg:virtual?video&size=640x360&rate=25#video=mjpeg'
+
+  # Recorded footage of a stairwell (in a loop).
+  # See: `../assets/README.md`
+  stairwell: 'ffmpeg:/assets/stairwell/stairwell.mp4#input=file_loop#video=copy'
+
+  # Recorded footage of a parking lot: the parking lot camera's folder clips,
+  # one after another (in a loop).
+  # See: `../assets/README.md`
+  parking_lot: 'ffmpeg:/assets/parking-lot/playlist.txt#input=playlist_loop#video=copy'

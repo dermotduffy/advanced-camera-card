@@ -1,14 +1,19 @@
 import type { Page } from 'playwright/test';
 
+import {
+  CAMERA_ENTITY_TEST_SIGNAL,
+  GO2RTC_URL,
+  VIDEO_SIZE_TEST_SIGNAL,
+} from '../../../sandbox/setup/const';
 import type { Go2RTCMode, LiveProvider } from '../../../src/config/schema/cameras';
 import { expectToPlay, showCard, type PlaybackWatch } from '../test-utils';
 
 // @ 25fps, 1 second without a frame is considered a stall.
 const STALL_SECONDS = 1;
 
-// For MJPEG/WebRTC no player deletes buffered video mid-stream, so watching for
-// 2s is sufficient.
-const SHORT_WATCH: PlaybackWatch = {
+// For MJPEG, WebRTC and HLS no player deletes buffered video within a minute of
+// starting, so watching for 2s is sufficient.
+export const SHORT_WATCH: PlaybackWatch = {
   watchSeconds: 2,
   frameTimeoutSeconds: STALL_SECONDS,
 };
@@ -36,20 +41,45 @@ export const expectGo2RTCToPlay = async (
   provider: LiveProvider,
   mode: Go2RTCMode,
   surface: 'img' | 'video',
-  stream = 'office',
+  stream = 'test_signal',
 ): Promise<void> => {
   const card = await showCard(page, {
     type: 'custom:advanced-camera-card',
     cameras: [
       {
         live_provider: provider,
-        go2rtc: { url: 'http://go2rtc:1984', stream, modes: [mode] },
+        go2rtc: { url: GO2RTC_URL, stream, modes: [mode] },
       },
     ],
   });
 
   await expectToPlay(
     card.locator(`advanced-camera-card-live-${provider} ${surface}`),
+    VIDEO_SIZE_TEST_SIGNAL,
     GO2RTC_WATCHES[mode],
+  );
+};
+
+/**
+ * Play a Home Assistant camera in a card with the given provider, and fail if
+ * playback stalls. `surface` is the element the provider shows the camera on.
+ */
+export const expectCameraEntityToPlay = async (
+  page: Page,
+  provider: LiveProvider,
+  surface: string,
+  watch: PlaybackWatch,
+  cameraEntity = CAMERA_ENTITY_TEST_SIGNAL,
+  size = VIDEO_SIZE_TEST_SIGNAL,
+): Promise<void> => {
+  const card = await showCard(page, {
+    type: 'custom:advanced-camera-card',
+    cameras: [{ camera_entity: cameraEntity, live_provider: provider }],
+  });
+
+  await expectToPlay(
+    card.locator(`advanced-camera-card-live-${provider} ${surface}`),
+    size,
+    watch,
   );
 };

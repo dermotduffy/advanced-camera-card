@@ -30,6 +30,10 @@ import {
 import { createTriggerEvaluatorContext } from '../../condition-trigger/triggers/triggers/test-utils';
 import { createCameraConfig, createConfig } from '../../config/test-utils';
 import { createCardAPI, createHASS, flushPromises } from '../../test-utils';
+import {
+  createPromiseWithResolvers,
+  type PromiseWithResolvers,
+} from '../../utils/test-utils';
 import { createView } from '../../view/test-utils';
 
 // Replace Ringtone with a fresh `mock<Ringtone>()` per construction so each
@@ -1405,12 +1409,8 @@ describe('answer', () => {
       microphoneConnected: false,
       config: inboundConfig,
     });
-    let resolveConnect: (connected: boolean) => void = () => {};
-    vi.mocked(api.getMicrophoneManager().connect).mockReturnValue(
-      new Promise<boolean>((resolve) => {
-        resolveConnect = resolve;
-      }),
-    );
+    const connect = createPromiseWithResolvers<boolean>();
+    vi.mocked(api.getMicrophoneManager().connect).mockReturnValue(connect.promise);
     const manager = new CallManager(api);
     manager.initialize();
     expect(await manager.start({ inbound: true })).toBe(true);
@@ -1422,7 +1422,7 @@ describe('answer', () => {
     // microphone permission prompt to be dealt with.
     expect(getRingtone().stop).toHaveBeenCalled();
 
-    resolveConnect(true);
+    connect.resolve(true);
     expect(await answerPromise).toBe(true);
   });
 
@@ -1602,12 +1602,8 @@ describe('microphone transmission', () => {
       view: createView({ camera: 'camera.office' }),
       microphoneConnected: false,
     });
-    let resolveConnect: (connected: boolean) => void = () => {};
-    vi.mocked(api.getMicrophoneManager().connect).mockReturnValue(
-      new Promise<boolean>((resolve) => {
-        resolveConnect = resolve;
-      }),
-    );
+    const connect = createPromiseWithResolvers<boolean>();
+    vi.mocked(api.getMicrophoneManager().connect).mockReturnValue(connect.promise);
     const manager = new CallManager(api);
     manager.initialize();
 
@@ -1620,7 +1616,7 @@ describe('microphone transmission', () => {
       false,
     );
 
-    resolveConnect(true);
+    connect.resolve(true);
     expect(await startPromise).toBe(false);
   });
 
@@ -1629,12 +1625,8 @@ describe('microphone transmission', () => {
       view: createView({ camera: 'camera.office' }),
       microphoneConnected: false,
     });
-    let resolveConnect: (connected: boolean) => void = () => {};
-    vi.mocked(api.getMicrophoneManager().connect).mockReturnValue(
-      new Promise<boolean>((resolve) => {
-        resolveConnect = resolve;
-      }),
-    );
+    const connect = createPromiseWithResolvers<boolean>();
+    vi.mocked(api.getMicrophoneManager().connect).mockReturnValue(connect.promise);
     const manager = new CallManager(api);
     manager.initialize();
 
@@ -1652,7 +1644,7 @@ describe('microphone transmission', () => {
       false,
     );
 
-    resolveConnect(true);
+    connect.resolve(true);
     expect(await stalledStart).toBe(false);
   });
 
@@ -1711,12 +1703,8 @@ describe('microphone transmission', () => {
       view: createView({ camera: 'camera.office' }),
       microphoneConnected: false,
     });
-    let resolveConnect: (connected: boolean) => void = () => {};
-    vi.mocked(api.getMicrophoneManager().connect).mockReturnValue(
-      new Promise<boolean>((resolve) => {
-        resolveConnect = resolve;
-      }),
-    );
+    const connect = createPromiseWithResolvers<boolean>();
+    vi.mocked(api.getMicrophoneManager().connect).mockReturnValue(connect.promise);
     const manager = new CallManager(api);
     manager.initialize();
 
@@ -1724,7 +1712,7 @@ describe('microphone transmission', () => {
 
     // The microphone manager releases a stream it connected while nothing was
     // transmitting, and reports that the microphone is not connected.
-    resolveConnect(false);
+    connect.resolve(false);
 
     expect(await start).toBe(false);
     expect(manager.isActive()).toBe(false);
@@ -1793,19 +1781,15 @@ describe('microphone transmission', () => {
       view: createView({ camera: 'camera.office' }),
       microphoneConnected: false,
     });
-    let resolveConnect: (connected: boolean) => void = () => {};
-    vi.mocked(api.getMicrophoneManager().connect).mockReturnValue(
-      new Promise<boolean>((resolve) => {
-        resolveConnect = resolve;
-      }),
-    );
+    const connect = createPromiseWithResolvers<boolean>();
+    vi.mocked(api.getMicrophoneManager().connect).mockReturnValue(connect.promise);
     const manager = new CallManager(api);
     manager.initialize();
     expect(await manager.start({ inbound: true })).toBe(true);
 
     const answerPromise = manager.answer();
     manager.end();
-    resolveConnect(true);
+    connect.resolve(true);
 
     expect(await answerPromise).toBe(false);
     expect(api.getMicrophoneManager().setTransmissionActive).toHaveBeenLastCalledWith(
@@ -2044,18 +2028,14 @@ describe('state changes during in-flight start', () => {
       view: createView({ camera: 'camera.office' }),
       microphoneConnected: false,
     });
-    let resolveConnect: (connected: boolean) => void = () => {};
-    vi.mocked(api.getMicrophoneManager().connect).mockReturnValue(
-      new Promise<boolean>((resolve) => {
-        resolveConnect = resolve;
-      }),
-    );
+    const connect = createPromiseWithResolvers<boolean>();
+    vi.mocked(api.getMicrophoneManager().connect).mockReturnValue(connect.promise);
     const manager = new CallManager(api);
     manager.initialize();
 
     const startPromise = manager.start();
     manager.uninitialize();
-    resolveConnect(true);
+    connect.resolve(true);
 
     expect(await startPromise).toBe(false);
     expect(manager.isActive()).toBe(false);
@@ -2067,19 +2047,15 @@ describe('state changes during in-flight start', () => {
       view: createView({ camera: 'camera.office' }),
       microphoneConnected: false,
     });
-    let resolveConnect: (connected: boolean) => void = () => {};
-    vi.mocked(api.getMicrophoneManager().connect).mockReturnValue(
-      new Promise<boolean>((resolve) => {
-        resolveConnect = resolve;
-      }),
-    );
+    const connect = createPromiseWithResolvers<boolean>();
+    vi.mocked(api.getMicrophoneManager().connect).mockReturnValue(connect.promise);
     const manager = new CallManager(api);
     manager.initialize();
 
     const startPromise = manager.start();
     manager.uninitialize();
     manager.initialize();
-    resolveConnect(true);
+    connect.resolve(true);
 
     expect(await startPromise).toBe(false);
     expect(manager.isActive()).toBe(false);
@@ -2101,18 +2077,14 @@ describe('state changes during in-flight start', () => {
         },
       ]),
     });
-    let resolveConnect: (connected: boolean) => void = () => {};
-    vi.mocked(api.getMicrophoneManager().connect).mockReturnValue(
-      new Promise<boolean>((resolve) => {
-        resolveConnect = resolve;
-      }),
-    );
+    const connect = createPromiseWithResolvers<boolean>();
+    vi.mocked(api.getMicrophoneManager().connect).mockReturnValue(connect.promise);
     const manager = new CallManager(api);
     manager.initialize();
 
     const first = manager.start();
     expect(await manager.start({ cameraID: 'camera.garage' })).toBe(false);
-    resolveConnect(true);
+    connect.resolve(true);
 
     expect(await first).toBe(true);
     expect(manager.getCall()?.cameraID).toBe('camera.office');
@@ -2123,18 +2095,14 @@ describe('state changes during in-flight start', () => {
       view: createView({ camera: 'camera.office' }),
       microphoneConnected: false,
     });
-    let rejectConnect: (reason: unknown) => void = () => {};
-    vi.mocked(api.getMicrophoneManager().connect).mockReturnValue(
-      new Promise<boolean>((_, reject) => {
-        rejectConnect = reject;
-      }),
-    );
+    const connect = createPromiseWithResolvers<boolean>();
+    vi.mocked(api.getMicrophoneManager().connect).mockReturnValue(connect.promise);
     const manager = new CallManager(api);
     manager.initialize();
 
     const startPromise = manager.start();
     manager.uninitialize();
-    rejectConnect(new Error('denied'));
+    connect.reject(new Error('denied'));
 
     expect(await startPromise).toBe(false);
     expect(api.getNotificationManager().setNotification).not.toHaveBeenCalled();
@@ -2149,28 +2117,21 @@ describe('state changes during in-flight answer', () => {
   };
 
   // Starts a ringing inbound call whose subsequent `answer()` will suspend on
-  // the microphone connect until the returned settler is invoked.
+  // the microphone connect until the returned `connect` is settled.
   const createRingingCall = async (
     api: CardController,
   ): Promise<{
     manager: CallManager;
-    resolveConnect: (connected: boolean) => void;
-    rejectConnect: (reason: unknown) => void;
+    connect: PromiseWithResolvers<boolean>;
   }> => {
     const manager = new CallManager(api);
     manager.initialize();
     expect(await manager.start({ inbound: true })).toBe(true);
 
     vi.mocked(api.getMicrophoneManager().isConnected).mockReturnValue(false);
-    let resolveConnect: (connected: boolean) => void = () => {};
-    let rejectConnect: (reason: unknown) => void = () => {};
-    vi.mocked(api.getMicrophoneManager().connect).mockReturnValue(
-      new Promise<boolean>((resolve, reject) => {
-        resolveConnect = resolve;
-        rejectConnect = reject;
-      }),
-    );
-    return { manager, resolveConnect, rejectConnect };
+    const connect = createPromiseWithResolvers<boolean>();
+    vi.mocked(api.getMicrophoneManager().connect).mockReturnValue(connect.promise);
+    return { manager, connect };
   };
 
   it('should not answer when uninitialized mid-await', async () => {
@@ -2178,11 +2139,11 @@ describe('state changes during in-flight answer', () => {
       view: createView({ camera: 'camera.office' }),
       config: inboundConfig,
     });
-    const { manager, resolveConnect } = await createRingingCall(api);
+    const { manager, connect } = await createRingingCall(api);
 
     const answerPromise = manager.answer();
     manager.uninitialize();
-    resolveConnect(true);
+    connect.resolve(true);
 
     expect(await answerPromise).toBe(false);
     expect(manager.isActive()).toBe(false);
@@ -2193,11 +2154,11 @@ describe('state changes during in-flight answer', () => {
       view: createView({ camera: 'camera.office' }),
       config: inboundConfig,
     });
-    const { manager, rejectConnect } = await createRingingCall(api);
+    const { manager, connect } = await createRingingCall(api);
 
     const answerPromise = manager.answer();
     manager.uninitialize();
-    rejectConnect(new Error('denied'));
+    connect.reject(new Error('denied'));
 
     expect(await answerPromise).toBe(false);
     expect(api.getNotificationManager().setNotification).not.toHaveBeenCalled();
@@ -2208,11 +2169,11 @@ describe('state changes during in-flight answer', () => {
       view: createView({ camera: 'camera.office' }),
       config: inboundConfig,
     });
-    const { manager, resolveConnect } = await createRingingCall(api);
+    const { manager, connect } = await createRingingCall(api);
 
     const answerPromise = manager.answer();
     expect(manager.end()).toBe(true);
-    resolveConnect(true);
+    connect.resolve(true);
 
     expect(await answerPromise).toBe(false);
     expect(manager.isActive()).toBe(false);
@@ -2400,12 +2361,11 @@ describe('the backchannel', () => {
 
   it('should not report a backchannel that failed after its call was dropped', async () => {
     const api = createAPI({ view: createView({ camera: 'camera.office' }) });
-    let rejectStart: (error: unknown) => void = () => {};
+    let backchannelStart = createPromiseWithResolvers();
     vi.mocked(createBackchannel).mockImplementation(() => {
       const backchannel = mock<Backchannel>();
-      backchannel.start.mockReturnValue(
-        new Promise((_resolve, reject) => (rejectStart = reject)),
-      );
+      backchannelStart = createPromiseWithResolvers();
+      backchannel.start.mockReturnValue(backchannelStart.promise);
       return backchannel;
     });
 
@@ -2419,7 +2379,7 @@ describe('the backchannel', () => {
       change: { view: 'clips' },
       new: { camera: 'camera.office', view: 'clips' },
     });
-    rejectStart(new BackchannelError('failed'));
+    backchannelStart.reject(new BackchannelError('failed'));
 
     expect(await started).toBe(false);
     expect(api.getNotificationManager().setNotification).not.toHaveBeenCalled();
@@ -2669,29 +2629,17 @@ describe('published phase transitions in condition state', () => {
 // is reported as connecting.
 describe('calls waiting for their backchannel to connect', () => {
   // Makes the next backchannel's `start()` wait for the returned settlers.
-  interface BackchannelSettlers {
-    resolve: () => void;
-    reject: (error: unknown) => void;
-  }
-
-  const createPendingBackchannel = (): BackchannelSettlers => {
-    const settlers: BackchannelSettlers = {
-      resolve: () => {},
-      reject: () => {},
-    };
+  const createPendingBackchannel = (): Omit<PromiseWithResolvers, 'promise'> => {
+    let start = createPromiseWithResolvers();
     vi.mocked(createBackchannel).mockImplementation(() => {
       const backchannel = mock<Backchannel>();
-      backchannel.start.mockReturnValue(
-        new Promise<void>((resolve, reject) => {
-          settlers.resolve = resolve;
-          settlers.reject = reject;
-        }),
-      );
+      start = createPromiseWithResolvers();
+      backchannel.start.mockReturnValue(start.promise);
       return backchannel;
     });
     return {
-      resolve: () => settlers.resolve(),
-      reject: (error: unknown) => settlers.reject(error),
+      resolve: () => start.resolve(),
+      reject: (error: unknown) => start.reject(error),
     };
   };
 

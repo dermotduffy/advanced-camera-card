@@ -2,18 +2,19 @@ import { defineConfig } from 'playwright/test';
 
 const VIEWPORT = { width: 1280, height: 800 };
 
-// These tests only run inside their Docker stack, which `yarn test:e2e` starts:
+// These tests only run inside their sandbox, which `yarn test:e2e` starts:
 // a real Home Assistant serving the built card, and a browser sharing the
 // network with Home Assistant.
 export default defineConfig({
   testDir: 'tests/e2e',
   testMatch: '**/*.e2e.test.ts',
 
-  globalSetup: './tests/e2e/global-setup.ts',
-
-  // All tests share one stack and rewrite the same dashboard, so they run
-  // sequentially.
-  workers: 1,
+  // Each worker shows its cards on its own dashboard (see `tests/e2e/test-utils.ts`).
+  // GitHub's free runners have 4 CPUs, where 2 workers finish faster than 4,
+  // because each worker's browser shares the CPUs with the sandbox (Playwright's
+  // default is also half the CPUs). A fixed 2 also stops a bigger machine from
+  // running more browsers than its memory allows.
+  workers: 2,
 
   outputDir: '.playwright/results',
 
@@ -47,7 +48,11 @@ export default defineConfig({
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
 
+    // `E2E_RECORD` keeps every test's video (see `tests/e2e/fixtures.ts`).
     // Playwright otherwise scales the video down to fit 800x800.
-    video: { mode: 'retain-on-failure', size: VIEWPORT },
+    video: {
+      mode: process.env.E2E_RECORD ? 'on' : 'retain-on-failure',
+      size: VIEWPORT,
+    },
   },
 });

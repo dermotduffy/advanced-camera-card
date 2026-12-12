@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { OnceRunner, type Work } from '../../../src/utils/concurrency/once-runner';
+import { createPromiseWithResolvers, type PromiseWithResolvers } from '../test-utils';
 
 describe('OnceRunner', () => {
   const createDeferredWork = (): {
@@ -9,19 +10,16 @@ describe('OnceRunner', () => {
     rejectAll: (error: Error) => void;
     callCount: () => number;
   } => {
-    const resolvers: (() => void)[] = [];
-    const rejecters: ((error: Error) => void)[] = [];
-    const work = vi.fn().mockImplementation(
-      () =>
-        new Promise<void>((resolve, reject) => {
-          resolvers.push(resolve);
-          rejecters.push(reject);
-        }),
-    );
+    const runs: PromiseWithResolvers[] = [];
+    const work = vi.fn().mockImplementation(() => {
+      const run = createPromiseWithResolvers();
+      runs.push(run);
+      return run.promise;
+    });
     return {
       work,
-      resolveAll: () => resolvers.forEach((resolve) => resolve()),
-      rejectAll: (error: Error) => rejecters.forEach((reject) => reject(error)),
+      resolveAll: () => runs.forEach((run) => run.resolve()),
+      rejectAll: (error: Error) => runs.forEach((run) => run.reject(error)),
       callCount: () => work.mock.calls.length,
     };
   };

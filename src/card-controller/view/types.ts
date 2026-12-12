@@ -23,7 +23,6 @@ export interface QueryExecutorOptions {
     id?: string;
     func?: (media: ViewItem) => boolean;
   };
-  folder?: string;
   rejectResults?: (results: QueryResults) => boolean;
   allowCached?: boolean;
 }
@@ -56,9 +55,14 @@ export interface ViewFactoryOptions {
   queryExecutorOptions?: QueryExecutorOptions;
 }
 
+export interface NewQueryViewFactoryOptions extends ViewFactoryOptions {
+  // The folder a folder view shows (default: the first folder).
+  folder?: string;
+}
+
 // The kind of query to run again after a failure.
 export type QueryRetry =
-  | { type: 'new' | 'existing'; queryExecutorOptions?: QueryExecutorOptions }
+  | { type: 'existing'; queryExecutorOptions?: QueryExecutorOptions }
   | { type: 'extend'; direction: QueryExtendDirection };
 
 export interface ViewManagerEpoch {
@@ -74,14 +78,14 @@ export interface ViewManagerInterface {
   hasView(): boolean;
   reset(): void;
 
-  getDefaultQueryLimit(): number;
+  getQueryChunkSize(): number;
 
   canSetViewDefault(): boolean;
   setViewDefault(options?: ViewFactoryOptions): void;
   setViewByParameters(options?: ViewFactoryOptions): void;
 
-  setViewDefaultWithNewQuery(options?: ViewFactoryOptions): Promise<void>;
-  setViewByParametersWithNewQuery(options?: ViewFactoryOptions): Promise<void>;
+  setViewDefaultWithNewQuery(options?: NewQueryViewFactoryOptions): Promise<void>;
+  setViewByParametersWithNewQuery(options?: NewQueryViewFactoryOptions): Promise<void>;
   setViewByParametersWithExistingQuery(options?: ViewFactoryOptions): Promise<void>;
 
   setViewWithExtendedQuery(direction: QueryExtendDirection): Promise<void>;

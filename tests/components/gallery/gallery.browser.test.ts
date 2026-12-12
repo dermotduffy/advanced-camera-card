@@ -15,10 +15,17 @@ import {
   FRONT_DOOR_FOLDER_CONTENT_ID,
   registerFrontDoorFolder,
 } from '../../browser/browse-media';
-import { deepQuery, deepQueryAll, hoverElement, pressKey } from '../../browser/dom';
+import {
+  deepQuery,
+  deepQueryAll,
+  hoverElement,
+  pressKey,
+  waitForFrame,
+} from '../../browser/dom';
 import {
   createFrigateCameraDescription,
   createTestFrigateEvent,
+  createTestFrigateReview,
   EVENT_TIME_NEWER,
   EVENT_TIME_OLDER,
   FakeFrigate,
@@ -46,14 +53,16 @@ import {
   getBlockNotificationText,
   getMediaViewerMediaURLs,
   getStatusBarItem,
+  getStatusBarStrings,
   getThumbnails,
   holdThumbnail,
   waitForThumbnails,
 } from '../../browser/test-utils';
 import { createBrowseMedia, createBrowseMediaFolder } from '../../test-utils';
+import { createPromiseWithResolvers } from '../../utils/test-utils';
 
 const NO_MEDIA_TEXT = 'No media to display';
-const PAGE_SIZE = MEDIA_CHUNK_SIZE_DEFAULT;
+const CHUNK_SIZE = MEDIA_CHUNK_SIZE_DEFAULT;
 
 const getGalleryCore = (card: MountedCard): HTMLElement => {
   const core = deepQuery<HTMLElement>(card.card, 'advanced-camera-card-gallery-core');
@@ -71,6 +80,11 @@ const scrollUpFromTop = (card: MountedCard): void => {
   core.scrollTop = 0;
   core.dispatchEvent(new WheelEvent('wheel', { deltaY: -100 }));
 };
+
+const getSelectedThumbnailID = (card: MountedCard): string | null =>
+  deepQueryAll<AdvancedCameraCardThumbnail>(card.card, 'advanced-camera-card-thumbnail')
+    .find((thumbnail) => thumbnail.hasAttribute('selected'))
+    ?.item?.getID() ?? null;
 
 const mountCard = async (
   events: FrigateEvent[],
@@ -402,8 +416,8 @@ describe('AdvancedCameraCardGallery', () => {
     const PROGRESS_INDICATOR = 'advanced-camera-card-progress-indicator';
     const EVENTS_COMMAND = 'frigate/events/get';
 
-    // More events than one page holds, and fewer than two.
-    const EVENT_COUNT = PAGE_SIZE + 10;
+    // More events than one chunk holds, and fewer than two.
+    const EVENT_COUNT = CHUNK_SIZE + 10;
 
     // Events a minute apart, oldest first.
     const createEvents = (count: number): FrigateEvent[] =>
@@ -437,17 +451,14 @@ describe('AdvancedCameraCardGallery', () => {
 
     // Leave queries for events unanswered.
     const holdEventQueries = (hass: FakeHASS): RestoreCallback => {
-      let release = (): void => {};
-      const held = new Promise<void>((resolve) => {
-        release = resolve;
-      });
+      const held = createPromiseWithResolvers();
       const restore = replaceEventQueryHandler(hass, (answer) => async (message) => {
-        await held;
+        await held.promise;
         return await answer(message);
       });
       return () => {
         restore();
-        release();
+        held.resolve();
       };
     };
 
@@ -490,7 +501,7 @@ describe('AdvancedCameraCardGallery', () => {
       // The busy camera has an event every minute. The quiet camera's events
       // are a day apart and older than all of them. Different labels result in
       // each camera having its own request.
-      const busyEvents = createEvents(PAGE_SIZE * 2 + 10).map((event) => ({
+      const busyEvents = createEvents(CHUNK_SIZE * 2 + 10).map((event) => ({
         ...event,
         camera: getTestFrigateCameraName(busyCamera),
         label: 'person',
@@ -522,9 +533,9 @@ describe('AdvancedCameraCardGallery', () => {
       );
 
       // Each chunk holds the nearest events across both cameras.
-      await waitForThumbnails(card, PAGE_SIZE);
+      await waitForThumbnails(card, CHUNK_SIZE);
       scrollToBottom(card);
-      await waitForThumbnails(card, PAGE_SIZE * 2);
+      await waitForThumbnails(card, CHUNK_SIZE * 2);
       scrollToBottom(card);
       await waitForThumbnails(card, busyEvents.length + quietEvents.length);
 
@@ -545,7 +556,7 @@ describe('AdvancedCameraCardGallery', () => {
       // The busy camera has two events in the same second every minute, and the
       // quiet camera's events are older than all of them. Different labels result
       // in each camera having its own request.
-      const busyEvents = Array.from({ length: PAGE_SIZE + 5 }, (_, minute) =>
+      const busyEvents = Array.from({ length: CHUNK_SIZE + 5 }, (_, minute) =>
         [0, 0.5].map((seconds) =>
           createTestFrigateEvent(
             `busy-${minute}-${seconds}`,
@@ -580,10 +591,10 @@ describe('AdvancedCameraCardGallery', () => {
         hass,
       );
 
-      await waitForThumbnails(card, PAGE_SIZE);
+      await waitForThumbnails(card, CHUNK_SIZE);
       scrollToBottom(card);
       await card.waitForRender(
-        () => getThumbnails(card.card).length > PAGE_SIZE || null,
+        () => getThumbnails(card.card).length > CHUNK_SIZE || null,
         'the second chunk',
       );
       scrollToBottom(card);
@@ -597,7 +608,7 @@ describe('AdvancedCameraCardGallery', () => {
     it('should load older media when scrolled to the bottom', async () => {
       const { card } = await mountGallery(createEvents(EVENT_COUNT));
 
-      await waitForThumbnails(card, PAGE_SIZE);
+      await waitForThumbnails(card, CHUNK_SIZE);
       scrollToBottom(card);
       await waitForThumbnails(card, EVENT_COUNT);
 
@@ -629,13 +640,13 @@ describe('AdvancedCameraCardGallery', () => {
     });
 
     it('should load every newer event when more than a chunk arrives', async () => {
-      const events = createEvents(PAGE_SIZE + 22);
+      const events = createEvents(CHUNK_SIZE + 22);
       const { card, frigate } = await mountGallery(events.slice(0, 2));
 
       await waitForThumbnails(card, 2);
       frigate.setEvents(events);
       scrollUpFromTop(card);
-      await waitForThumbnails(card, PAGE_SIZE + 2);
+      await waitForThumbnails(card, CHUNK_SIZE + 2);
       await waitForNoProgressIndicator(card);
       scrollUpFromTop(card);
       await waitForThumbnails(card, events.length);
@@ -643,16 +654,72 @@ describe('AdvancedCameraCardGallery', () => {
       expect(getThumbnails(card.card)).toHaveLength(events.length);
     });
 
+    it('should keep the first thumbnail at the same height when newer media loads above it', async () => {
+      // The gallery starts with a full chunk of thumbnails, such that when newer
+      // media loads above them, the original top thumbnail can be verified as
+      // staying in the same position.
+      const events = createEvents(CHUNK_SIZE * 2);
+      const { card, frigate, hass } = await mountGallery(events.slice(0, CHUNK_SIZE), {
+        // Unlike other styles, which keep a fixed aspect ratio, panel thumbnails
+        // take their height from what they draw, so the gallery can measure
+        // them only once they have drawn.
+        media_gallery: { controls: { thumbnails: { style: 'panel' } } },
+      });
+      await waitForThumbnails(card, CHUNK_SIZE);
+
+      const core = getGalleryCore(card);
+      const top = getThumbnails(card.card)[0];
+      const getOffset = (): number =>
+        top.getBoundingClientRect().top - core.getBoundingClientRect().top;
+
+      frigate.setEvents(events);
+      const answerEventQueries = holdEventQueries(hass);
+      scrollUpFromTop(card);
+      await waitForProgressIndicator(card);
+      const offset = getOffset();
+
+      answerEventQueries();
+      await waitForThumbnails(card, events.length);
+
+      await waitForFrame();
+
+      // Browsers scroll by whole pixels, so the test allows +/- 1px.
+      expect(Math.abs(getOffset() - offset)).toBeLessThan(1);
+
+      await waitForNoProgressIndicator(card);
+      expect(Math.abs(getOffset() - offset)).toBeLessThan(1);
+    });
+
+    it('should keep every thumbnail in the same column when newer media loads above it', async () => {
+      // Three newer events fill only part of a row, so without the spacer every
+      // thumbnail would move to another column.
+      const events = createEvents(CHUNK_SIZE + 3);
+      const { card, frigate } = await mountGallery(events.slice(0, CHUNK_SIZE));
+      await waitForThumbnails(card, CHUNK_SIZE);
+
+      const thumbnails = getThumbnails(card.card);
+      const getLefts = (): number[] =>
+        thumbnails.map((thumbnail) => thumbnail.getBoundingClientRect().left);
+      const lefts = getLefts();
+
+      frigate.setEvents(events);
+
+      scrollUpFromTop(card);
+      await waitForThumbnails(card, events.length);
+
+      expect(getLefts()).toEqual(lefts);
+    });
+
     it('should show a progress indicator below the media while older media loads', async () => {
       const { card, hass } = await mountGallery(createEvents(EVENT_COUNT));
-      await waitForThumbnails(card, PAGE_SIZE);
+      await waitForThumbnails(card, CHUNK_SIZE);
 
       const answerEventQueries = holdEventQueries(hass);
       scrollToBottom(card);
       const indicator = await waitForProgressIndicator(card);
 
       expectStripAcrossGallery(card, indicator);
-      const lastThumbnail = getThumbnails(card.card)[PAGE_SIZE - 1];
+      const lastThumbnail = getThumbnails(card.card)[CHUNK_SIZE - 1];
       expect(indicator.getBoundingClientRect().top).toBeGreaterThanOrEqual(
         lastThumbnail.getBoundingClientRect().bottom,
       );
@@ -683,19 +750,58 @@ describe('AdvancedCameraCardGallery', () => {
       await waitForNoProgressIndicator(card);
     });
 
+    it('should load older and newer media that are requested at the same time', async () => {
+      const events = createEvents(EVENT_COUNT + 1);
+      const { card, frigate, hass } = await mountGallery(events.slice(0, EVENT_COUNT));
+      await waitForThumbnails(card, CHUNK_SIZE);
+
+      frigate.setEvents(events);
+      const answerEventQueries = holdEventQueries(hass);
+      scrollToBottom(card);
+      await waitForProgressIndicator(card);
+
+      scrollUpFromTop(card);
+      await card.waitForRender(
+        () =>
+          deepQueryAll(getGalleryCore(card), PROGRESS_INDICATOR).length === 2
+            ? true
+            : null,
+        'both progress indicators',
+      );
+
+      answerEventQueries();
+      await waitForNoProgressIndicator(card);
+
+      expect(getThumbnails(card.card)).toHaveLength(events.length);
+    });
+
+    it('should show the heading of a failed extension in the status bar', async () => {
+      const { card, hass } = await mountGallery(createEvents(EVENT_COUNT));
+      await waitForThumbnails(card, CHUNK_SIZE);
+
+      refuseEventQueries(hass);
+      scrollToBottom(card);
+
+      await card.waitForRender(
+        () =>
+          getStatusBarStrings(card.card).includes(`Error: ${ISSUE_TITLE}`) ? true : null,
+        'the issue heading in the status bar',
+      );
+    });
+
     it('should report a failed extension and load it on retry', async () => {
       const { card, hass } = await mountGallery(createEvents(EVENT_COUNT), {
         // Without automatic retries, only the user's retry can load the media.
         view: { default: 'clips', issues: { retry_seconds: 0 } },
       });
-      await waitForThumbnails(card, PAGE_SIZE);
+      await waitForThumbnails(card, CHUNK_SIZE);
 
       const answerEventQueries = refuseEventQueries(hass);
       scrollToBottom(card);
 
       // The issue is an icon in the status bar, which opens a notification.
       await card.clickControl(ISSUE_TITLE);
-      expect(getThumbnails(card.card)).toHaveLength(PAGE_SIZE);
+      expect(getThumbnails(card.card)).toHaveLength(CHUNK_SIZE);
 
       answerEventQueries();
       await card.clickControl('Retry');
@@ -705,6 +811,114 @@ describe('AdvancedCameraCardGallery', () => {
         () => (getStatusBarItem(card.card, ISSUE_TITLE) ? null : true),
         'the issue to clear',
       );
+    });
+  });
+
+  describe('opened from the viewer', () => {
+    // Three chunks of events a minute apart, oldest first.
+    const EVENT_COUNT = CHUNK_SIZE * 3;
+    const events = Array.from({ length: EVENT_COUNT }, (_, index) =>
+      createTestFrigateEvent(`event-${index}`, EVENT_TIME_OLDER + index * 60),
+    );
+
+    // The IDs from `newest` down to `oldest`, as the gallery shows them.
+    const getIDs = (prefix: string, newest: number, oldest: number): string[] =>
+      Array.from(
+        { length: newest - oldest + 1 },
+        (_, index) => `${prefix}-${newest - index}`,
+      );
+
+    const getThumbnailIDs = (card: MountedCard): (string | null)[] =>
+      deepQueryAll<AdvancedCameraCardThumbnail>(
+        card.card,
+        'advanced-camera-card-thumbnail',
+      ).map((thumbnail) => thumbnail.item?.getID() ?? null);
+
+    // Open the viewer on an event from the gallery's first two chunks, then
+    // press the clips gallery button.
+    const openGalleryFromViewer = async (eventIndex: number): Promise<MountedCard> => {
+      const card = await mountCard(events, {
+        menu: { style: 'outside', buttons: { clips: { enabled: true } } },
+      });
+      await waitForThumbnails(card, CHUNK_SIZE);
+      scrollToBottom(card);
+      await waitForThumbnails(card, CHUNK_SIZE * 2);
+
+      await clickThumbnail(card.card, EVENT_COUNT - 1 - eventIndex);
+      await card.events.waitForFirst('advanced-camera-card:media:loaded');
+
+      await card.clickControl('Clips gallery');
+      await card.waitForRender(
+        () => (getSelectedThumbnailID(card) === `event-${eventIndex}` ? true : null),
+        'the gallery to select the event shown in the viewer',
+      );
+      return card;
+    };
+
+    it('should show a chunk either side of the media shown in the viewer', async () => {
+      const card = await openGalleryFromViewer(79);
+
+      expect(getThumbnailIDs(card)).toEqual(
+        getIDs('event', 79 + CHUNK_SIZE - 1, 79 - CHUNK_SIZE),
+      );
+    });
+
+    it('should show a chunk either side of a review with many newer reviews', async () => {
+      const reviews = Array.from({ length: EVENT_COUNT }, (_, index) =>
+        createTestFrigateReview(`review-${index}`, EVENT_TIME_OLDER + index * 60),
+      );
+      const { card } = await mountCardWithFrigate(
+        [],
+        {
+          view: { default: 'reviews' },
+          menu: { style: 'outside', buttons: { reviews: { enabled: true } } },
+        },
+        reviews,
+      );
+      await waitForThumbnails(card, CHUNK_SIZE);
+      scrollToBottom(card);
+      await waitForThumbnails(card, CHUNK_SIZE * 2);
+
+      // Open the viewer on a review with more newer reviews than one request to
+      // Frigate asks for: the gallery must still show the reviews just newer
+      // than it, even though released Frigate versions return the newest first.
+      //
+      // See: https://github.com/dermotduffy/advanced-camera-card/issues/2971
+      await clickThumbnail(card.card, EVENT_COUNT - 1 - 59);
+      await card.waitForSelector('advanced-camera-card-viewer');
+
+      await card.clickControl('Reviews gallery');
+      await card.waitForRender(
+        () => (getSelectedThumbnailID(card) === 'review-59' ? true : null),
+        'the gallery to select the review shown in the viewer',
+      );
+
+      expect(getThumbnailIDs(card)).toEqual(
+        getIDs('review', 59 + CHUNK_SIZE - 1, 59 - CHUNK_SIZE),
+      );
+    });
+
+    it('should scroll to the media shown in the viewer', async () => {
+      const card = await openGalleryFromViewer(79);
+
+      const thumbnail = getThumbnails(card.card)[CHUNK_SIZE - 1];
+      await card.waitForRender(() => {
+        const core = getGalleryCore(card).getBoundingClientRect();
+        const rect = thumbnail.getBoundingClientRect();
+        return rect.top >= core.top && rect.bottom <= core.bottom ? true : null;
+      }, 'the media shown in the viewer to scroll into view');
+    });
+
+    it('should show the newest media when the clips gallery button is pressed again', async () => {
+      const card = await openGalleryFromViewer(79);
+
+      await card.clickControl('Clips gallery');
+      await waitForThumbnails(card, CHUNK_SIZE);
+
+      expect(getThumbnailIDs(card)).toEqual(
+        getIDs('event', EVENT_COUNT - 1, EVENT_COUNT - CHUNK_SIZE),
+      );
+      expect(getSelectedThumbnailID(card)).toBe(`event-${EVENT_COUNT - 1}`);
     });
   });
 });
@@ -820,7 +1034,9 @@ describe('AdvancedCameraCardGallery with a folder', () => {
     expect(deepQuery<HTMLImageElement>(card.card, 'img')).toBeNull();
   });
 
-  const mountCardWithAThumbnailedFolder = async (): Promise<MountedCard> => {
+  const mountCardWithAThumbnailedFolder = async (
+    config?: PartialAdvancedCameraCardConfig,
+  ): Promise<MountedCard> => {
     const hass = createCameraHASS([createFrigateCameraDescription()]);
 
     const dateFolder = {
@@ -847,6 +1063,10 @@ describe('AdvancedCameraCardGallery with a folder', () => {
       url: IMAGE_PATH,
       mime_type: 'image/png',
     }));
+    hass.registerMediaSource(/\.mp4$/, async () => ({
+      url: createFixtureURL(CLIP_FIXTURE_FILENAME),
+      mime_type: 'video/webm',
+    }));
     hass.registerPath(
       new RegExp(`^${IMAGE_PATH}$`),
       async () => await fetch(createFixtureURL(SNAPSHOT_FIXTURE_FILENAME)),
@@ -866,6 +1086,7 @@ describe('AdvancedCameraCardGallery with a folder', () => {
             },
           },
         ],
+        ...config,
       }),
       hass,
     );
@@ -913,6 +1134,24 @@ describe('AdvancedCameraCardGallery with a folder', () => {
       'the thumbnail picture',
     );
     expect(image.src).toMatch(/^data:image\/png;base64,/);
+  });
+
+  it('should return to the subfolder after viewing its media', async () => {
+    const card = await mountCardWithAThumbnailedFolder({ menu: { style: 'outside' } });
+
+    await waitForThumbnails(card, 1);
+    await clickThumbnail(card.card, 0);
+
+    // "Up", then the clip.
+    await waitForThumbnails(card, 2);
+    await clickThumbnail(card.card, 1);
+    await card.events.waitForFirst('advanced-camera-card:media:loaded');
+
+    await card.clickControl('Folder 0');
+
+    await card.waitForSelector('advanced-camera-card-gallery');
+    await waitForThumbnails(card, 2);
+    expect(getUpThumbnails(card.card)).toHaveLength(1);
   });
 
   it('should show folder media with a matching image as its thumbnail', async () => {
@@ -1090,7 +1329,7 @@ describe('AdvancedCameraCardGallery with a folder', () => {
       );
 
     const scrollThroughAll = async (card: MountedCard, total: number): Promise<void> => {
-      for (let shown = PAGE_SIZE; shown < total; shown += PAGE_SIZE) {
+      for (let shown = CHUNK_SIZE; shown < total; shown += CHUNK_SIZE) {
         await waitForThumbnails(card, shown);
         scrollToBottom(card);
       }
@@ -1101,7 +1340,7 @@ describe('AdvancedCameraCardGallery with a folder', () => {
       vi.useRealTimers();
     });
 
-    it('should open only the day folders that each page needs', async () => {
+    it('should open only the day folders that each chunk needs', async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
       const { card, hass } = await mountDayFolderCard({
         // `ha-nunjucks` logs this when it gives up waiting for Home Assistant
@@ -1109,17 +1348,17 @@ describe('AdvancedCameraCardGallery with a folder', () => {
         toleratedConsoleErrors: [/handleWhenReady/],
       });
 
-      // Each day folder holds 30 clips, so the first page (50) needs two.
-      await waitForThumbnails(card, PAGE_SIZE);
+      // Each day folder holds 30 clips, so the first chunk (50) needs two.
+      await waitForThumbnails(card, CHUNK_SIZE);
       expect(getBrowsedDayFolderIDs(hass)).toEqual(DAYS.slice(0, 2).map(getDayFolderID));
 
       // With the cache expired, the card browses the second day again for the
-      // second page, then the next two days.
+      // second chunk, then the next two days.
       await card.advanceSeconds(BROWSE_MEDIA_CACHE_SECONDS + 1);
 
       const firstPageCommandCount = hass.getCommandLog().length;
       scrollToBottom(card);
-      await waitForThumbnails(card, PAGE_SIZE * 2);
+      await waitForThumbnails(card, CHUNK_SIZE * 2);
 
       expect(getBrowsedDayFolderIDs(hass, firstPageCommandCount)).toEqual(
         DAYS.slice(1, 4).map(getDayFolderID),
@@ -1129,9 +1368,9 @@ describe('AdvancedCameraCardGallery with a folder', () => {
     it('should show the newest day folders before older clips in a folder without a date', async () => {
       const { card } = await mountDayFolderCard();
 
-      await waitForThumbnails(card, PAGE_SIZE);
+      await waitForThumbnails(card, CHUNK_SIZE);
 
-      expect(getThumbnailIDs(card)).toEqual(ALL_IDS.slice(0, PAGE_SIZE));
+      expect(getThumbnailIDs(card)).toEqual(ALL_IDS.slice(0, CHUNK_SIZE));
     });
 
     it('should show every item in order, with items without a date sorted last', async () => {
@@ -1144,7 +1383,7 @@ describe('AdvancedCameraCardGallery with a folder', () => {
 
     it('should load newer clips from only the newest day folders when scrolled up', async () => {
       const { card, hass } = await mountDayFolderCard();
-      await waitForThumbnails(card, PAGE_SIZE);
+      await waitForThumbnails(card, CHUNK_SIZE);
 
       // Today's folder appears after the card has loaded.
       const today = startOfDay(new Date());
@@ -1152,7 +1391,7 @@ describe('AdvancedCameraCardGallery with a folder', () => {
       registerDayFolderTree(hass, days);
       const firstPageCommandCount = hass.getCommandLog().length;
       scrollUpFromTop(card);
-      await waitForThumbnails(card, PAGE_SIZE + CLIPS_PER_DAY);
+      await waitForThumbnails(card, CHUNK_SIZE + CLIPS_PER_DAY);
 
       expect(getThumbnailIDs(card).slice(0, CLIPS_PER_DAY)).toEqual(
         getDayClipIDs(today),
@@ -1202,7 +1441,7 @@ describe('AdvancedCameraCardGallery with a folder', () => {
     it('should page through a large folder without dates', async () => {
       const hass = createCameraHASS([createFrigateCameraDescription()]);
       const clipIDs = Array.from(
-        { length: PAGE_SIZE * 2 + 20 },
+        { length: CHUNK_SIZE * 2 + 20 },
         (_, index) =>
           `${FRONT_DOOR_FOLDER_CONTENT_ID}/clip-${String(index).padStart(3, '0')}.mp4`,
       );
@@ -1212,6 +1451,82 @@ describe('AdvancedCameraCardGallery with a folder', () => {
       await scrollThroughAll(card, clipIDs.length);
 
       expect(new Set(getThumbnailIDs(card))).toEqual(new Set(clipIDs));
+    });
+
+    it('should keep the first thumbnail after "Up" at the same height when newer media loads above it', async () => {
+      const hass = createCameraHASS([createFrigateCameraDescription()]);
+      const subfolderID = `${FRONT_DOOR_FOLDER_CONTENT_ID}/Subfolder`;
+      const getClipIDs = (from: number, count: number): string[] =>
+        Array.from(
+          { length: count },
+          (_, index) =>
+            `${subfolderID}/clip-${String(from + index).padStart(3, '0')}.mp4`,
+        );
+      const registerSubfolder = (clipIDs: string[]): void =>
+        hass.registerBrowsableMedia({
+          ...createFolder(subfolderID),
+          children: clipIDs.map(createClip),
+        });
+
+      registerFrontDoorFolder(hass, [createFolder(subfolderID)]);
+      registerSubfolder(getClipIDs(0, CHUNK_SIZE));
+      const card = await mountFolderCard(hass, []);
+
+      await waitForThumbnails(card, 1);
+      await clickThumbnail(card.card, 0);
+
+      // "Up", then the clips.
+      await waitForThumbnails(card, CHUNK_SIZE + 1);
+      const core = getGalleryCore(card);
+      const first = getThumbnails(card.card)[1];
+      const getOffset = (): number =>
+        first.getBoundingClientRect().top - core.getBoundingClientRect().top;
+      const getProgressIndicator = (): Element | null =>
+        deepQuery(core, 'advanced-camera-card-progress-indicator');
+
+      registerSubfolder(getClipIDs(0, CHUNK_SIZE * 2));
+      scrollUpFromTop(card);
+      await card.waitForRender(getProgressIndicator, 'the progress indicator');
+      const offset = getOffset();
+
+      await waitForThumbnails(card, CHUNK_SIZE * 2 + 1);
+      await card.waitForRender(
+        () => (getProgressIndicator() ? null : true),
+        'the progress indicator to go',
+      );
+
+      expect(getOffset()).toBeCloseTo(offset, 0);
+    });
+
+    it('should select the viewed clip in a gallery of clips without a date', async () => {
+      const hass = createCameraHASS([createFrigateCameraDescription()]);
+      const clipIDs = Array.from(
+        { length: CHUNK_SIZE * 2 + 20 },
+        (_, index) =>
+          `${FRONT_DOOR_FOLDER_CONTENT_ID}/clip-${String(index).padStart(3, '0')}.mp4`,
+      );
+      registerFrontDoorFolder(hass, clipIDs.map(createClip));
+      hass.registerMediaSource(/\.mp4$/, async () => ({
+        url: createFixtureURL(CLIP_FIXTURE_FILENAME),
+        mime_type: 'video/webm',
+      }));
+      const card = await mountFolderCard(hass, [], { menu: { style: 'outside' } });
+      await waitForThumbnails(card, CHUNK_SIZE);
+
+      // Clips without a date sort by ID, and the gallery shows the last first.
+      const viewed = clipIDs.length - 1 - 25;
+      await clickThumbnail(card.card, 25);
+      await card.events.waitForFirst('advanced-camera-card:media:loaded');
+
+      await card.clickControl('Folder 0');
+      await card.waitForRender(
+        () => (getSelectedThumbnailID(card) === clipIDs[viewed] ? true : null),
+        'the gallery to select the clip shown in the viewer',
+      );
+
+      expect(getThumbnailIDs(card)).toEqual(
+        clipIDs.slice(viewed - CHUNK_SIZE).reverse(),
+      );
     });
   });
 });

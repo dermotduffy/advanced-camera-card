@@ -19,18 +19,28 @@ const requestCounts = new Map<string, number>();
 // below as it counts.
 const requestWaiters = new Map<string, { count: number; resolve: () => void }[]>();
 
+// Requests to a slow/hold media URL until the test requests it be answered.
+const heldRequests = new Map<string, (() => void)[]>();
+
 // Whether this page's tests asked for the worker. Recorded so that a URL only
 // the worker can answer cannot be built without it.
 let inUse = false;
 
-/**
- * See the worker below for what `responses` and `repeat` ask it to do.
- */
-const createTestMediaURL = (
-  responses: number[],
-  repeat = false,
-  filename: string = SNAPSHOT_FIXTURE_FILENAME,
-): string => {
+interface TestMediaURLOptions {
+  // The file to serve.
+  filename?: string;
+
+  // The HTTP status to answer each request with in order.
+  responses: number[];
+
+  // Repeat the last response once `responses` is exhausted, or never answer.
+  repeat?: boolean;
+
+  // Hold each request until a test calls `answerHeldTestMediaRequests()`.
+  slow?: boolean;
+}
+
+const createTestMediaURL = (options: TestMediaURLOptions): string => {
   if (!inUse) {
     throw new Error(
       'Media that misbehaves must be served in a file using useTestMedia().',
@@ -41,11 +51,12 @@ const createTestMediaURL = (
     // TEST_MEDIA_PATH is intercepted by MSW to allow off-wire testing --
     // without the potential for consuming connections which the browser might
     // need for loading JS itself.
-    `${TEST_MEDIA_PATH}/${filename}?` +
+    `${TEST_MEDIA_PATH}/${options.filename ?? SNAPSHOT_FIXTURE_FILENAME}?` +
     new URLSearchParams({
       token: crypto.randomUUID(),
-      responses: responses.join(','),
-      repeat: String(repeat),
+      responses: options.responses.join(','),
+      repeat: String(options.repeat ?? false),
+      slow: String(options.slow ?? false),
     }).toString()
   );
 };
@@ -58,27 +69,40 @@ export const createTemporarilyFailingMediaURL = (
   failures: number,
   filename?: string,
 ): string =>
-  createTestMediaURL([...Array(failures).fill(HTTP_NOT_FOUND), HTTP_OK], true, filename);
+  createTestMediaURL({
+    responses: [...Array(failures).fill(HTTP_NOT_FOUND), HTTP_OK],
+    repeat: true,
+    filename,
+  });
 
 /**
  * A media URL that never works, for a camera that is simply broken.
  */
 export const createFailingMediaURL = (): string =>
-  createTestMediaURL([HTTP_NOT_FOUND], true);
+  createTestMediaURL({ responses: [HTTP_NOT_FOUND], repeat: true });
 
 /**
  * A media URL that is never answered, for a camera that accepts the request and
  * then says nothing. Silence is a different failure from a refusal, and the
  * only one that can run a loading timeout out.
  */
-export const createUnansweredMediaURL = (): string => createTestMediaURL([]);
+export const createUnansweredMediaURL = (): string =>
+  createTestMediaURL({ responses: [] });
 
 /**
  * A media URL that answers once and is then never answered again, for a camera
  * that delivers a picture and goes quiet behind it.
  */
 export const createStallingMediaURL = (filename?: string): string =>
-  createTestMediaURL([HTTP_OK], false, filename);
+  createTestMediaURL({ responses: [HTTP_OK], filename });
+
+/**
+ * A media URL that answers each request only when a test calls
+ * `answerHeldTestMediaRequests()`, for a camera whose pictures take longer to
+ * fetch than the card waits between them.
+ */
+export const createSlowMediaURL = (): string =>
+  createTestMediaURL({ responses: [HTTP_OK], repeat: true, slow: true });
 
 const getToken = (url: string): string | null =>
   new URL(url, window.location.href).searchParams.get('token');
@@ -90,6 +114,18 @@ const getToken = (url: string): string | null =>
 export const getTestMediaRequestCount = (url: string): number => {
   const token = getToken(url);
   return (token ? requestCounts.get(token) : null) ?? 0;
+};
+
+/**
+ * Answer every request to a slow media URL held by the worker so far.
+ */
+export const answerHeldTestMediaRequests = (url: string): void => {
+  const token = getToken(url);
+  if (!token) {
+    return;
+  }
+  heldRequests.get(token)?.forEach((answer) => answer());
+  heldRequests.delete(token);
 };
 
 /**
@@ -126,13 +162,14 @@ export const waitForTestMediaRequestCount = async (
 /**
  * Serves a fixture at `/test-media/<file>`, behaving as the query asks:
  *
- *   token      Which counter the request belongs to, so that a test's behavior
- *              does not depend on what ran before it. responses  The status to
- *              answer each request with, in order: `200` serves the file and
- *              anything else is sent as an empty error. repeat     What to do
- *              once the `responses` list is exhausted: answer every request
- *              after it as the last one was, or never answer again (i.e. camera
- *              going quiet).
+ * - `token`: Which counter the request belongs to, so that a test's behavior
+ *   does not depend on what ran before it.
+ * - `responses`: The status to answer each request with, in order: `200` serves
+ *   the file and anything else is sent as an empty error.
+ * - `repeat`: What to do once the `responses` list is exhausted: answer every
+ *   request after it as the last one was, or never answer again (i.e. camera
+ *   going quiet).
+ * - `slow`: Whether to hold each request until a test answers it.
  *
  * Answered from within the page rather than by a server, because a request the
  * page is still waiting on holds one of the handful of connections a browser
@@ -170,6 +207,12 @@ const worker = setupWorker(
     waiters
       .filter((waiter) => waiter.count <= counted)
       .forEach((waiter) => waiter.resolve());
+
+    if (url.searchParams.get('slow') === 'true') {
+      await new Promise<void>((resolve) => {
+        heldRequests.set(token, [...(heldRequests.get(token) ?? []), resolve]);
+      });
+    }
 
     const isPastEnd = answered >= responses.length;
     if (isPastEnd && url.searchParams.get('repeat') !== 'true') {

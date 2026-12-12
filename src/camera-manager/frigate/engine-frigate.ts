@@ -8,8 +8,8 @@ import { getEntityTitle } from '../../ha/get-entity-title';
 import type { EntityRegistryManager } from '../../ha/registry/entity/types';
 import type { HomeAssistant } from '../../ha/types';
 import {
-  getItemsPastCursor,
-  getTimeRangePastCursor,
+  getItemsBeyondCursor,
+  getTimeRangeBeyondCursor,
   hasUnsupportedFilters,
   QuerySource,
   sortByKeyWithLimit,
@@ -125,7 +125,7 @@ const REPEATED_MEDIA_ALLOWANCE = 20;
 /**
  * Fetch the media of `query` that come after its cursor.
  */
-const fetchMediaPastCursor = async <T extends FrigateEvent | FrigateReview>(
+const fetchMediaBeyondCursor = async <T extends FrigateEvent | FrigateReview>(
   query: Partial<LimitedDataQuery>,
   fetch: (limit?: number) => Promise<T[]>,
 ): Promise<T[]> => {
@@ -134,7 +134,7 @@ const fetchMediaPastCursor = async <T extends FrigateEvent | FrigateReview>(
   }
 
   const limit = query.limit ?? QUERY_LIMIT_DEFAULT;
-  return getItemsPastCursor(
+  return getItemsBeyondCursor(
     await fetch(limit + REPEATED_MEDIA_ALLOWANCE),
     getEventOrReviewSortKey,
     query.cursor,
@@ -150,6 +150,34 @@ const fetchMediaPastCursor = async <T extends FrigateEvent | FrigateReview>(
 //
 const getNativeSort = (query: Limited<MediaQuery>): { sort?: 'date_asc' } =>
   query.order === 'oldest-first' ? { sort: 'date_asc' } : {};
+
+// ==== TEMPORARY START ====
+//
+// Released Frigate versions ignore `sort` for reviews and return the newest
+// first, so the engine fetches every review after an oldest-first query's
+// cursor (up to `QUERY_LIMIT_DEFAULT`) and keeps the oldest itself.
+//
+// This code can be removed when this issue is resolved:
+// https://github.com/dermotduffy/advanced-camera-card/issues/2971
+//
+const fetchReviewsBeyondCursor = async (
+  query: Partial<LimitedDataQuery>,
+  fetch: (limit?: number) => Promise<FrigateReview[]>,
+): Promise<FrigateReview[]> => {
+  if (query.order !== 'oldest-first') {
+    return await fetchMediaBeyondCursor(query, fetch);
+  }
+
+  const reviews = await fetch(QUERY_LIMIT_DEFAULT);
+  return sortByKeyWithLimit(
+    query.cursor
+      ? getItemsBeyondCursor(reviews, getEventOrReviewSortKey, query.cursor, query.order)
+      : reviews,
+    getEventOrReviewSortKey,
+    query,
+  );
+};
+// ==== TEMPORARY END ====
 
 export class FrigateQueryResultsClassifier {
   public static isFrigateEventQueryResults(
@@ -515,7 +543,7 @@ export class FrigateCameraManagerEngine
       return null;
     }
 
-    const range = getTimeRangePastCursor(query);
+    const range = getTimeRangeBeyondCursor(query);
     if (!range) {
       return null;
     }
@@ -555,7 +583,7 @@ export class FrigateCameraManagerEngine
         ...getNativeSort(query),
       };
 
-      const events = await fetchMediaPastCursor(query, (limit) =>
+      const events = await fetchMediaBeyondCursor(query, (limit) =>
         getEvents(hass, { ...nativeQuery, limit: limit ?? QUERY_LIMIT_DEFAULT }),
       );
 
@@ -602,7 +630,7 @@ export class FrigateCameraManagerEngine
       return null;
     }
 
-    const range = getTimeRangePastCursor(query);
+    const range = getTimeRangeBeyondCursor(query);
     if (!range) {
       return null;
     }
@@ -637,7 +665,9 @@ export class FrigateCameraManagerEngine
         .filter((severity) => severity !== 'low')
         .map((severity) => (!!severity ? FRIGATE_SEVERITY_MAP[severity] : undefined))
         .map((frigateSeverity) =>
-          fetchMediaPastCursor(query, (limit) =>
+          // TEMPORARY: call `fetchMediaBeyondCursor` instead.
+          // See: https://github.com/dermotduffy/advanced-camera-card/issues/2971
+          fetchReviewsBeyondCursor(query, (limit) =>
             getReviews(hass, {
               instance_id: instanceID,
               cameras: Array.from(
@@ -762,7 +792,7 @@ export class FrigateCameraManagerEngine
       });
 
       if (query.cursor) {
-        recordings = getItemsPastCursor(
+        recordings = getItemsBeyondCursor(
           recordings,
           getRecordingSortKey,
           query.cursor,

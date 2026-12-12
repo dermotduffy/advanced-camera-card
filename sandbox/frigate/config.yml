@@ -1,0 +1,56 @@
+mqtt:
+  host: mqtt
+
+# The database sits beside the recordings, so that one folder holds all of
+# Frigate's state for `scripts/e2e/seed-frigate.sh` to save and restore.
+database:
+  path: /media/frigate/frigate.db
+
+record:
+  enabled: true
+
+  # Frigate deletes recordings, alerts and detections older than these limits,
+  # and `scripts/e2e/seed-frigate.sh` replaces a seed after 7 days.
+  #
+  # Frigate records about 100 MB for every hour it runs, so a dev container's
+  # sandbox left running for all 8 days would hold about 19 GB.
+  continuous:
+    days: 8
+  alerts:
+    retain:
+      days: 8
+  detections:
+    retain:
+      days: 8
+
+review:
+  # The test video's events are ~20s apart. With the default cutoffs,
+  # neighboring events would merge into one review.
+  alerts:
+    cutoff_time: 10
+  detections:
+    cutoff_time: 10
+
+go2rtc:
+  streams:
+    stairwell: rtsp://go2rtc:8554/stairwell
+
+  # Frigate's go2rtc offers WebRTC by default at the public address that STUN
+  # finds, which the test browser cannot reach.
+  webrtc:
+    candidates:
+      - frigate:8555
+
+cameras:
+  stairwell:
+    ffmpeg:
+      inputs:
+        - path: rtsp://127.0.0.1:8554/stairwell
+          input_args: preset-rtsp-restream
+          roles: [detect, record]
+
+    # `scripts/e2e/seed-frigate.sh` turns detection on only while it makes a
+    # seed, so every test run sees the same reviews. The dev container's sandbox
+    # turns it on as it runs without a seed (see `.devcontainer/compose.yml`).
+    detect:
+      enabled: false

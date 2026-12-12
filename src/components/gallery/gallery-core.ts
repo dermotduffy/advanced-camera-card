@@ -45,10 +45,16 @@ export class AdvancedCameraCardGalleryCore extends LitElement {
   private _refSentinelBottom: Ref<HTMLElement> = createRef();
   private _refSlot: Ref<HTMLSlotElement> = createRef();
 
+  // A spacer before the first item, which the controller shows when the number
+  // of newer items loaded does not divide evenly by the number of columns, so
+  // the thumbnails don't re-flow jarringly on gallery extension.
+  private _refSpacer: Ref<HTMLElement> = createRef();
+
   private _controller = new GalleryCoreController(
     this,
     () => this._refSlot.value ?? null,
     () => this._refSentinelBottom.value ?? null,
+    () => this._refSpacer.value ?? null,
     (show) => {
       this._showLoaderTop = show;
     },
@@ -59,13 +65,13 @@ export class AdvancedCameraCardGalleryCore extends LitElement {
 
   // Top loader: A progress indicator is shown across the top of the gallery if
   // the user is _already_ at the top of the gallery and scrolls upwards. This
-  // attempts to fetch new content from "later" (more recently) than the current
-  // query. This is hidden by default.
+  // attempts to fetch content "after" the current query. This is hidden by
+  // default.
   @state()
   private _showLoaderTop = false;
 
   // Bottom loader: A progress indicator shown across the bottom of the gallery
-  // while content from "earlier" than the current query is fetched. It is
+  // while content "before" the current query is fetched. It is
   // shown inside the bottom sentinel, the element after the grid whose coming
   // into view starts the fetch.
   @state()
@@ -89,6 +95,8 @@ export class AdvancedCameraCardGalleryCore extends LitElement {
   protected render(): TemplateResult | void {
     return html`${this.extendUp && this._showLoaderTop ? this._renderLoader() : ''}
       <div class="grid">
+        <slot name="up"></slot>
+        <div ${ref(this._refSpacer)} hidden></div>
         <slot
           ${ref(this._refSlot)}
           @slotchange=${() => this._controller.updateContents()}

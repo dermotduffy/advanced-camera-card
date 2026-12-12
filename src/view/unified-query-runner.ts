@@ -6,7 +6,11 @@ import {
   sortItems,
 } from '../card-controller/view/sort';
 import type { ConditionStateManagerReadonlyInterface } from '../condition-trigger/conditions/types';
-import { sortByKeyWithLimit, type LimitedDataQuery } from '../query-source';
+import {
+  sortByKeyWithLimit,
+  type LimitedDataQuery,
+  type QueryCursor,
+} from '../query-source';
 import type { ViewItem } from '../view/item';
 import type { QueryExtendDirection } from '../view/types';
 import type { UnifiedQuery } from '../view/unified-query';
@@ -37,38 +41,28 @@ export class UnifiedQueryRunner {
     query: UnifiedQuery,
     options?: QueryRunnerOptions,
   ): Promise<ViewItem[]> {
-    const allItems: ViewItem[] = [];
-    const limit = query.getLimit();
-    const limitOption = limit === null ? {} : { limit };
-
-    // Execute media queries
-    const mediaQueries = query.getMediaQueries();
-    if (mediaQueries.length > 0) {
-      const items = await this._cameraManager.executeMediaQueries(
-        mediaQueries.map((node) => ({ ...node, ...limitOption })),
-        { allowCached: options?.allowCached },
+    const span = query.getSpan();
+    if (!span) {
+      return sortItems(await this._fetchFromQuery(query, {}, options));
+    }
+    if (span.reference === 'last') {
+      return sortItems(
+        await this._fetchFromQuery(query, { limit: span.before }, options),
       );
-      allItems.push(...(items ?? []));
     }
 
-    // Execute folder queries
-    const folderQueries = query.getFolderQueries();
-    for (const folderQuery of folderQueries) {
-      const items = await this._foldersManager.expandFolder(
-        { ...folderQuery, ...limitOption },
-        this._conditionStateManager.getState(),
-        { allowCached: options?.allowCached },
-      );
-      allItems.push(...(items ?? []));
-    }
-
-    // Each query stops at the limit by itself: the limit is re-applied here
-    // across the full merged set.
-    return sortItems(
-      limit === null
-        ? allItems
-        : sortByKeyWithLimit(allItems, getViewItemSortKey, { limit }),
-    );
+    const [before, after] = await Promise.all([
+      this._fetchBeyondCursor(query, span.reference, span.before, 'before', options),
+      this._fetchBeyondCursor(
+        query,
+        // Explicitly include the reference item, so the span covers it.
+        { ...span.reference, inclusive: true },
+        span.after,
+        'after',
+        options,
+      ),
+    ]);
+    return sortItems([...before, ...after]);
   }
 
   public areResultsFresh(resultsTimestamp: Date, query: UnifiedQuery): boolean {
@@ -91,32 +85,59 @@ export class UnifiedQueryRunner {
   }
 
   /**
-   * Extend a query by the `chunkSize` items nearest to `existingResults` in
-   * `direction`.
+   * Fetch the `chunkSize` items nearest to `existingResults` in `direction`.
    */
-  public async extend(
+  public async fetchChunk(
     query: UnifiedQuery,
     existingResults: ViewItem[],
-    direction: QueryExtendDirection,
     chunkSize: number,
+    direction: QueryExtendDirection,
     options?: QueryRunnerOptions,
-  ): Promise<{ query: UnifiedQuery; results: ViewItem[] } | null> {
+  ): Promise<ViewItem[] | null> {
     const furthest = getFurthestItem(existingResults, direction);
     if (!furthest) {
       return null;
     }
 
+    const chunk = await this._fetchBeyondCursor(
+      query,
+      getViewItemSortKey(furthest),
+      chunkSize,
+      direction,
+      options,
+    );
+    return chunk.length ? chunk : null;
+  }
+
+  private async _fetchBeyondCursor(
+    query: UnifiedQuery,
+    cursor: QueryCursor,
+    chunkSize: number,
+    direction: QueryExtendDirection,
+    options?: QueryRunnerOptions,
+  ): Promise<ViewItem[]> {
+    return await this._fetchFromQuery(
+      query,
+      {
+        limit: chunkSize,
+        order: direction === 'before' ? 'newest-first' : 'oldest-first',
+        cursor,
+      },
+      options,
+    );
+  }
+
+  private async _fetchFromQuery(
+    query: UnifiedQuery,
+    request: Partial<LimitedDataQuery>,
+    options?: QueryRunnerOptions,
+  ): Promise<ViewItem[]> {
     const items: ViewItem[] = [];
-    const chunkQuery: LimitedDataQuery = {
-      limit: chunkSize,
-      order: direction === 'earlier' ? 'newest-first' : 'oldest-first',
-      cursor: getViewItemSortKey(furthest),
-    };
 
     const mediaQueries = query.getMediaQueries();
     if (mediaQueries.length) {
       const media = await this._cameraManager.executeMediaQueries(
-        mediaQueries.map((node) => ({ ...node, ...chunkQuery })),
+        mediaQueries.map((node) => ({ ...node, ...request })),
         { allowCached: options?.allowCached },
       );
       items.push(...(media ?? []));
@@ -124,24 +145,17 @@ export class UnifiedQueryRunner {
 
     for (const folderQuery of query.getFolderQueries()) {
       const folderItems = await this._foldersManager.expandFolder(
-        { ...folderQuery, ...chunkQuery },
+        { ...folderQuery, ...request },
         this._conditionStateManager.getState(),
         { allowCached: options?.allowCached },
       );
       items.push(...(folderItems ?? []));
     }
 
-    // Only the `chunkSize` items nearest to `furthest` are added. Each query
-    // stops at its own limit: `chunkSize` is applied here across all of them.
-    const chunk = sortByKeyWithLimit(items, getViewItemSortKey, chunkQuery);
-    if (!chunk.length) {
-      return null;
-    }
-
-    const limit = query.getLimit();
-    return {
-      query: limit === null ? query : query.cloneWithLimit(limit + chunkSize),
-      results: sortItems([...existingResults, ...chunk]),
-    };
+    // Each node keeps `limit` results by itself, so the runner keeps `limit` of
+    // all their results together.
+    return request.limit === undefined
+      ? items
+      : sortByKeyWithLimit(items, getViewItemSortKey, request);
   }
 }

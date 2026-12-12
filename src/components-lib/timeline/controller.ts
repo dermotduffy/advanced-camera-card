@@ -173,14 +173,14 @@ export class TimelineController {
 
   /**
    * Get the "shape" of a query: what it asks for (which cameras, folders and
-   * kinds of media), without when (its time range) or how much (its limit). The
+   * kinds of media), without when (its time range) or how much (its span). The
    * timeline draws one group per camera or folder in the shape, and fetches
    * media for whatever time it shows by adding that time to the shape. The
-   * limit is omitted to ensure that the fetch gets all the media in that time,
+   * span is omitted to ensure that the fetch gets all the media in that time,
    * not just one page worth.
    */
   private _getQueryShape(query: UnifiedQuery): UnifiedQuery {
-    return UnifiedQueryTransformer.stripTimeRangeAndLimit(query);
+    return UnifiedQueryTransformer.stripTimeRangeAndSpan(query);
   }
 
   private _hasSameShape(a?: UnifiedQuery | null, b?: UnifiedQuery | null): boolean {
@@ -261,12 +261,8 @@ export class TimelineController {
   public handleThumbnailDataRequest = (request: ThumbnailDataRequestEvent): void => {
     const itemID = request.detail.item;
     const media = this._source?.dataset.get(itemID)?.media;
-    const cameraConfig = media
-      ? this._cameraManager?.getStore().getCameraConfigForMedia(media) ?? undefined
-      : undefined;
 
     request.detail.hass = this._hass ?? undefined;
-    request.detail.cameraConfig = cameraConfig;
     request.detail.cameraManager = this._cameraManager ?? undefined;
     request.detail.viewItemManager = this._viewItemManager ?? undefined;
     request.detail.media = media;

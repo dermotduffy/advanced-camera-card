@@ -98,7 +98,7 @@ jobs:
     # and dependencies. The tag has to name the `playwright` version in
     # package.json .
     container:
-      image: mcr.microsoft.com/playwright:v1.62.0-noble
+      image: mcr.microsoft.com/playwright:v1.66.0-noble
 
       # As the image's own user rather than root, which Firefox refuses to run
       # as when the home directory belongs to somebody else.
@@ -154,7 +154,7 @@ jobs:
     # and dependencies. The tag has to name the `playwright` version in
     # package.json .
     container:
-      image: mcr.microsoft.com/playwright:v1.62.0-noble
+      image: mcr.microsoft.com/playwright:v1.66.0-noble
 
       # As the image's own user rather than root, which Firefox refuses to run
       # as when the home directory belongs to somebody else.
@@ -216,18 +216,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Setup Node and Yarn
-        uses: volta-cli/action@v5
-
-      - name: Install dependencies
-        run: yarn install --immutable
-
-      # These tests read a build rather than making one.
-      - name: Build
-        run: yarn run build
-
       - name: End-to-end test
-        run: yarn run test:e2e
+        uses: ./.github/actions/e2e-test
 
       # Every suite's results, passing or not, for the report job below.
       - name: Upload test results

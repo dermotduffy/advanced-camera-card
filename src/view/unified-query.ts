@@ -4,33 +4,81 @@ import omit from 'lodash-es/omit.js';
 
 import { QueryType, type EventQuery, type MediaQuery } from '../camera-manager/types.js';
 import type { FolderQuery } from '../card-controller/folders/types.js';
-import { QuerySource } from '../query-source.js';
+import { QuerySource, type SortKey } from '../query-source.js';
 import type { ViewMediaType } from '../types.js';
+import type { QueryExtendDirection } from './types.js';
 
 export type QueryNode = MediaQuery | FolderQuery;
 
+/**
+ * The part of its results a query returns, counted from a reference point in
+ * the sort order of `SortKey` (oldest to newest, undated results first).
+ * `UnifiedQueryRunner` turns `before` and `after` into the `limit` of requests
+ * on each side of the reference: code below the runner layer sees only limits,
+ * and code above it only spans.
+ */
+export type QuerySpan = LastQuerySpan | SortKeyQuerySpan;
+
+interface BaseQuerySpan {
+  // The number of results before the reference.
+  before: number;
+}
+
+interface LastQuerySpan extends BaseQuerySpan {
+  // The reference is just after the query's last result: `before: 50` returns
+  // the last 50 results the query matches.
+  reference: 'last';
+}
+
+interface SortKeyQuerySpan extends BaseQuerySpan {
+  // A result with the same ID as the reference is the first result of `after`,
+  // since `UnifiedQueryRunner.execute` fetches `after` with an inclusive
+  // cursor.
+  reference: SortKey;
+
+  // The number of results after the reference (in addition to `before`).
+  after: number;
+}
+
+export const createLastSpan = (count: number): QuerySpan => ({
+  reference: 'last',
+  before: count,
+});
+
+// Returns the span widened by `count` to take in new results in `direction`.
+export const createExtendedSpan = (
+  span: QuerySpan,
+  count: number,
+  direction: QueryExtendDirection,
+): QuerySpan =>
+  direction === 'after' && span.reference !== 'last'
+    ? { ...span, after: span.after + count }
+    : // A 'last' span grows `before` regardless of which side results are added on:
+      // e.g. the newest 50 results plus 20 newer ones are the newest 70.
+      { ...span, before: span.before + count };
+
 interface UnifiedQueryOptions {
   nodes?: QueryNode[];
-  limit?: number | null;
+  span?: QuerySpan | null;
 }
 
 export class UnifiedQuery {
   private _nodes: QueryNode[];
 
-  // The most items the query returns, or null for no limit.
-  private _limit: number | null;
+  // The results the query returns, or null for all of them.
+  private _span: QuerySpan | null;
 
   constructor(options?: UnifiedQueryOptions) {
     this._nodes = options?.nodes ? [...options.nodes] : [];
-    this._limit = options?.limit ?? null;
+    this._span = options?.span ?? null;
   }
 
-  public getLimit(): number | null {
-    return this._limit;
+  public getSpan(): QuerySpan | null {
+    return this._span;
   }
 
   public mapNodes(transform: (node: QueryNode) => QueryNode): UnifiedQuery {
-    return new UnifiedQuery({ nodes: this._nodes.map(transform), limit: this._limit });
+    return new UnifiedQuery({ nodes: this._nodes.map(transform), span: this._span });
   }
 
   public addNode(node: QueryNode): this {
@@ -114,22 +162,23 @@ export class UnifiedQuery {
   }
 
   public clone(): UnifiedQuery {
-    return this.cloneWithLimit(this._limit);
+    return this.cloneWithSpan(this._span);
   }
 
-  public cloneWithLimit(limit: number | null): UnifiedQuery {
-    return new UnifiedQuery({ nodes: cloneDeep(this._nodes), limit });
+  public cloneWithSpan(span: QuerySpan | null): UnifiedQuery {
+    return new UnifiedQuery({ nodes: cloneDeep(this._nodes), span });
   }
 
   public isEqual(that: UnifiedQuery): boolean {
-    return this._limit === that._limit && isEqual(this._nodes, that._nodes);
+    return isEqual(this._span, that._span) && isEqual(this._nodes, that._nodes);
   }
 
   /**
-   * Check if this query is a superset of another query.
-   * A query is a superset if it has the same limit, and each node of the other
-   * is covered by one of its own: a node that is identical apart from its time
-   * range, which spans at least the other node's time range.
+   * Check if this query is a superset of another query: either the two are
+   * equal, or this query has no span and each node of the other is covered by
+   * one of its own (a node that is identical apart from its time range, which
+   * spans at least the other node's time range). A query with a span over a
+   * wider time range can return other results, so it covers nothing else.
    */
   public isSupersetOf(that: UnifiedQuery): boolean {
     const nodeCovers = (thisNode: QueryNode, thatNode: QueryNode): boolean => {
@@ -164,10 +213,11 @@ export class UnifiedQuery {
     };
 
     return (
-      this._limit === that._limit &&
-      that._nodes.every((thatNode) =>
-        this._nodes.some((thisNode) => nodeCovers(thisNode, thatNode)),
-      )
+      this.isEqual(that) ||
+      (!this._span &&
+        that._nodes.every((thatNode) =>
+          this._nodes.some((thisNode) => nodeCovers(thisNode, thatNode)),
+        ))
     );
   }
 

@@ -2,7 +2,7 @@ import { test } from '../fixtures';
 import { expectGo2RTCToPlay } from './test-utils';
 
 test('should play with MJPEG', async ({ page }) => {
-  await expectGo2RTCToPlay(page, 'go2rtc', 'mjpeg', 'video', 'office_mjpeg');
+  await expectGo2RTCToPlay(page, 'go2rtc', 'mjpeg', 'video', 'test_signal_mjpeg');
 });
 
 test('should play with MP4', async ({ page }) => {

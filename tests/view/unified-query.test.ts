@@ -2,17 +2,56 @@ import { assert, describe, expect, it } from 'vitest';
 
 import { QueryType } from '../../src/camera-manager/types';
 import { QuerySource } from '../../src/query-source';
-import { UnifiedQuery } from '../../src/view/unified-query';
+import {
+  createExtendedSpan,
+  createLastSpan,
+  UnifiedQuery,
+} from '../../src/view/unified-query';
 import {
   createEventQuery,
   createFolderQuery,
+  createQuerySpan,
   createRecordingQuery,
   createReviewQuery,
   isEventQuery,
   isFolderQuery,
 } from './test-utils';
 
+describe('createLastSpan', () => {
+  it('should count back from the last result', () => {
+    expect(createLastSpan(50)).toEqual({ reference: 'last', before: 50 });
+  });
+});
+
+describe('createExtendedSpan', () => {
+  const referenceTime = new Date('2026-12-08T10:00:00');
+
+  it.each([
+    ['the last result', 'before' as const, createLastSpan(50), createLastSpan(70)],
+    ['the last result', 'after' as const, createLastSpan(50), createLastSpan(70)],
+    [
+      'a sort key',
+      'before' as const,
+      createQuerySpan(referenceTime, { before: 50, after: 50 }),
+      createQuerySpan(referenceTime, { before: 70, after: 50 }),
+    ],
+    [
+      'a sort key',
+      'after' as const,
+      createQuerySpan(referenceTime, { before: 50, after: 50 }),
+      createQuerySpan(referenceTime, { before: 50, after: 70 }),
+    ],
+  ])(
+    'should grow a span from %s by the count when extended %s',
+    (_from, direction, span, expected) => {
+      expect(createExtendedSpan(span, 20, direction)).toEqual(expected);
+    },
+  );
+});
+
 describe('UnifiedQuery', () => {
+  const referenceTime = new Date('2026-12-08T02:36:50Z');
+
   describe('node management', () => {
     it('should construct empty', () => {
       const query = new UnifiedQuery();
@@ -145,44 +184,49 @@ describe('UnifiedQuery', () => {
     });
   });
 
-  describe('limit', () => {
-    it('should have no limit by default', () => {
+  describe('span', () => {
+    it('should have no span by default', () => {
       expect(
-        new UnifiedQuery({ nodes: [createEventQuery('front')] }).getLimit(),
+        new UnifiedQuery({ nodes: [createEventQuery('front')] }).getSpan(),
       ).toBeNull();
     });
 
-    it('should construct with a limit', () => {
+    it('should construct with a span', () => {
       expect(
-        new UnifiedQuery({ nodes: [createEventQuery('front')], limit: 50 }).getLimit(),
-      ).toBe(50);
+        new UnifiedQuery({
+          nodes: [createEventQuery('front')],
+          span: createLastSpan(50),
+        }).getSpan(),
+      ).toEqual(createLastSpan(50));
     });
 
-    it('should clone with another limit and copies of the nodes', () => {
+    it('should clone with another span and copies of the nodes', () => {
       const query = new UnifiedQuery({
         nodes: [createEventQuery('front'), createFolderQuery('clips')],
-        limit: 50,
+        span: createLastSpan(50),
       });
 
-      const limited = query.cloneWithLimit(100);
+      const cloned = query.cloneWithSpan(createQuerySpan(referenceTime));
 
-      expect(limited.getLimit()).toBe(100);
-      expect(limited.getNodes()).toEqual(query.getNodes());
-      expect(limited.getNodes()[0]).not.toBe(query.getNodes()[0]);
-      expect(query.getLimit()).toBe(50);
+      expect(cloned.getSpan()).toEqual(createQuerySpan(referenceTime));
+      expect(cloned.getNodes()).toEqual(query.getNodes());
+      expect(cloned.getNodes()[0]).not.toBe(query.getNodes()[0]);
+      expect(query.getSpan()).toEqual(createLastSpan(50));
     });
 
-    it('should clone without a limit', () => {
-      expect(new UnifiedQuery({ limit: 50 }).cloneWithLimit(null).getLimit()).toBeNull();
+    it('should clone without a span', () => {
+      expect(
+        new UnifiedQuery({ span: createLastSpan(50) }).cloneWithSpan(null).getSpan(),
+      ).toBeNull();
     });
   });
 
   describe('mapNodes', () => {
-    it('should transform every node and keep the limit', () => {
+    it('should transform every node and keep the span', () => {
       const start = new Date('2026-12-01T00:00:00Z');
       const query = new UnifiedQuery({
         nodes: [createEventQuery('front'), createFolderQuery('clips')],
-        limit: 50,
+        span: createLastSpan(50),
       });
 
       const mapped = query.mapNodes((node) => ({ ...node, start }));
@@ -191,7 +235,7 @@ describe('UnifiedQuery', () => {
         { ...createEventQuery('front'), start },
         { ...createFolderQuery('clips'), start },
       ]);
-      expect(mapped.getLimit()).toBe(50);
+      expect(mapped.getSpan()).toEqual(createLastSpan(50));
       expect(query.getNodes()).toEqual([
         createEventQuery('front'),
         createFolderQuery('clips'),
@@ -237,12 +281,15 @@ describe('UnifiedQuery', () => {
       expect(clonedEvent.what?.has('person')).toBe(true);
     });
 
-    it('should keep the limit', () => {
+    it('should keep the span', () => {
       expect(
-        new UnifiedQuery({ nodes: [createEventQuery('front')], limit: 50 })
+        new UnifiedQuery({
+          nodes: [createEventQuery('front')],
+          span: createQuerySpan(referenceTime),
+        })
           .clone()
-          .getLimit(),
-      ).toBe(50);
+          .getSpan(),
+      ).toEqual(createQuerySpan(referenceTime));
     });
 
     it('should clone path arrays', () => {
@@ -308,11 +355,27 @@ describe('UnifiedQuery', () => {
       expect(query1.isEqual(query2)).toBe(false);
     });
 
-    it('should return false for different limits', () => {
-      const query1 = new UnifiedQuery({ nodes: [createEventQuery('front')], limit: 50 });
+    it('should return true for equal spans', () => {
+      const query1 = new UnifiedQuery({
+        nodes: [createEventQuery('front')],
+        span: createQuerySpan(referenceTime),
+      });
       const query2 = new UnifiedQuery({
         nodes: [createEventQuery('front')],
-        limit: 100,
+        span: createQuerySpan(referenceTime),
+      });
+
+      expect(query1.isEqual(query2)).toBe(true);
+    });
+
+    it('should return false for different spans', () => {
+      const query1 = new UnifiedQuery({
+        nodes: [createEventQuery('front')],
+        span: createLastSpan(50),
+      });
+      const query2 = new UnifiedQuery({
+        nodes: [createEventQuery('front')],
+        span: createLastSpan(100),
       });
 
       expect(query1.isEqual(query2)).toBe(false);
@@ -348,14 +411,75 @@ describe('UnifiedQuery', () => {
       expect(query1.isSupersetOf(query2)).toBe(true);
     });
 
-    it('should return false for different limits', () => {
+    it('should return true for equal spans', () => {
       const query1 = new UnifiedQuery({
         nodes: [createEventQuery('front')],
-        limit: 100,
+        span: createQuerySpan(referenceTime),
       });
-      const query2 = new UnifiedQuery({ nodes: [createEventQuery('front')], limit: 50 });
+      const query2 = new UnifiedQuery({
+        nodes: [createEventQuery('front')],
+        span: createQuerySpan(referenceTime),
+      });
+
+      expect(query1.isSupersetOf(query2)).toBe(true);
+    });
+
+    it('should return false for different spans', () => {
+      const query1 = new UnifiedQuery({
+        nodes: [createEventQuery('front')],
+        span: createLastSpan(100),
+      });
+      const query2 = new UnifiedQuery({
+        nodes: [createEventQuery('front')],
+        span: createLastSpan(50),
+      });
 
       expect(query1.isSupersetOf(query2)).toBe(false);
+    });
+
+    it('should return false for a wider time range with a span', () => {
+      const wider = new UnifiedQuery({
+        nodes: [
+          createEventQuery('front', {
+            start: new Date('2024-01-01'),
+            end: new Date('2024-01-31'),
+          }),
+        ],
+        span: createLastSpan(50),
+      });
+      const narrower = new UnifiedQuery({
+        nodes: [
+          createEventQuery('front', {
+            start: new Date('2024-01-10'),
+            end: new Date('2024-01-20'),
+          }),
+        ],
+        span: createLastSpan(50),
+      });
+
+      expect(wider.isSupersetOf(narrower)).toBe(false);
+    });
+
+    it('should return true for a wider time range without a span, even if the other query has one', () => {
+      const wider = new UnifiedQuery({
+        nodes: [
+          createEventQuery('front', {
+            start: new Date('2024-01-01'),
+            end: new Date('2024-01-31'),
+          }),
+        ],
+      });
+      const narrower = new UnifiedQuery({
+        nodes: [
+          createEventQuery('front', {
+            start: new Date('2024-01-10'),
+            end: new Date('2024-01-20'),
+          }),
+        ],
+        span: createLastSpan(50),
+      });
+
+      expect(wider.isSupersetOf(narrower)).toBe(true);
     });
 
     it('should return true when superset contains all nodes', () => {

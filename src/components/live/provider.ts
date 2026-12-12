@@ -62,7 +62,8 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
   public stateWatcher?: StateWatcherSubscriptionInterface;
 
   // The BASE camera ID (camera property may be a substream)
-  @property({ attribute: false })
+  // Note: The end-to-end tests find a camera's provider by this attribute.
+  @property({ attribute: 'target-id', reflect: true })
   public targetID?: string;
 
   @property({ attribute: false })

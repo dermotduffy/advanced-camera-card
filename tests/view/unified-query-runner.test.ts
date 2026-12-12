@@ -1,4 +1,4 @@
-import { assert, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import type { CameraManager } from '../../src/camera-manager/manager';
@@ -6,10 +6,19 @@ import type { FoldersManager } from '../../src/card-controller/folders/manager';
 import type { ConditionStateManagerReadonlyInterface } from '../../src/condition-trigger/conditions/types';
 import { QuerySource } from '../../src/query-source';
 import type { ViewItem, ViewMedia } from '../../src/view/item';
-import { UnifiedQuery } from '../../src/view/unified-query';
+import {
+  createLastSpan,
+  UnifiedQuery,
+  type QuerySpan,
+} from '../../src/view/unified-query';
 import { UnifiedQueryRunner } from '../../src/view/unified-query-runner';
 import { createFolder } from '../test-utils';
-import { createEventQuery, createFolderQuery, TestViewMedia } from './test-utils';
+import {
+  createEventQuery,
+  createFolderQuery,
+  createQuerySpan,
+  TestViewMedia,
+} from './test-utils';
 
 describe('UnifiedQueryRunner', () => {
   describe('execute', () => {
@@ -103,7 +112,7 @@ describe('UnifiedQueryRunner', () => {
         startTime: new Date('2026-11-30T09:45:00'),
       });
 
-      const execute = async (limit?: number): Promise<ViewItem[]> => {
+      const execute = async (span?: QuerySpan): Promise<ViewItem[]> => {
         const cameraManager = mock<CameraManager>();
         cameraManager.executeMediaQueries.mockResolvedValue([
           quietOld,
@@ -125,16 +134,16 @@ describe('UnifiedQueryRunner', () => {
               createEventQuery('quiet'),
               createFolderQuery('f1'),
             ],
-            limit,
+            span,
           }),
         );
       };
 
-      it('should keep the newest camera and folder items in aggregate up to the limit', async () => {
-        expect(await execute(2)).toEqual([folderNew, busyNew]);
+      it('should keep the last camera and folder items that fit in the span', async () => {
+        expect(await execute(createLastSpan(2))).toEqual([folderNew, busyNew]);
       });
 
-      it('should keep every item when there is no limit', async () => {
+      it('should keep every item without a span', async () => {
         expect(await execute()).toEqual([
           folderOld,
           quietOld,
@@ -147,9 +156,9 @@ describe('UnifiedQueryRunner', () => {
     });
 
     it.each([
-      ['with the limit', 2, { limit: 2 }],
-      ['without a limit', undefined, {}],
-    ])('should run every query %s', async (_name, limit, expected) => {
+      ['with the span', createLastSpan(2), { limit: 2 }],
+      ['without a span', undefined, {}],
+    ])('should run every query %s', async (_name, span, expected) => {
       const cameraManager = mock<CameraManager>();
       const foldersManager = mock<FoldersManager>();
 
@@ -164,7 +173,7 @@ describe('UnifiedQueryRunner', () => {
             createEventQuery('quiet'),
             createFolderQuery('f1'),
           ],
-          limit,
+          span,
         }),
       );
 
@@ -180,6 +189,96 @@ describe('UnifiedQueryRunner', () => {
         undefined,
         expect.anything(),
       );
+    });
+
+    describe('with a span from a sort key', () => {
+      const referenceTime = new Date('2026-12-01T10:00:00Z');
+      const span = createQuerySpan(referenceTime, { before: 2, after: 2 });
+      const createMedia = (id: string, startTime: string) =>
+        new TestViewMedia({ id, startTime: new Date(startTime) });
+      const createFolderMedia = (id: string, startTime: string) =>
+        new TestViewMedia({
+          id,
+          folder: createFolderQuery('f1').folder,
+          startTime: new Date(startTime),
+        });
+
+      it('should fetch the results before the reference, and those at or after it', async () => {
+        const cameraManager = mock<CameraManager>();
+        const foldersManager = mock<FoldersManager>();
+        const span = createQuerySpan(referenceTime, { before: 2, after: 3 });
+
+        await new UnifiedQueryRunner(
+          cameraManager,
+          foldersManager,
+          mock<ConditionStateManagerReadonlyInterface>(),
+        ).execute(
+          new UnifiedQuery({
+            nodes: [createEventQuery('camera'), createFolderQuery('f1')],
+            span,
+          }),
+          { allowCached: false },
+        );
+
+        const reference = { startTime: referenceTime, isFolder: false, id: null };
+        for (const request of [
+          { limit: 2, order: 'newest-first', cursor: reference },
+          {
+            limit: 3,
+            order: 'oldest-first',
+            cursor: { ...reference, inclusive: true },
+          },
+        ]) {
+          expect(cameraManager.executeMediaQueries).toHaveBeenCalledWith(
+            [{ ...createEventQuery('camera'), ...request }],
+            { allowCached: false },
+          );
+          expect(foldersManager.expandFolder).toHaveBeenCalledWith(
+            { ...createFolderQuery('f1'), ...request },
+            undefined,
+            { allowCached: false },
+          );
+        }
+      });
+
+      it('should keep the camera and folder items nearest the reference on each side', async () => {
+        const cameraManager = mock<CameraManager>();
+        cameraManager.executeMediaQueries.mockImplementation(async ([node]) =>
+          node.order === 'newest-first'
+            ? [
+                createMedia('camera-older', '2026-12-01T09:30:00Z'),
+                createMedia('camera-oldest', '2026-12-01T08:00:00Z'),
+              ]
+            : [
+                createMedia('camera-newer', '2026-12-01T10:30:00Z'),
+                createMedia('camera-newest', '2026-12-01T12:00:00Z'),
+              ],
+        );
+        const foldersManager = mock<FoldersManager>();
+        foldersManager.expandFolder.mockImplementation(async (node) =>
+          node.order === 'newest-first'
+            ? [createFolderMedia('folder-older', '2026-12-01T09:00:00Z')]
+            : [createFolderMedia('folder-newer', '2026-12-01T11:00:00Z')],
+        );
+
+        const results = await new UnifiedQueryRunner(
+          cameraManager,
+          foldersManager,
+          mock<ConditionStateManagerReadonlyInterface>(),
+        ).execute(
+          new UnifiedQuery({
+            nodes: [createEventQuery('camera'), createFolderQuery('f1')],
+            span,
+          }),
+        );
+
+        expect(results.map((item) => item.getID())).toEqual([
+          'folder-older',
+          'camera-older',
+          'camera-newer',
+          'folder-newer',
+        ]);
+      });
     });
 
     it('should handle empty query gracefully', async () => {
@@ -287,7 +386,7 @@ describe('UnifiedQueryRunner', () => {
     });
   });
 
-  describe('extend', () => {
+  describe('fetchChunk', () => {
     const createRunner = (
       cameraManager = mock<CameraManager>(),
       foldersManager = mock<FoldersManager>(),
@@ -315,57 +414,16 @@ describe('UnifiedQueryRunner', () => {
     const createCameraAndFolderQuery = (): UnifiedQuery =>
       new UnifiedQuery({ nodes: [createEventQuery('camera1'), folderQuery] });
 
-    it('should raise the limit by the chunk size and keep every query', async () => {
-      const cameraManager = mock<CameraManager>();
-      const older = createMedia('older', '2026-11-30T09:00:00');
-      cameraManager.executeMediaQueries.mockResolvedValue([older]);
-
-      const query = new UnifiedQuery({
-        nodes: [createEventQuery('camera1'), folderQuery],
-        limit: 50,
-      });
-      const result = await createRunner(cameraManager).extend(
-        query,
-        [shown],
-        'earlier',
-        20,
-      );
-
-      assert(result);
-      expect(result.results).toEqual([older, shown]);
-      expect(result.query.getLimit()).toBe(70);
-      expect(result.query.getNodes()).toEqual(query.getNodes());
-    });
-
-    it('should leave a query without a limit as it is', async () => {
-      const cameraManager = mock<CameraManager>();
-      cameraManager.executeMediaQueries.mockResolvedValue([
-        createMedia('older', '2026-11-30T09:00:00'),
-      ]);
-
-      const query = new UnifiedQuery({ nodes: [createEventQuery('camera1')] });
-      const result = await createRunner(cameraManager).extend(
-        query,
-        [shown],
-        'earlier',
-        20,
-      );
-
-      assert(result);
-      expect(result.query.getLimit()).toBeNull();
-      expect(result.query.getNodes()).toEqual(query.getNodes());
-    });
-
     it('should return null without results to continue from', async () => {
       const cameraManager = mock<CameraManager>();
       const foldersManager = mock<FoldersManager>();
 
       expect(
-        await createRunner(cameraManager, foldersManager).extend(
+        await createRunner(cameraManager, foldersManager).fetchChunk(
           createCameraAndFolderQuery(),
           [],
-          'earlier',
           1,
+          'before',
         ),
       ).toBeNull();
       expect(cameraManager.executeMediaQueries).not.toHaveBeenCalled();
@@ -373,21 +431,21 @@ describe('UnifiedQueryRunner', () => {
     });
 
     it.each([
-      ['earlier' as const, 'folder-item'],
-      ['later' as const, 'shown'],
+      ['before' as const, 'folder-item'],
+      ['after' as const, 'shown'],
     ])(
-      'should continue %s from the furthest item of any source, %s',
+      'should fetch the items %s the furthest item of any source, %s',
       async (direction, furthestID) => {
         const folderItem = createFolderMedia('folder-item', '2026-11-30T09:00:00');
         const furthest = furthestID === 'shown' ? shown : folderItem;
         const cameraManager = mock<CameraManager>();
         const foldersManager = mock<FoldersManager>();
 
-        await createRunner(cameraManager, foldersManager).extend(
+        await createRunner(cameraManager, foldersManager).fetchChunk(
           createCameraAndFolderQuery(),
           [folderItem, shown],
-          direction,
           1,
+          direction,
         );
 
         const cursor = {
@@ -409,39 +467,39 @@ describe('UnifiedQueryRunner', () => {
 
     it.each([
       [
-        'earlier' as const,
+        'before' as const,
         [createMedia('camera-older', '2026-11-30T09:30:00')],
         [
           createFolderMedia('folder-older', '2026-11-30T09:45:00'),
           createFolderMedia('folder-oldest', '2026-11-30T09:00:00'),
         ],
-        ['camera-older', 'folder-older', 'shown'],
+        ['folder-older', 'camera-older'],
       ],
       [
-        'later' as const,
+        'after' as const,
         [createMedia('camera-newer', '2026-11-30T10:30:00')],
         [
           createFolderMedia('folder-newer', '2026-11-30T10:15:00'),
           createFolderMedia('folder-newest', '2026-11-30T11:00:00'),
         ],
-        ['shown', 'folder-newer', 'camera-newer'],
+        ['folder-newer', 'camera-newer'],
       ],
     ])(
-      'should add the %s items nearest the furthest item, across sources',
+      'should fetch the nearest items %s the furthest item, across sources',
       async (direction, cameraItems, folderItems, expectedIDs) => {
         const cameraManager = mock<CameraManager>();
         cameraManager.executeMediaQueries.mockResolvedValue(cameraItems);
         const foldersManager = mock<FoldersManager>();
         foldersManager.expandFolder.mockResolvedValue(folderItems);
 
-        const result = await createRunner(cameraManager, foldersManager).extend(
+        const chunk = await createRunner(cameraManager, foldersManager).fetchChunk(
           createCameraAndFolderQuery(),
           [shown],
-          direction,
           2,
+          direction,
         );
 
-        expect(result?.results.map((item) => item.getID())).toEqual(expectedIDs);
+        expect(chunk?.map((item) => item.getID())).toEqual(expectedIDs);
       },
     );
 
@@ -452,11 +510,11 @@ describe('UnifiedQueryRunner', () => {
       foldersManager.expandFolder.mockResolvedValue([]);
 
       expect(
-        await createRunner(cameraManager, foldersManager).extend(
+        await createRunner(cameraManager, foldersManager).fetchChunk(
           createCameraAndFolderQuery(),
           [shown],
-          'earlier',
           1,
+          'before',
         ),
       ).toBeNull();
     });
@@ -471,29 +529,29 @@ describe('UnifiedQueryRunner', () => {
       foldersManager.expandFolder.mockResolvedValue(null);
 
       expect(
-        await createRunner(cameraManager, foldersManager).extend(
+        await createRunner(cameraManager, foldersManager).fetchChunk(
           new UnifiedQuery({ nodes: [node] }),
           [shown],
-          'earlier',
           1,
+          'before',
         ),
       ).toBeNull();
     });
 
     it.each([
-      ['earlier' as const, 'newest-first'],
-      ['later' as const, 'oldest-first'],
+      ['before' as const, 'newest-first'],
+      ['after' as const, 'oldest-first'],
     ])(
-      'should fetch a chunk %s than the furthest item from every source, %s',
+      'should fetch a chunk %s the furthest item from every source, %s',
       async (direction, order) => {
         const cameraManager = mock<CameraManager>();
         const foldersManager = mock<FoldersManager>();
 
-        await createRunner(cameraManager, foldersManager).extend(
+        await createRunner(cameraManager, foldersManager).fetchChunk(
           createCameraAndFolderQuery(),
           [shown],
-          direction,
           20,
+          direction,
           { allowCached: false },
         );
 
@@ -518,11 +576,11 @@ describe('UnifiedQueryRunner', () => {
       const foldersManager = mock<FoldersManager>();
       foldersManager.expandFolder.mockResolvedValue([olderUndated]);
 
-      const result = await createRunner(cameraManager, foldersManager).extend(
+      const chunk = await createRunner(cameraManager, foldersManager).fetchChunk(
         createCameraAndFolderQuery(),
         [undated],
-        'earlier',
         1,
+        'before',
       );
 
       const cursor = { startTime: null, isFolder: false, id: 'b-undated' };
@@ -535,7 +593,7 @@ describe('UnifiedQueryRunner', () => {
         undefined,
         expect.anything(),
       );
-      expect(result?.results).toEqual([olderUndated, undated]);
+      expect(chunk).toEqual([olderUndated]);
     });
   });
 });

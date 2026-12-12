@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  getItemsPastCursor,
-  getTimeRangePastCursor,
+  getItemsBeyondCursor,
+  getTimeRangeBeyondCursor,
   hasUnsupportedFilters,
   sortByKey,
   sortByKeyWithLimit,
@@ -190,7 +190,7 @@ describe('sortByKey', () => {
   });
 });
 
-describe('getItemsPastCursor', () => {
+describe('getItemsBeyondCursor', () => {
   const cursor = getSortKey(MIDDLE);
 
   it.each([
@@ -199,7 +199,12 @@ describe('getItemsPastCursor', () => {
   ])('should keep the items after the cursor, %s', (order, expected) => {
     expect(
       getNames(
-        getItemsPastCursor([NEWEST, UNDATED, MIDDLE, OLDEST], getSortKey, cursor, order),
+        getItemsBeyondCursor(
+          [NEWEST, UNDATED, MIDDLE, OLDEST],
+          getSortKey,
+          cursor,
+          order,
+        ),
       ),
     ).toEqual(expected);
   });
@@ -214,7 +219,9 @@ describe('getItemsPastCursor', () => {
       const c: Item = { name: 'c', startTime: TIME };
 
       expect(
-        getNames(getItemsPastCursor([c, a], getSortKey, { ...cursor, id: 'b' }, order)),
+        getNames(
+          getItemsBeyondCursor([c, a], getSortKey, { ...cursor, id: 'b' }, order),
+        ),
       ).toEqual(expected);
     },
   );
@@ -223,8 +230,57 @@ describe('getItemsPastCursor', () => {
     const moved: Item = { name: 'moved', startTime: NEWEST.startTime, id: 'middle' };
 
     expect(
-      getNames(getItemsPastCursor([moved], getSortKey, cursor, 'oldest-first')),
+      getNames(getItemsBeyondCursor([moved], getSortKey, cursor, 'oldest-first')),
     ).toEqual([]);
+  });
+
+  it.each([
+    ['newest-first' as const, ['undated', 'middle', 'oldest']],
+    ['oldest-first' as const, ['newest', 'middle']],
+  ])(
+    'should also keep the item with the ID of an inclusive cursor, %s',
+    (order, expected) => {
+      expect(
+        getNames(
+          getItemsBeyondCursor(
+            [NEWEST, UNDATED, MIDDLE, OLDEST],
+            getSortKey,
+            { ...cursor, inclusive: true },
+            order,
+          ),
+        ),
+      ).toEqual(expected);
+    },
+  );
+
+  it('should keep the item with the ID of an inclusive cursor among items that start at the same time', () => {
+    const a: Item = { name: 'a', startTime: TIME };
+    const b: Item = { name: 'b', startTime: TIME };
+    const c: Item = { name: 'c', startTime: TIME };
+
+    expect(
+      getNames(
+        getItemsBeyondCursor(
+          [c, a, b],
+          getSortKey,
+          { ...getSortKey(b), inclusive: true },
+          'oldest-first',
+        ),
+      ),
+    ).toEqual(['c', 'b']);
+  });
+
+  it('should keep only the items after an inclusive cursor when no item has its ID', () => {
+    expect(
+      getNames(
+        getItemsBeyondCursor(
+          [NEWEST, OLDEST],
+          getSortKey,
+          { ...cursor, inclusive: true },
+          'oldest-first',
+        ),
+      ),
+    ).toEqual(['newest']);
   });
 
   it('should keep an item without an ID after a cursor without an ID', () => {
@@ -232,7 +288,12 @@ describe('getItemsPastCursor', () => {
 
     expect(
       getNames(
-        getItemsPastCursor([newer], getSortKey, { ...cursor, id: null }, 'oldest-first'),
+        getItemsBeyondCursor(
+          [newer],
+          getSortKey,
+          { ...cursor, id: null },
+          'oldest-first',
+        ),
       ),
     ).toEqual(['newer']);
   });
@@ -248,7 +309,7 @@ describe('getItemsPastCursor', () => {
 
       expect(
         getNames(
-          getItemsPastCursor(
+          getItemsBeyondCursor(
             [OLDEST, c, a],
             getSortKey,
             { startTime: null, isFolder: false, id: 'b-undated' },
@@ -260,37 +321,37 @@ describe('getItemsPastCursor', () => {
   );
 });
 
-describe('getTimeRangePastCursor', () => {
+describe('getTimeRangeBeyondCursor', () => {
   const cursorTime = new Date('2026-11-30T10:00:00.400');
   const cursor: SortKey = { startTime: cursorTime, isFolder: false, id: 'cursor' };
   const start = new Date('2026-11-01T00:00:00');
   const end = new Date('2026-12-01T00:00:00');
 
   it('should keep the time range of a query without a cursor', () => {
-    expect(getTimeRangePastCursor({ start, end })).toEqual({ start, end });
+    expect(getTimeRangeBeyondCursor({ start, end })).toEqual({ start, end });
   });
 
   it.each([
     ['newest-first' as const, { start, end: cursorTime }],
     ['oldest-first' as const, { start: cursorTime, end }],
   ])('should narrow the time range to the cursor, %s', (order, expected) => {
-    expect(getTimeRangePastCursor({ start, end, order, cursor })).toEqual(expected);
+    expect(getTimeRangeBeyondCursor({ start, end, order, cursor })).toEqual(expected);
   });
 
   it('should narrow the time range to the cursor, newest-first by default', () => {
-    expect(getTimeRangePastCursor({ cursor })).toEqual({ end: cursorTime });
+    expect(getTimeRangeBeyondCursor({ cursor })).toEqual({ end: cursorTime });
   });
 
   it.each([
     ['newest-first' as const, { end: new Date('2026-11-30T10:00:00.300') }],
     ['oldest-first' as const, { start: new Date('2026-11-30T10:00:00.500') }],
   ])('should keep a start or end already closer to the cursor, %s', (order, range) => {
-    expect(getTimeRangePastCursor({ ...range, order, cursor })).toEqual(range);
+    expect(getTimeRangeBeyondCursor({ ...range, order, cursor })).toEqual(range);
   });
 
   it('should return null for a cursor without a start time, newest-first', () => {
     expect(
-      getTimeRangePastCursor({
+      getTimeRangeBeyondCursor({
         start,
         end,
         order: 'newest-first',
@@ -301,7 +362,7 @@ describe('getTimeRangePastCursor', () => {
 
   it('should keep the time range for a cursor without a start time, oldest-first', () => {
     expect(
-      getTimeRangePastCursor({
+      getTimeRangeBeyondCursor({
         start,
         end,
         order: 'oldest-first',

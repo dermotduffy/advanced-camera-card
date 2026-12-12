@@ -8,6 +8,7 @@ import {
 import type { MicrophoneState } from '../../src/card-controller/types';
 import { createConfig } from '../config/test-utils';
 import { createCardAPI } from '../test-utils';
+import { createPromiseWithResolvers } from '../utils/test-utils';
 
 const navigatorMock: Navigator = {
   ...mock<Navigator>(),
@@ -46,24 +47,6 @@ describe('MicrophoneManager', () => {
 
   // Streams from `createMockStream` carry exactly one track.
   const getTrack = (stream: MediaStream): MediaStreamTrack => stream.getTracks()[0];
-
-  const createDeferredStream = (): {
-    promise: Promise<MediaStream>;
-    resolve: (stream: MediaStream) => void;
-    reject: (error: Error) => void;
-  } => {
-    let resolveStream: ((stream: MediaStream) => void) | null = null;
-    let rejectStream: ((error: Error) => void) | null = null;
-    const promise = new Promise<MediaStream>((resolve, reject) => {
-      resolveStream = resolve;
-      rejectStream = reject;
-    });
-    return {
-      promise,
-      resolve: (stream: MediaStream) => resolveStream?.(stream),
-      reject: (error: Error) => rejectStream?.(error),
-    };
-  };
 
   it('should be muted on creation', () => {
     const manager = new MicrophoneManager(createCardAPI());
@@ -534,7 +517,7 @@ describe('MicrophoneManager', () => {
       const api = createCardAPI();
       const manager = new MicrophoneManager(api);
       const stream = createMockStream();
-      const deferred = createDeferredStream();
+      const deferred = createPromiseWithResolvers<MediaStream>();
       vi.mocked(navigatorMock.mediaDevices.getUserMedia).mockReturnValue(
         deferred.promise,
       );
@@ -552,7 +535,7 @@ describe('MicrophoneManager', () => {
       const api = createCardAPI();
       const manager = new MicrophoneManager(api);
       const stream = createMockStream();
-      const deferred = createDeferredStream();
+      const deferred = createPromiseWithResolvers<MediaStream>();
       vi.mocked(navigatorMock.mediaDevices.getUserMedia).mockReturnValue(
         deferred.promise,
       );
@@ -572,7 +555,7 @@ describe('MicrophoneManager', () => {
       const manager = new MicrophoneManager(api);
       const held = createMockStream();
       const late = createMockStream();
-      const deferred = createDeferredStream();
+      const deferred = createPromiseWithResolvers<MediaStream>();
       vi.mocked(navigatorMock.mediaDevices.getUserMedia)
         .mockResolvedValueOnce(held)
         .mockReturnValueOnce(deferred.promise);
@@ -597,8 +580,8 @@ describe('MicrophoneManager', () => {
       const manager = new MicrophoneManager(api);
       const streamA = createMockStream();
       const streamB = createMockStream();
-      const deferredA = createDeferredStream();
-      const deferredB = createDeferredStream();
+      const deferredA = createPromiseWithResolvers<MediaStream>();
+      const deferredB = createPromiseWithResolvers<MediaStream>();
       vi.mocked(navigatorMock.mediaDevices.getUserMedia)
         .mockReturnValueOnce(deferredA.promise)
         .mockReturnValueOnce(deferredB.promise);
@@ -622,8 +605,8 @@ describe('MicrophoneManager', () => {
       const api = createCardAPI();
       const manager = new MicrophoneManager(api);
       const streamB = createMockStream();
-      const deferredA = createDeferredStream();
-      const deferredB = createDeferredStream();
+      const deferredA = createPromiseWithResolvers<MediaStream>();
+      const deferredB = createPromiseWithResolvers<MediaStream>();
       vi.mocked(navigatorMock.mediaDevices.getUserMedia)
         .mockReturnValueOnce(deferredA.promise)
         .mockReturnValueOnce(deferredB.promise);

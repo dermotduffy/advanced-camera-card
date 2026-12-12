@@ -5,7 +5,7 @@ import type { CameraManager } from '../../src/camera-manager/manager';
 import type { CameraManagerStore } from '../../src/camera-manager/store';
 import type { FoldersManager } from '../../src/card-controller/folders/manager';
 import { QuerySource } from '../../src/query-source';
-import { UnifiedQuery } from '../../src/view/unified-query';
+import { createLastSpan, UnifiedQuery } from '../../src/view/unified-query';
 import { UnifiedQueryBuilder } from '../../src/view/unified-query-builder';
 import { UnifiedQueryTransformer } from '../../src/view/unified-query-transformer';
 import { createCapabilities } from '../camera-manager/test-utils';
@@ -28,24 +28,24 @@ const createMocks = () => {
 };
 
 describe('UnifiedQueryTransformer', () => {
-  describe('stripTimeRangeAndLimit', () => {
-    it('should remove the time range from camera queries and the limit from the query', () => {
+  describe('stripTimeRangeAndSpan', () => {
+    it('should remove the time range from camera queries and the span from the query', () => {
       const { cameraManager, foldersManager } = createMocks();
       const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
       const query = builder.buildClipsQuery(new Set(['camera.office']), {
         start: new Date('2024-01-01'),
         end: new Date('2024-01-02'),
-        limit: 10,
+        span: createLastSpan(10),
       });
       assert(query);
 
-      const stripped = UnifiedQueryTransformer.stripTimeRangeAndLimit(query);
+      const stripped = UnifiedQueryTransformer.stripTimeRangeAndSpan(query);
       const node = stripped.getNodes()[0];
       assert(isEventQuery(node));
 
       expect(node).not.toHaveProperty('start');
       expect(node).not.toHaveProperty('end');
-      expect(stripped.getLimit()).toBeNull();
+      expect(stripped.getSpan()).toBeNull();
       expect(node.cameraIDs).toEqual(new Set(['camera.office']));
     });
 
@@ -63,7 +63,7 @@ describe('UnifiedQueryTransformer', () => {
         ],
       });
 
-      const stripped = UnifiedQueryTransformer.stripTimeRangeAndLimit(query);
+      const stripped = UnifiedQueryTransformer.stripTimeRangeAndSpan(query);
 
       expect(stripped.getNodes()).toEqual([
         { source: QuerySource.Folder, folder, path: [{}] },
@@ -72,10 +72,12 @@ describe('UnifiedQueryTransformer', () => {
   });
 
   describe('rebuildQuery', () => {
-    it('should apply a time range to camera queries and keep the limit', () => {
+    it('should apply a time range to camera queries and keep the span', () => {
       const { cameraManager, foldersManager } = createMocks();
       const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
-      const query = builder.buildClipsQuery(new Set(['camera.office']), { limit: 100 });
+      const query = builder.buildClipsQuery(new Set(['camera.office']), {
+        span: createLastSpan(100),
+      });
       assert(query);
 
       const start = new Date('2024-06-01');
@@ -87,7 +89,7 @@ describe('UnifiedQueryTransformer', () => {
       assert(isEventQuery(node));
       expect(node.start).toEqual(start);
       expect(node.end).toEqual(end);
-      expect(rebuilt.getLimit()).toBe(100);
+      expect(rebuilt.getSpan()).toEqual(createLastSpan(100));
     });
 
     it('should apply a time range to folder queries', () => {

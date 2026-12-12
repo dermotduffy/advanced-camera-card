@@ -30,9 +30,9 @@ export interface LimitedDataQuery {
   // Whether the limit keeps the media that start newest (the default) or oldest.
   order: QueryOrder;
 
-  // An engine returns only the results that come after this key in `order`
+  // An engine returns only the results that come after this cursor in `order`
   // (e.g. the key of the last result on the previous page).
-  cursor: SortKey;
+  cursor: QueryCursor;
 }
 
 // A query as an engine receives it: what, and optionally how much, to fetch.
@@ -96,6 +96,12 @@ export interface SortKey {
   id: string | null;
 }
 
+export interface QueryCursor extends SortKey {
+  // An engine also returns the result with the same ID as the cursor, when the
+  // cursor has an ID.
+  inclusive?: boolean;
+}
+
 /**
  * Sort items oldest first, keeping only the first of items with the same ID.
  */
@@ -113,20 +119,18 @@ export const sortByKey = <T>(items: T[], getSortKey: (item: T) => SortKey): T[] 
   ).map(({ item }) => item);
 
 /**
- * Keep the items that come after `cursor` in `order`.
+ * Keep the items that come after `cursor` in `order`, and the item with the
+ * same ID as an inclusive cursor.
  */
-export const getItemsPastCursor = <T>(
+export const getItemsBeyondCursor = <T>(
   items: T[],
   getSortKey: (item: T) => SortKey,
-  cursor: SortKey,
+  cursor: QueryCursor,
   order: QueryOrder,
 ): T[] => {
-  const entries = items
-    .map((item) => ({ key: getSortKey(item), item }))
-    // Drop the item that the cursor was taken from: it does not come after the
-    // cursor (by definition), and `sortByKey` would drop one of the two as they
-    // share an ID.
-    .filter(({ key }) => cursor.id === null || key.id !== cursor.id);
+  const isAtCursor = (key: SortKey): boolean =>
+    cursor.id !== null && key.id === cursor.id;
+  const entries = items.map((item) => ({ key: getSortKey(item), item }));
 
   // Sort the cursor itself (not the item) in with the items to find where it
   // falls: the cursor is taken from a result of an earlier fetch, which `items`
@@ -134,22 +138,32 @@ export const getItemsPastCursor = <T>(
   // the cursor for the next page of a folder, and as each source is fetched
   // separately, the clip is not in `items`).
   const cursorEntry = { key: cursor };
-  const sorted = sortByKey([...entries, cursorEntry], (entry) => entry.key);
+
+  // `sortByKey` keeps only one of two entries with the same ID, so the item with
+  // the cursor's ID stays out of the sort.
+  const sorted = sortByKey(
+    [...entries.filter(({ key }) => !isAtCursor(key)), cursorEntry],
+    (entry) => entry.key,
+  );
   const cursorIndex = sorted.indexOf(cursorEntry);
-  const past = new Set(
+  const beyond = new Set(
     order === 'oldest-first'
       ? sorted.slice(cursorIndex + 1)
       : sorted.slice(0, cursorIndex),
   );
 
-  return entries.filter((entry) => past.has(entry)).map(({ item }) => item);
+  return entries
+    .filter(
+      (entry) => beyond.has(entry) || (!!cursor.inclusive && isAtCursor(entry.key)),
+    )
+    .map(({ item }) => item);
 };
 
 /**
  * The time range of the results of `query` that may come after its cursor, or
  * null when no result with a start time comes after the cursor.
  */
-export const getTimeRangePastCursor = (
+export const getTimeRangeBeyondCursor = (
   query: Partial<TimeBasedDataQuery> & Partial<LimitedDataQuery>,
 ): PartialDateRange | null => {
   const range = { start: query.start, end: query.end };

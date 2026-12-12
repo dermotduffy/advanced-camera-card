@@ -13,7 +13,7 @@ interface RebuildOptions {
  * CameraManager).
  */
 export class UnifiedQueryTransformer {
-  static stripTimeRangeAndLimit(query: UnifiedQuery): UnifiedQuery {
+  static stripTimeRangeAndSpan(query: UnifiedQuery): UnifiedQuery {
     return query
       .mapNodes((node) => {
         const stripped = { ...node };
@@ -21,7 +21,7 @@ export class UnifiedQueryTransformer {
         delete stripped.end;
         return stripped;
       })
-      .cloneWithLimit(null);
+      .cloneWithSpan(null);
   }
 
   static rebuildQuery(query: UnifiedQuery, options: RebuildOptions): UnifiedQuery {

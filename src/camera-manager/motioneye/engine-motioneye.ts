@@ -29,8 +29,8 @@ import type { BrowseMediaTargetConfig } from '../../ha/browse-media/walker';
 import { isMediaWithinDates } from '../../ha/browse-media/within-dates';
 import type { HomeAssistant } from '../../ha/types';
 import {
-  getItemsPastCursor,
-  getTimeRangePastCursor,
+  getItemsBeyondCursor,
+  getTimeRangeBeyondCursor,
   hasUnsupportedFilters,
   sortByKeyWithLimit,
   type Limited,
@@ -146,11 +146,10 @@ export class MotionEyeCameraManagerEngine extends BrowseMediaCameraManagerEngine
         return null;
       }
     }
+
     return {
       cameraID: cameraID,
       startTime,
-      // MotionEye only has start times, the event is effectively a 'point'
-      endTime: startTime,
     };
   }
 
@@ -276,7 +275,7 @@ export class MotionEyeCameraManagerEngine extends BrowseMediaCameraManagerEngine
     query: Limited<EventQuery>,
     engineOptions?: EngineOptions,
   ): Promise<EventQueryResultsMap | null> {
-    const range = getTimeRangePastCursor(query);
+    const range = getTimeRangeBeyondCursor(query);
     if (hasUnsupportedFilters(query) || !range) {
       return null;
     }
@@ -336,7 +335,7 @@ export class MotionEyeCameraManagerEngine extends BrowseMediaCameraManagerEngine
           isMediaWithinDates(media, perCameraQuery.start, perCameraQuery.end),
         ...(cursor && {
           childrenFilter: (files: RichBrowseMedia<BrowseMediaMetadata>[]) =>
-            getItemsPastCursor(files, getBrowseMediaSortKey, cursor, order),
+            getItemsBeyondCursor(files, getBrowseMediaSortKey, cursor, order),
         }),
       };
       const openingOrder = createOpeningOrder(perCameraQuery);
