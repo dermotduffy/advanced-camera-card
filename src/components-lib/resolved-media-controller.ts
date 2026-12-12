@@ -1,6 +1,6 @@
 import type { ReactiveController, ReactiveControllerHost } from 'lit';
 
-import { resolveMedia, type ResolvedMediaCache } from '../ha/resolved-media.js';
+import { resolveMedia } from '../ha/resolved-media.js';
 import type { HomeAssistant, ResolvedMedia } from '../ha/types.js';
 import { Generation } from '../utils/concurrency/generation.js';
 
@@ -10,10 +10,6 @@ interface ResolvedMediaControllerOptions {
   // The media content ID to resolve, or `null` when there is nothing to resolve
   // (e.g. the host is not yet showing this media).
   contentID?: string | null;
-
-  // Where to record the resolved media, for whatever else acts on the media
-  // being shown (e.g. a download).
-  cache?: ResolvedMediaCache | null;
 }
 
 /**
@@ -25,9 +21,8 @@ export class ResolvedMediaController implements ReactiveController {
 
   private _value: ResolvedMedia | null = null;
 
-  // Inputs of the last request.
+  // Content ID of the last request.
   private _targetContentID: string | null = null;
-  private _targetCache: ResolvedMediaCache | null = null;
 
   private _requestGeneration = new Generation();
 
@@ -47,11 +42,10 @@ export class ResolvedMediaController implements ReactiveController {
     this._requestGeneration.invalidate();
     this._value = null;
     this._targetContentID = null;
-    this._targetCache = null;
   }
 
   public async hostUpdate(): Promise<void> {
-    const { hass, contentID, cache } = this._getOptionsCallback();
+    const { hass, contentID } = this._getOptionsCallback();
 
     if (!hass || !contentID) {
       // Invalidate any in-flight request so a stale result cannot repopulate
@@ -59,29 +53,18 @@ export class ResolvedMediaController implements ReactiveController {
       this._requestGeneration.invalidate();
       this._value = null;
       this._targetContentID = null;
-      this._targetCache = null;
       return;
     }
 
-    const targetCache = cache ?? null;
-    if (contentID === this._targetContentID && targetCache === this._targetCache) {
+    if (contentID === this._targetContentID) {
       return;
     }
 
     this._targetContentID = contentID;
-    this._targetCache = targetCache;
     this._value = null;
 
-    // Always resolve afresh rather than play what the cache holds: a resolved
-    // URL is only good for a while (Home Assistant signs it for a limited
-    // time), and for some media sources only until other media is resolved
-    // (e.g. Reolink allows one playback per NVR/hub, and each resolution starts
-    // a new one).
     const requestID = this._requestGeneration.next();
-    const resolved = await resolveMedia(hass, contentID, {
-      cache: targetCache,
-      allowCached: false,
-    });
+    const resolved = await resolveMedia(hass, contentID);
     if (!this._requestGeneration.isCurrent(requestID)) {
       return;
     }

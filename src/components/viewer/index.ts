@@ -13,7 +13,6 @@ import type { ViewItemManager } from '../../card-controller/view/item-manager.js
 import type { ViewManagerEpoch } from '../../card-controller/view/types.js';
 import type { CardWideConfig } from '../../config/schema/types.js';
 import type { ViewerConfig } from '../../config/schema/viewer.js';
-import type { ResolvedMediaCache } from '../../ha/resolved-media.js';
 import type { HomeAssistant } from '../../ha/types.js';
 
 import '../../patches/ha-hls-player.js';
@@ -44,9 +43,6 @@ export class AdvancedCameraCardViewer extends LitElement {
 
   @property({ attribute: false })
   public viewerConfig?: ViewerConfig;
-
-  @property({ attribute: false })
-  public resolvedMediaCache?: ResolvedMediaCache;
 
   @property({ attribute: false })
   public cameraManager?: CameraManager;
@@ -97,7 +93,6 @@ export class AdvancedCameraCardViewer extends LitElement {
       .hass=${this.hass}
       .viewManagerEpoch=${this.viewManagerEpoch}
       .viewerConfig=${this.viewerConfig}
-      .resolvedMediaCache=${this.resolvedMediaCache}
       .cameraManager=${this.cameraManager}
       .cardWideConfig=${this.cardWideConfig}
       .viewItemManager=${this.viewItemManager}

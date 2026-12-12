@@ -6,7 +6,6 @@ import { DeviceRegistryManager } from '../ha/registry/device';
 import { DeviceCache } from '../ha/registry/device/types';
 import { EntityRegistryManagerLive } from '../ha/registry/entity';
 import { EntityCache, type EntityRegistryManager } from '../ha/registry/entity/types';
-import { ResolvedMediaCache } from '../ha/resolved-media';
 import type { LovelaceCardEditor } from '../ha/types';
 import { getDiagnostics, type Diagnostics } from '../utils/diagnostics';
 import { ActionsManager } from './actions/actions-manager';
@@ -113,7 +112,6 @@ export class CardController
   // be created first).
   private _deviceRegistryManager = new DeviceRegistryManager(new DeviceCache());
   private _entityRegistryManager = new EntityRegistryManagerLive(new EntityCache());
-  private _resolvedMediaCache = new ResolvedMediaCache();
   private _templateManager = new TemplateManager();
 
   private _actionsManager = new ActionsManager(this);
@@ -315,10 +313,6 @@ export class CardController
 
   public getQueryStringManager(): QueryStringManager {
     return this._queryStringManager;
-  }
-
-  public getResolvedMediaCache(): ResolvedMediaCache {
-    return this._resolvedMediaCache;
   }
 
   public getStatusBarItemManager(): StatusBarItemManager {

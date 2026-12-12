@@ -33,7 +33,6 @@ import {
 import { BrowseMediaWalker } from '../../../src/ha/browse-media/walker';
 import type { DeviceRegistryManager } from '../../../src/ha/registry/device';
 import type { EntityRegistryManager } from '../../../src/ha/registry/entity/types';
-import { ResolvedMediaCache } from '../../../src/ha/resolved-media';
 import { homeAssistantWSRequest } from '../../../src/ha/ws-request';
 import { QuerySource } from '../../../src/query-source';
 import { createCameraConfig } from '../../config/test-utils';
@@ -200,7 +199,6 @@ const createEngine = (options?: {
     mock<DeviceRegistryManager>(),
     createHASSManager(),
     options?.browseMediaManager ?? new BrowseMediaWalker(),
-    new ResolvedMediaCache(),
     new CameraManagerRequestCache(),
   );
 };

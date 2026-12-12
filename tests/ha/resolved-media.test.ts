@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ResolvedMediaCache, resolveMedia } from '../../src/ha/resolved-media';
+import { resolveMedia } from '../../src/ha/resolved-media';
 import { resolvedMediaSchema, type ResolvedMedia } from '../../src/ha/types';
 import { homeAssistantWSRequest } from '../../src/ha/ws-request';
 import { errorToConsole } from '../../src/utils/basic';
@@ -15,23 +15,6 @@ vi.mock('../../src/utils/basic', async (importOriginal) => ({
   errorToConsole: vi.fn(),
 }));
 
-describe('ResolvedMediaCache', () => {
-  it('should store and retrieve values', () => {
-    const cache = new ResolvedMediaCache();
-    const key = 'media-id';
-    const resolvedMedia = {
-      id: key,
-      title: 'Test Media',
-      mime_type: 'video/mp4',
-      url: 'http://media',
-      media_content_type: 'video',
-      media_content_id: key,
-    };
-    cache.set(key, resolvedMedia);
-    expect(cache.get(key)).toBe(resolvedMedia);
-  });
-});
-
 describe('resolveMedia', () => {
   const mediaContentID = 'media-123';
   const resolvedMedia: ResolvedMedia = {
@@ -43,20 +26,11 @@ describe('resolveMedia', () => {
     vi.clearAllMocks();
   });
 
-  it('returns cached value if present', async () => {
-    const cache = new ResolvedMediaCache();
-    cache.set(mediaContentID, resolvedMedia);
-    const result = await resolveMedia(createHASS(), mediaContentID, { cache });
-    expect(result).toBe(resolvedMedia);
-    expect(homeAssistantWSRequest).not.toHaveBeenCalled();
-  });
-
-  it('fetches and caches value if not present in cache', async () => {
+  it('should resolve the media with Home Assistant', async () => {
     vi.mocked(homeAssistantWSRequest).mockResolvedValueOnce(resolvedMedia);
 
     const hass = createHASS();
-    const cache = new ResolvedMediaCache();
-    const result = await resolveMedia(hass, mediaContentID, { cache });
+    const result = await resolveMedia(hass, mediaContentID);
 
     expect(homeAssistantWSRequest).toHaveBeenCalledWith(
       hass,
@@ -67,49 +41,28 @@ describe('resolveMedia', () => {
       }),
     );
     expect(result).toEqual(resolvedMedia);
-    expect(cache.get(mediaContentID)).toEqual(resolvedMedia);
   });
 
-  it('fetches rather than returning a cached value when not allowed to', async () => {
+  it('should ask Home Assistant again when the same media is resolved again', async () => {
     const freshResolvedMedia: ResolvedMedia = {
       mime_type: 'video/mp4',
       url: 'http://fresh-media',
     };
-    vi.mocked(homeAssistantWSRequest).mockResolvedValueOnce(freshResolvedMedia);
+    vi.mocked(homeAssistantWSRequest)
+      .mockResolvedValueOnce(resolvedMedia)
+      .mockResolvedValueOnce(freshResolvedMedia);
 
-    const cache = new ResolvedMediaCache();
-    cache.set(mediaContentID, resolvedMedia);
-
-    const result = await resolveMedia(createHASS(), mediaContentID, {
-      cache,
-      allowCached: false,
-    });
-
-    expect(result).toBe(freshResolvedMedia);
-    expect(cache.get(mediaContentID)).toBe(freshResolvedMedia);
+    const hass = createHASS();
+    expect(await resolveMedia(hass, mediaContentID)).toBe(resolvedMedia);
+    expect(await resolveMedia(hass, mediaContentID)).toBe(freshResolvedMedia);
+    expect(homeAssistantWSRequest).toHaveBeenCalledTimes(2);
   });
 
-  it('returns null and logs error if request fails', async () => {
+  it('should return null and log the error when the request fails', async () => {
     const error = new Error('fail');
     vi.mocked(homeAssistantWSRequest).mockRejectedValueOnce(error);
 
-    const cache = new ResolvedMediaCache();
-    const result = await resolveMedia(createHASS(), mediaContentID, { cache });
-    expect(result).toBeNull();
+    expect(await resolveMedia(createHASS(), mediaContentID)).toBeNull();
     expect(errorToConsole).toHaveBeenCalledWith(error);
-  });
-
-  it('does not cache null results', async () => {
-    vi.mocked(homeAssistantWSRequest).mockResolvedValueOnce(null);
-    const cache = new ResolvedMediaCache();
-    const result = await resolveMedia(createHASS(), mediaContentID, { cache });
-    expect(result).toBeNull();
-    expect(cache.get(mediaContentID)).toBeNull();
-  });
-
-  it('works without cache argument', async () => {
-    vi.mocked(homeAssistantWSRequest).mockResolvedValueOnce(resolvedMedia);
-    const result = await resolveMedia(createHASS(), mediaContentID);
-    expect(result).toEqual(resolvedMedia);
   });
 });

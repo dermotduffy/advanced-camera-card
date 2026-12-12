@@ -9,6 +9,7 @@ import {
   EVENT_TIME_OLDER,
   mountCardWithFrigate,
 } from '../../browser/fake-frigate';
+import { CLIP_FIXTURE_FILENAME, createFixtureURL } from '../../browser/fixtures';
 import type { MountedCard } from '../../browser/mounted-card';
 import { createFailingMediaURL, useTestMedia } from '../../browser/test-media';
 import {
@@ -32,6 +33,11 @@ const EVENTS = [
 // What the status bar calls a media failure, which is where the viewer shows
 // the issue: the media it cannot show is still on screen behind the carousel.
 const MEDIA_ISSUE_TITLE = 'Media unavailable';
+
+// The URLs Home Assistant hands out the first and second time it resolves the
+// same clip.
+const RESOLVED_CLIP_URL_1 = `${createFixtureURL(CLIP_FIXTURE_FILENAME)}?resolution=1`;
+const RESOLVED_CLIP_URL_2 = `${createFixtureURL(CLIP_FIXTURE_FILENAME)}?resolution=2`;
 
 // The thumbnail carousel sits in a drawer by default, which is harder to click.
 const CONFIG_THUMBNAILS_BELOW: PartialAdvancedCameraCardConfig = {
@@ -155,6 +161,29 @@ describe('AdvancedCameraCardViewerCarousel', () => {
       'media-source://frigate/frigate/event/clips/office/older',
       'media-source://frigate/frigate/event/clips/office/newer',
     ]);
+  });
+
+  it('should resolve media afresh when it is re-opened', async () => {
+    const { card, frigate } = await mountCardWithFrigate(EVENTS, {
+      view: { default: 'clips' },
+      // The clips button is hidden by default.
+      menu: { style: 'outside', buttons: { clips: { enabled: true } } },
+    });
+
+    frigate.setMediaURL('newer', 'clips', RESOLVED_CLIP_URL_1);
+
+    await waitForThumbnails(card, EVENTS.length);
+    await clickThumbnail(card.card, 0);
+    await waitForMediaViewerMedia(card, RESOLVED_CLIP_URL_1);
+    await card.clickControl('Clips gallery');
+    await waitForThumbnails(card, EVENTS.length);
+
+    // Home Assistant may revoke a URL it handed out before, so media opened
+    // again must resolve a fresh URL.
+    frigate.setMediaURL('newer', 'clips', RESOLVED_CLIP_URL_2);
+    await clickThumbnail(card.card, 0);
+
+    await waitForMediaViewerMedia(card, RESOLVED_CLIP_URL_2);
   });
 
   it('should show the media selected in the thumbnail carousel', async () => {
@@ -356,6 +385,34 @@ describe('AdvancedCameraCardViewerCarousel', () => {
       const player = deepQuery(card.card, 'video');
       return player && player !== failedPlayer ? player : null;
     }, 'the clip player being rebuilt');
+  });
+
+  it('should resolve a failed clip afresh when the retry control is used', async () => {
+    vi.useFakeTimers();
+
+    const { card, frigate } = await mountCardWithFrigate(EVENTS, {
+      // Automatic retries switched off, so the control below is the only one.
+      view: { default: 'clips', issues: { retry_seconds: 0 } },
+      status_bar: { style: 'outside' },
+    });
+    frigate.setMediaURL('newer', 'clips', createFailingMediaURL());
+
+    await waitForThumbnails(card, EVENTS.length);
+    await clickThumbnail(card.card, 0);
+    await card.waitForSelector('video');
+    await card.advanceSeconds(MEDIA_LOADING_TIMEOUT_SECONDS);
+    await card.waitForRender(
+      () => getStatusBarItem(card.card, MEDIA_ISSUE_TITLE),
+      `the ${MEDIA_ISSUE_TITLE} issue being reported`,
+    );
+
+    // Home Assistant may revoke a URL it handed out before, so media opened
+    // again must resolve a fresh URL.
+    frigate.setMediaURL('newer', 'clips', RESOLVED_CLIP_URL_2);
+    await card.clickControl(MEDIA_ISSUE_TITLE);
+    await card.clickControl('Retry');
+
+    await waitForMediaViewerMedia(card, RESOLVED_CLIP_URL_2);
   });
 
   it('should return to the gallery from the viewer', async () => {

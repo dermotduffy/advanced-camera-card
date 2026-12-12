@@ -22,7 +22,6 @@ import { MediaLoadedInfoSinkController } from '../../components-lib/media-loaded
 import type { TransitionEffect } from '../../config/schema/common/transition-effect.js';
 import { configDefaults, type CardWideConfig } from '../../config/schema/types.js';
 import type { ViewerConfig } from '../../config/schema/viewer.js';
-import type { ResolvedMediaCache } from '../../ha/resolved-media.js';
 import type { HomeAssistant } from '../../ha/types.js';
 import { localize } from '../../localize/localize.js';
 
@@ -75,9 +74,6 @@ export class AdvancedCameraCardViewerCarousel extends LitElement {
   // semantically different).
   @property({ attribute: false, hasChanged: contentsChanged })
   public viewerConfig?: ViewerConfig;
-
-  @property({ attribute: false })
-  public resolvedMediaCache?: ResolvedMediaCache;
 
   @property({ attribute: false })
   public cardWideConfig?: CardWideConfig;
@@ -500,7 +496,6 @@ export class AdvancedCameraCardViewerCarousel extends LitElement {
           .viewManagerEpoch=${this.viewManagerEpoch}
           .media=${media}
           .viewerConfig=${this.viewerConfig}
-          .resolvedMediaCache=${this.resolvedMediaCache}
           .cameraManager=${this.cameraManager}
           .cardWideConfig=${this.cardWideConfig}
           .viewItemManager=${this.viewItemManager}

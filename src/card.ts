@@ -492,7 +492,6 @@ export class AdvancedCameraCard extends LitElement {
               .foldersManager=${this._controller.getFoldersManager()}
               .viewItemManager=${this._controller.getViewItemManager()}
               .preservedFrameManager=${this._controller.getPreservedFrameManager()}
-              .resolvedMediaCache=${this._controller.getResolvedMediaCache()}
               .config=${this._controller.getConfigManager().getConfig()}
               .cardWideConfig=${this._controller.getConfigManager().getCardWideConfig()}
               .rawConfig=${this._controller.getConfigManager().getRawConfig()}
