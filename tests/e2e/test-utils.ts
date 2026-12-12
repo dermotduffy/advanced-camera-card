@@ -95,6 +95,30 @@ export const showCard = async (
 };
 
 /**
+ * Get an entity's state from the page's Home Assistant connection.
+ */
+export const getEntityState = async (
+  page: Page,
+  entity: string,
+): Promise<string | null> =>
+  await page.evaluate((entity: string) => {
+    const hasHASS = (
+      element: Element | null,
+    ): element is Element & { hass: HomeAssistant } => !!element && 'hass' in element;
+
+    const element = document.querySelector('home-assistant');
+    return hasHASS(element) ? element.hass.states[entity]?.state ?? null : null;
+  }, entity);
+
+/**
+ * Find a submenu's button in the card by its icon.
+ */
+export const getSubmenuButton = (card: Locator, icon: string): Locator =>
+  card
+    .locator('advanced-camera-card-submenu-button')
+    .filter({ has: card.page().locator(`ha-icon[icon="${icon}"]`) });
+
+/**
  * Extend the current test's time limit by `seconds`, for a wait that would
  * otherwise use up most of the default test timeout (30s).
  */

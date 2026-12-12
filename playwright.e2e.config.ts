@@ -53,6 +53,22 @@ export default defineConfig({
     video: {
       mode: process.env.E2E_RECORD ? 'on' : 'retain-on-failure',
       size: VIEWPORT,
+      show: {
+        actions: {
+          cursor: 'pointer',
+
+          // Playwright moves its cursor for the first 400ms of this pause,
+          // leaving 300ms before each click.
+          duration: 700,
+          style: {
+            // Playwright draws a red dot at the click; its `pw-fade-out`
+            // animation, reversed, fades the dot in as the cursor arrives.
+            point:
+              'width: 20px; height: 20px; border-radius: 50%; background: rgba(255, 0, 0, 0.7);' +
+              'animation: pw-fade-out 150ms ease-in 400ms reverse both',
+          },
+        },
+      },
     },
   },
 });

@@ -110,6 +110,82 @@ test, the report shows the card's video and diagnostics, the error, a
 screenshot, a video of the whole page and a Playwright trace. The card's video
 is also saved in `.playwright/results/recordings/`.
 
+### Examples
+
+An example in [`examples.md`](examples.md) is often the quickest way for a user
+to learn a feature, so add one for anything new and significant that users may
+configure.
+
+Every example has an end-to-end test to verify it stays working, and a recording
+of that test along with its YAML, to show a reader what to expect:
+
+1. Write the test in `tests/e2e/examples/<section>/<name>.e2e.test.ts`, one test
+   per file, where `<section>` is the example's section in `examples.md` (e.g.
+   `cameras`). The test's card configuration is the example's YAML, using the
+   sandbox's entities (`sandbox/setup/const.ts`).
+2. Add a block for the recording under the example's YAML. The recording's URL
+   follows the test's path, e.g.
+   `tests/e2e/examples/cameras/multiple-cameras.e2e.test.ts` is recorded to
+   `https://media.card.camera/examples/cameras/multiple-cameras.webp`:
+
+   ```md
+   <details>
+     <summary>Recording</summary>
+
+   ![Description of the example](https://media.card.camera/examples/cameras/multiple-cameras.webp ':size=400')
+
+   </details>
+   ```
+
+   The image appears once the maintainer uploads the recording before the next
+   release (see below), and until then `yarn run docs:check:links` reports it as
+   a broken link. To watch it before then, record the test ...
+
+   ```sh
+   $ yarn run docs:recordings:record <test file>
+   ```
+
+   ... then watch the WebP it lists.
+
+`yarn run test` fails if an example's recording block is missing from the docs,
+or if the docs show a recording that no example makes (e.g. after a test file is
+renamed). No pull request check uploads or fetches a recording.
+
+#### Maintaining recordings
+
+Recordings are stored in Cloudflare R2, not in git, where each re-recording
+would add to the repository's size in perpetuity. Only the maintainer can upload
+recordings:
+
+1. Export `CLOUDFLARE_API_TOKEN` (with R2 edit permission) and
+   `CLOUDFLARE_ACCOUNT_ID`.
+2. Before a release that adds or changes an example, record that example. With
+   no test file, it records every example.
+
+   ```sh
+   $ yarn run docs:recordings:record tests/e2e/examples/cameras/multiple-cameras.e2e.test.ts
+   ```
+
+3. Watch each recording it lists, then upload them:
+
+   ```sh
+   $ yarn run docs:recordings:upload
+   ```
+
+4. Check every links in the docs (including recordings).
+
+   ```sh
+   $ yarn run docs:check:links
+   ```
+
+5. Once the release reaches `main`, which the docs are published from, run the
+   following command from `main` to delete recordings that no longer have
+   examples. It will ask for confirmation before deleting:
+
+   ```sh
+   $ yarn run docs:recordings:prune
+   ```
+
 ### All tests
 
 ```sh
@@ -204,7 +280,7 @@ $ yarn run dev:down
 Docs are served with [Docsify](https://docsify.js.org/) from the `docs/` directory and validated with:
 
 ```sh
-$ yarn run docs-check-links
+$ yarn run docs:check:links
 ```
 
 Run this before submitting a documentation PR.

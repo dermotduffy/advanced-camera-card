@@ -5,13 +5,15 @@ import {
 } from '../../../sandbox/setup/const';
 import { test } from '../fixtures';
 import type { PlaybackWatch } from '../test-utils';
-import { expectCameraEntityToPlay, SHORT_WATCH } from './test-utils';
+import {
+  expectCameraEntityToPlay,
+  SHORT_WATCH,
+  WEBRTC_SURFACE_HA_PROVIDER,
+} from './test-utils';
 
 // Home Assistant sends a HLS stream only once it has recorded a whole segment
 // (6s by default), so the first frame takes longer.
 const HLS_WATCH: PlaybackWatch = { ...SHORT_WATCH, firstFrameTimeoutSeconds: 15 };
-
-const WEBRTC_SURFACE = 'advanced-camera-card-ha-web-rtc-player:not(.hidden) video';
 
 test.describe(() => {
   // Home Assistant's go2rtc provider drops the browser's WebRTC candidates on a
@@ -25,7 +27,7 @@ test.describe(() => {
   test.describe.configure({ retries: 1 });
 
   test('should play with WebRTC', async ({ page }) => {
-    await expectCameraEntityToPlay(page, 'ha', WEBRTC_SURFACE, SHORT_WATCH);
+    await expectCameraEntityToPlay(page, 'ha', WEBRTC_SURFACE_HA_PROVIDER, SHORT_WATCH);
   });
 });
 
@@ -35,7 +37,7 @@ test('should play a Frigate camera with WebRTC', async ({ page }) => {
   await expectCameraEntityToPlay(
     page,
     'ha',
-    WEBRTC_SURFACE,
+    WEBRTC_SURFACE_HA_PROVIDER,
     SHORT_WATCH,
     CAMERA_ENTITY_STAIRWELL,
     VIDEO_SIZE_STAIRWELL,

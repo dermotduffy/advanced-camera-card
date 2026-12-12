@@ -219,6 +219,25 @@ See [`preserve_frame_seconds`](configuration/cameras/live-provider.md?id=image) 
 
 ## Cameras
 
+### Multiple cameras
+
+In this example, the card shows two cameras. Scroll between them with the arrow
+at the side of the card, or open the camera menu.
+
+```yaml
+type: custom:advanced-camera-card
+cameras:
+  - camera_entity: camera.parking_lot
+  - camera_entity: camera.stairwell
+```
+
+<details>
+  <summary>Recording</summary>
+
+![Scrolling to the next camera, then choosing a camera from the menu](https://media.card.camera/examples/cameras/multiple-cameras.webp ':size=400')
+
+</details>
+
 ### Frigate camera without a `camera_entity`
 
 In this example, there is no Home Assistant entity linked to the camera, just a `frigate` camera name:
@@ -1726,47 +1745,69 @@ elements:
 
 ### Conditional submenu
 
-This example shows submenus conditional on the camera selected.
+This example shows a submenu for each camera, which toggles that camera's
+lights, and a state icon for each light that is yellow while it is on. Only the
+selected camera's submenu and icons are shown. `permanent: true` keeps them in
+view while the menu is closed.
 
 ```yaml
 type: custom:advanced-camera-card
 cameras:
-  - camera_entity: camera.office
+  - camera_entity: camera.parking_lot
+  - camera_entity: camera.stairwell
 elements:
   - type: custom:advanced-camera-card-conditional
     conditions:
       - condition: camera
         cameras:
-          - camera.office
+          - camera.parking_lot
     elements:
       - type: custom:advanced-camera-card-menu-submenu
-        icon: mdi:door
+        icon: mdi:car
+        permanent: true
         items:
-          - title: Office Lights
+          - title: Parking Lot Lights
             icon: mdi:lightbulb
-            entity: light.office_main_lights
+            entity: light.parking_lot_lights
             tap_action:
               action: toggle
+      - type: custom:advanced-camera-card-menu-state-icon
+        entity: light.parking_lot_lights
+        permanent: true
   - type: custom:advanced-camera-card-conditional
     conditions:
       - condition: camera
         cameras:
-          - camera.kitchen
+          - camera.stairwell
     elements:
       - type: custom:advanced-camera-card-menu-submenu
-        icon: mdi:sofa
+        icon: mdi:stairs
+        permanent: true
         items:
-          - title: Kitchen Lights
+          - title: Stairwell Lights
             icon: mdi:lightbulb
-            entity: light.kitchen_lights
+            entity: light.stairwell_lights
             tap_action:
               action: toggle
-          - title: Kitchen Lamp
+          - title: Stairwell Lamp
             icon: mdi:lightbulb
-            entity: light.kitchen_lamp
+            entity: light.stairwell_lamp
             tap_action:
               action: toggle
+      - type: custom:advanced-camera-card-menu-state-icon
+        entity: light.stairwell_lights
+        permanent: true
+      - type: custom:advanced-camera-card-menu-state-icon
+        entity: light.stairwell_lamp
+        permanent: true
 ```
+
+<details>
+  <summary>Recording</summary>
+
+![A submenu of lights for each camera](https://media.card.camera/examples/submenus/conditional-submenu.webp ':size=400')
+
+</details>
 
 ### `select` submenu
 

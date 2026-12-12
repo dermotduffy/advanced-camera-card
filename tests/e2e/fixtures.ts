@@ -11,6 +11,17 @@ import { test as base } from 'playwright/test';
 // Force recording regardless of pass/fail.
 const RECORD = !!process.env.E2E_RECORD;
 
+const FFMPEG_OPTIONS = [
+  // Skip ffmpeg's version and build details.
+  '-hide_banner',
+
+  // Print only errors.
+  ...['-loglevel', 'error'],
+
+  // Overwrite a retried test's earlier recording instead of asking forever.
+  '-y',
+];
+
 /**
  * Playwright's `test`, which describes each failed test in the report with the
  * card's video and diagnostics, and saves the video to
@@ -34,6 +45,18 @@ export const test = base.extend<{ cardDescription: void }>({
         .waitFor({ timeout: 0 })
         .then(() => new Date())
         .catch(() => null);
+
+      // If recording, change the border radius to 0 in order to avoid carrying
+      // background color into the corners.
+      if (RECORD) {
+        await page.addInitScript(() =>
+          document.addEventListener('DOMContentLoaded', () => {
+            const style = document.createElement('style');
+            style.textContent = 'html { --ha-card-border-radius: 0px; }';
+            document.head.append(style);
+          }),
+        );
+      }
 
       await use();
 
@@ -72,7 +95,7 @@ export const test = base.extend<{ cardDescription: void }>({
 
         // Cut Playwright's video down to the card from when it first appeared.
         await promisify(execFile)('ffmpeg', [
-          ...['-hide_banner', '-loglevel', 'error'],
+          ...FFMPEG_OPTIONS,
 
           // ffmpeg seeks in the input when `-ss` comes before `-i`.
           ...['-ss', String((dateShown.getTime() - start.getTime()) / 1000)],
@@ -93,6 +116,19 @@ export const test = base.extend<{ cardDescription: void }>({
           ...['-crf', '10', '-b:v', '4M'],
           path,
         ]);
+
+        // Re-encode WebM into WebP to allow the recordings to show in simple
+        // <img> elements.
+        if (RECORD) {
+          await promisify(execFile)('ffmpeg', [
+            ...FFMPEG_OPTIONS,
+            ...['-i', path],
+
+            // libwebp shows flickering blocks in moving areas below quality 90.
+            ...['-c:v', 'libwebp_anim', '-quality', '90', '-loop', '0'],
+            path.replace(/\.webm$/, '.webp'),
+          ]);
+        }
 
         const data = (await readFile(path)).toString('base64');
         description.push(

@@ -22,7 +22,7 @@ const CARD_RESOURCE_URL = '/local/advanced-camera-card/advanced-camera-card.js';
 // The parking lot camera's clips and their thumbnails, e.g. `01-car.mp4` and
 // `01-car.jpg`, and the local media directory Home Assistant shares with this
 // container.
-const CLIPS_DIRECTORY_PARKING_LOT = '/assets/parking-lot';
+const CLIPS_DIRECTORY_PARKING_LOT = '/assets/parking-lot/clips';
 const MEDIA = '/media';
 
 // Parking lot clips are split evenly across this many days, ending "yesterday".
