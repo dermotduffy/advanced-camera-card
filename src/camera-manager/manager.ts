@@ -218,7 +218,6 @@ export class CameraManager {
             eventCallback: (ev) =>
               this._api.getCameraTriggersManager().handleCameraEvent(ev),
             hassManager: this._api.getHASSManager(),
-            resolvedMediaCache: this._api.getResolvedMediaCache(),
           }))
         : null;
       if (!engine || !engineType) {

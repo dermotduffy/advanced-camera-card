@@ -23,7 +23,6 @@ import {
   type BrowseMediaTargetConfig,
 } from '../../../src/ha/browse-media/walker';
 import type { Entity } from '../../../src/ha/registry/entity/types';
-import { ResolvedMediaCache } from '../../../src/ha/resolved-media';
 import { QuerySource } from '../../../src/query-source';
 import { formatISODate } from '../../../src/utils/date/iso';
 import { createCameraConfig } from '../../config/test-utils';
@@ -65,7 +64,6 @@ const createEngine = (options?: {
     new EntityRegistryManagerMock(options?.entities ?? [createEntity()]),
     createHASSManager(),
     options?.walker ?? new BrowseMediaWalker(),
-    new ResolvedMediaCache(),
     options?.requestCache ?? new CameraManagerRequestCache(),
   );
 };

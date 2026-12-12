@@ -26,7 +26,6 @@ import type {
 } from '../config/schema/types.js';
 import type { RawAdvancedCameraCardConfig } from '../config/types.js';
 import type { DeviceRegistryManager } from '../ha/registry/device/index.js';
-import type { ResolvedMediaCache } from '../ha/resolved-media.js';
 import type { HomeAssistant } from '../ha/types.js';
 import viewsStyle from '../scss/views.scss?inline';
 import { contentsChanged } from '../utils/basic.js';
@@ -67,9 +66,6 @@ export class AdvancedCameraCardViews extends LitElement {
 
   @property({ attribute: false })
   public rawConfig?: RawAdvancedCameraCardConfig;
-
-  @property({ attribute: false })
-  public resolvedMediaCache?: ResolvedMediaCache;
 
   @property({ attribute: false })
   public hide?: boolean;
@@ -219,7 +215,6 @@ export class AdvancedCameraCardViews extends LitElement {
               .hass=${this.hass}
               .viewManagerEpoch=${this.viewManagerEpoch}
               .viewerConfig=${this.config.media_viewer}
-              .resolvedMediaCache=${this.resolvedMediaCache}
               .cameraManager=${this.cameraManager}
               .cardWideConfig=${this.cardWideConfig}
               .viewItemManager=${this.viewItemManager}

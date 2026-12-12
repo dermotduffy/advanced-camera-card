@@ -32,7 +32,6 @@ import type { CardWideConfig } from '../../config/schema/types.js';
 import type { ViewerConfig } from '../../config/schema/viewer.js';
 import { canonicalizeHAURL } from '../../ha/canonical-url.js';
 import { isHARelativeURL } from '../../ha/is-ha-relative-url.js';
-import type { ResolvedMediaCache } from '../../ha/resolved-media.js';
 import type { HomeAssistant } from '../../ha/types.js';
 
 import '../../patches/ha-hls-player.js';
@@ -71,9 +70,6 @@ export class AdvancedCameraCardViewerProvider extends LitElement implements Medi
   public viewerConfig?: ViewerConfig;
 
   @property({ attribute: false })
-  public resolvedMediaCache?: ResolvedMediaCache;
-
-  @property({ attribute: false })
   public cameraManager?: CameraManager;
 
   @property({ attribute: false })
@@ -99,7 +95,6 @@ export class AdvancedCameraCardViewerProvider extends LitElement implements Medi
   private _resolvedMediaController = new ResolvedMediaController(this, () => ({
     hass: this.hass,
     contentID: this._shouldLoad() ? this.media?.getContentID() ?? null : null,
-    cache: this.resolvedMediaCache,
   }));
 
   private _signedURLController = new SignedURLController(this, () => {

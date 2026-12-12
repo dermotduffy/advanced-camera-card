@@ -10,7 +10,6 @@ import {
 } from '../../../src/camera-manager/types';
 import { BROWSE_MEDIA_CACHE_SECONDS } from '../../../src/ha/browse-media/types';
 import { BrowseMediaWalker } from '../../../src/ha/browse-media/walker';
-import { ResolvedMediaCache } from '../../../src/ha/resolved-media';
 import { QuerySource } from '../../../src/query-source';
 import type { ViewMedia } from '../../../src/view/item';
 import { createCameraConfig } from '../../config/test-utils';
@@ -22,7 +21,6 @@ const createEngine = (): BrowseMediaCameraManagerEngine => {
     new EntityRegistryManagerMock(),
     createHASSManager(),
     new BrowseMediaWalker(),
-    new ResolvedMediaCache(),
     new CameraManagerRequestCache(),
   );
 };

@@ -20,7 +20,6 @@ import type {
 import { isMediaWithinDates } from '../../ha/browse-media/within-dates';
 import type { DeviceRegistryManager } from '../../ha/registry/device';
 import type { EntityRegistryManager } from '../../ha/registry/entity/types';
-import type { ResolvedMediaCache } from '../../ha/resolved-media';
 import type { HomeAssistant } from '../../ha/types';
 import {
   getItemsBeyondCursor,
@@ -88,7 +87,6 @@ export class ReolinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
     deviceRegistryManager: DeviceRegistryManager,
     hassManager: HASSManagerReadonlyInterface,
     browseMediaManager: BrowseMediaWalker,
-    resolvedMediaCache: ResolvedMediaCache,
     requestCache: CameraManagerRequestCache,
     eventCallback?: CameraEventCallback,
   ) {
@@ -96,7 +94,6 @@ export class ReolinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
       entityRegistryManager,
       hassManager,
       browseMediaManager,
-      resolvedMediaCache,
       requestCache,
       eventCallback,
     );

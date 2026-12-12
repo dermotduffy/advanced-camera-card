@@ -104,9 +104,6 @@ export class FoldersManager {
     return await this._executor.getDownloadPath(
       this._api.getHASSManager().getHASS(),
       item,
-      {
-        resolvedMediaCache: this._api.getResolvedMediaCache(),
-      },
     );
   }
 

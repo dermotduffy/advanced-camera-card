@@ -3,7 +3,6 @@ import type { ConditionStateManager } from '../condition-trigger/conditions/stat
 import type { Automation } from '../config/schema/automations';
 import type { DeviceRegistryManager } from '../ha/registry/device';
 import type { EntityRegistryManager } from '../ha/registry/entity/types';
-import type { ResolvedMediaCache } from '../ha/resolved-media';
 import type { EffectsManagerInterface } from '../types';
 import type { ActionsManager } from './actions/actions-manager';
 import type { AutomationsManager } from './automations-manager';
@@ -100,7 +99,6 @@ export interface CardCameraAPI {
   getDeviceRegistryManager(): DeviceRegistryManager;
   getEntityRegistryManager(): EntityRegistryManager;
   getHASSManager(): HASSManager;
-  getResolvedMediaCache(): ResolvedMediaCache;
   getCameraTriggersManager(): CameraTriggersManager;
 }
 
@@ -192,7 +190,6 @@ export interface CardExpandAPI {
 export interface CardFoldersAPI {
   getConfigManager(): ConfigManager;
   getHASSManager(): HASSManager;
-  getResolvedMediaCache(): ResolvedMediaCache;
   getTemplateManager(): TemplateManager;
 }
 
@@ -240,7 +237,6 @@ export interface CardInitializerAPI {
   getMediaPlayerManager(): MediaPlayerManager;
   getIssueManager(): IssueManager;
   getQueryStringManager(): QueryStringManager;
-  getResolvedMediaCache(): ResolvedMediaCache;
   getCameraTriggersManager(): CameraTriggersManager;
   getTemplateManager(): TemplateManager;
   getViewManager(): ViewManager;
