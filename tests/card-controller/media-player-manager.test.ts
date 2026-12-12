@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { mock } from 'vitest-mock-extended';
 
 import {
   MEDIA_PLAYER_SUPPORT_BROWSE_MEDIA,
@@ -7,18 +6,11 @@ import {
   MEDIA_PLAYER_SUPPORT_TURN_OFF,
   MediaPlayerManager,
 } from '../../src/card-controller/media-player-manager.js';
-import type { EntityRegistryManager } from '../../src/ha/registry/entity/types.js';
 import type { HomeAssistant } from '../../src/ha/types.js';
 import { ViewMediaType } from '../../src/view/item.js';
 import { createCameraManager, createStore } from '../camera-manager/test-utils';
 import { createCameraConfig, createConfig } from '../config/test-utils';
-import { EntityRegistryManagerMock } from '../ha/registry/entity/mock.js';
-import {
-  createCardAPI,
-  createHASS,
-  createRegistryEntity,
-  createStateEntity,
-} from '../test-utils.js';
+import { createCardAPI, createHASS, createStateEntity } from '../test-utils.js';
 import { TestViewMedia } from '../view/test-utils';
 
 const createHASSWithMediaPlayers = (): HomeAssistant => {
@@ -29,7 +21,7 @@ const createHASSWithMediaPlayers = (): HomeAssistant => {
     supported_features: 0,
   };
 
-  return createHASS({
+  const hass = createHASS({
     'media_player.ok1': createStateEntity({
       entity_id: 'media_player.ok1',
       state: 'on',
@@ -60,6 +52,13 @@ const createHASSWithMediaPlayers = (): HomeAssistant => {
       state: 'on',
     }),
   });
+
+  // `media_player.ok3` is missing from the entity registry.
+  hass.entities = {
+    'media_player.ok1': { entity_id: 'media_player.ok1' },
+    'media_player.ok2': { entity_id: 'media_player.ok2', hidden: true },
+  };
+  return hass;
 };
 
 describe('MediaPlayerManager', () => {
@@ -68,22 +67,10 @@ describe('MediaPlayerManager', () => {
   });
 
   describe('should initialize', () => {
-    it('should initialize correctly', async () => {
-      const entityRegistryManager = new EntityRegistryManagerMock([
-        createRegistryEntity({
-          entity_id: 'media_player.ok1',
-          hidden_by: '',
-        }),
-        createRegistryEntity({
-          entity_id: 'media_player.ok2',
-          hidden_by: 'user',
-        }),
-      ]);
-
+    it('should initialize with the visible media players', async () => {
+      const hass = createHASSWithMediaPlayers();
       const api = createCardAPI();
-      vi.mocked(api.getHASSManager().getHASS).mockReturnValue(
-        createHASSWithMediaPlayers(),
-      );
+      vi.mocked(api.getHASSManager().getHASS).mockReturnValue(hass);
       vi.mocked(api.getConfigManager().getConfig).mockReturnValue(
         createConfig({
           menu: {
@@ -95,7 +82,6 @@ describe('MediaPlayerManager', () => {
           },
         }),
       );
-      vi.mocked(api.getEntityRegistryManager).mockReturnValue(entityRegistryManager);
       const manager = new MediaPlayerManager(api);
 
       await manager.initialize();
@@ -105,6 +91,7 @@ describe('MediaPlayerManager', () => {
         'media_player.ok3',
       ]);
       expect(manager.hasMediaPlayers()).toBeTruthy();
+      expect(hass.callWS).not.toHaveBeenCalled();
     });
 
     it('should handle without hass', async () => {
@@ -118,53 +105,7 @@ describe('MediaPlayerManager', () => {
       expect(manager.hasMediaPlayers()).toBeFalsy();
     });
 
-    it('should handle entity registry call failure', async () => {
-      const spy = vi.spyOn(global.console, 'warn').mockImplementation(() => true);
-
-      const entityRegistryManager = mock<EntityRegistryManager>();
-      entityRegistryManager.getEntities.mockRejectedValue(new Error('message'));
-
-      const api = createCardAPI();
-      vi.mocked(api.getHASSManager().getHASS).mockReturnValue(
-        createHASSWithMediaPlayers(),
-      );
-      vi.mocked(api.getConfigManager().getConfig).mockReturnValue(
-        createConfig({
-          menu: {
-            buttons: {
-              media_player: {
-                enabled: true,
-              },
-            },
-          },
-        }),
-      );
-      vi.mocked(api.getEntityRegistryManager).mockReturnValue(entityRegistryManager);
-      const manager = new MediaPlayerManager(api);
-
-      await manager.initialize();
-
-      expect(manager.getMediaPlayers()).toEqual([
-        'media_player.ok1',
-        'media_player.ok2',
-        'media_player.ok3',
-      ]);
-      expect(manager.hasMediaPlayers()).toBeTruthy();
-      expect(spy).toHaveBeenCalled();
-    });
-
     it('should reinitialize when there is a config change', async () => {
-      const entityRegistryManager = new EntityRegistryManagerMock([
-        createRegistryEntity({
-          entity_id: 'media_player.ok1',
-          hidden_by: '',
-        }),
-        createRegistryEntity({
-          entity_id: 'media_player.ok2',
-          hidden_by: 'user',
-        }),
-      ]);
-
       const api = createCardAPI();
       vi.mocked(api.getHASSManager().getHASS).mockReturnValue(
         createHASSWithMediaPlayers(),
@@ -179,7 +120,6 @@ describe('MediaPlayerManager', () => {
         },
       });
       vi.mocked(api.getConfigManager().getConfig).mockReturnValue(config);
-      vi.mocked(api.getEntityRegistryManager).mockReturnValue(entityRegistryManager);
       const manager = new MediaPlayerManager(api);
 
       await manager.initializeIfNecessary(null);

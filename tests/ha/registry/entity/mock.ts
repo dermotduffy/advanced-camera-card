@@ -3,7 +3,11 @@ import {
   type Entity,
   type EntityRegistryManager,
 } from '../../../../src/ha/registry/entity/types';
-import type { HomeAssistant } from '../../../../src/ha/types';
+import type {
+  EntityRegistryDisplayEntry,
+  HomeAssistant,
+} from '../../../../src/ha/types';
+import { createDisplayEntities } from '../../../test-utils';
 
 export class EntityRegistryManagerMock implements EntityRegistryManager {
   private _cache = new EntityCache();
@@ -21,27 +25,17 @@ export class EntityRegistryManagerMock implements EntityRegistryManager {
     return this._cache.get(entityID);
   }
 
+  // Matches against the `hass.entities` this registry would give, rather than
+  // the one passed in.
   public async getMatchingEntities(
     _hass: HomeAssistant,
-    func: (arg: Entity) => boolean,
+    func: (entity: EntityRegistryDisplayEntry) => boolean,
   ): Promise<Entity[]> {
-    return this._cache.getMatches(func);
+    const entities = this._cache.getMatches(() => true);
+    const displayEntities = createDisplayEntities(entities);
+    return entities.filter((entity) => {
+      const displayEntity = displayEntities[entity.entity_id];
+      return !!displayEntity && func(displayEntity);
+    });
   }
-
-  public async getEntities(
-    hass: HomeAssistant,
-    entityIDs: string[],
-  ): Promise<Map<string, Entity>> {
-    const output: Map<string, Entity> = new Map();
-    for (const entityID of entityIDs) {
-      const entityData = await this.getEntity(hass, entityID);
-      if (entityData) {
-        output.set(entityID, entityData);
-      }
-    }
-    return output;
-  }
-
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  public async fetchEntityList(_hass: HomeAssistant): Promise<void> {}
 }

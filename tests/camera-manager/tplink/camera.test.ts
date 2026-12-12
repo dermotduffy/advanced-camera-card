@@ -4,9 +4,15 @@ import { mock } from 'vitest-mock-extended';
 import type { CameraManagerEngine } from '../../../src/camera-manager/engine';
 import { TPLinkCamera } from '../../../src/camera-manager/tplink/camera';
 import type { ActionsExecutor } from '../../../src/card-controller/actions/types';
+import type { Entity } from '../../../src/ha/registry/entity/types';
 import { createCameraConfig } from '../../config/test-utils';
 import { EntityRegistryManagerMock } from '../../ha/registry/entity/mock';
-import { createHASSManager, createRegistryEntity } from '../../test-utils';
+import {
+  createDisplayEntities,
+  createHASS,
+  createHASSManager,
+  createRegistryEntity,
+} from '../../test-utils';
 
 describe('TPLinkCamera', () => {
   // Entity patterns from: https://github.com/dermotduffy/advanced-camera-card/issues/2183
@@ -46,7 +52,7 @@ describe('TPLinkCamera', () => {
     device_id: 'tplink_device_1',
   });
 
-  const ptzPopulatedEntityRegistryManager = new EntityRegistryManagerMock([
+  const ptzEntities = [
     cameraEntity,
     buttonEntityPanLeft,
     buttonEntityPanRight,
@@ -67,7 +73,16 @@ describe('TPLinkCamera', () => {
       platform: 'tplink',
       config_entry_id: 'tplink_config_entry_1',
     }),
-  ]);
+  ];
+  // Home Assistant holding these entities, in its registry and `hass.entities`.
+  const createOptions = (entities: Entity[]) => {
+    const hass = createHASS();
+    hass.entities = createDisplayEntities(entities);
+    return {
+      hassManager: createHASSManager({ hass }),
+      entityRegistryManager: new EntityRegistryManagerMock(entities),
+    };
+  };
 
   describe('should initialize config', () => {
     it('without a camera_entity', async () => {
@@ -140,10 +155,7 @@ describe('TPLinkCamera', () => {
         });
         const camera = new TPLinkCamera(config, mock<CameraManagerEngine>());
 
-        await camera.initialize({
-          hassManager: createHASSManager(),
-          entityRegistryManager: ptzPopulatedEntityRegistryManager,
-        });
+        await camera.initialize(createOptions(ptzEntities));
 
         expect(camera.getCapabilities()?.getPTZCapabilities()).toEqual({
           left: ['relative'],
@@ -168,10 +180,7 @@ describe('TPLinkCamera', () => {
         });
         const camera = new TPLinkCamera(config, mock<CameraManagerEngine>());
 
-        await camera.initialize({
-          hassManager: createHASSManager(),
-          entityRegistryManager: ptzPopulatedEntityRegistryManager,
-        });
+        await camera.initialize(createOptions(ptzEntities));
 
         expect(camera.getCapabilities()?.getPTZCapabilities()).toEqual({
           left: ['relative'],
@@ -210,10 +219,7 @@ describe('TPLinkCamera', () => {
       });
       const camera = new TPLinkCamera(config, mock<CameraManagerEngine>());
 
-      await camera.initialize({
-        hassManager: createHASSManager(),
-        entityRegistryManager: ptzPopulatedEntityRegistryManager,
-      });
+      await camera.initialize(createOptions(ptzEntities));
       const executor = mock<ActionsExecutor>();
 
       expect(
@@ -232,10 +238,7 @@ describe('TPLinkCamera', () => {
       });
       const camera = new TPLinkCamera(config, mock<CameraManagerEngine>());
 
-      await camera.initialize({
-        hassManager: createHASSManager(),
-        entityRegistryManager: ptzPopulatedEntityRegistryManager,
-      });
+      await camera.initialize(createOptions(ptzEntities));
       const executor = mock<ActionsExecutor>();
 
       expect(
@@ -251,10 +254,7 @@ describe('TPLinkCamera', () => {
       });
       const camera = new TPLinkCamera(config, mock<CameraManagerEngine>());
 
-      await camera.initialize({
-        hassManager: createHASSManager(),
-        entityRegistryManager: ptzPopulatedEntityRegistryManager,
-      });
+      await camera.initialize(createOptions(ptzEntities));
       const executor = mock<ActionsExecutor>();
 
       // Stop should return true (handled) but not execute any actions
@@ -278,10 +278,7 @@ describe('TPLinkCamera', () => {
         });
         const camera = new TPLinkCamera(config, mock<CameraManagerEngine>());
 
-        await camera.initialize({
-          hassManager: createHASSManager(),
-          entityRegistryManager: ptzPopulatedEntityRegistryManager,
-        });
+        await camera.initialize(createOptions(ptzEntities));
         const executor = mock<ActionsExecutor>();
 
         await camera.executePTZAction(executor, action);
@@ -305,10 +302,7 @@ describe('TPLinkCamera', () => {
       });
       const camera = new TPLinkCamera(config, mock<CameraManagerEngine>());
 
-      await camera.initialize({
-        hassManager: createHASSManager(),
-        entityRegistryManager: ptzPopulatedEntityRegistryManager,
-      });
+      await camera.initialize(createOptions(ptzEntities));
       const executor = mock<ActionsExecutor>();
 
       await camera.executePTZAction(executor, 'left', { phase: 'start' });
@@ -340,13 +334,7 @@ describe('TPLinkCamera', () => {
       });
       const camera = new TPLinkCamera(config, mock<CameraManagerEngine>());
 
-      await camera.initialize({
-        hassManager: createHASSManager(),
-        entityRegistryManager: new EntityRegistryManagerMock([
-          cameraEntity,
-          buttonEntityPanLeft,
-        ]),
-      });
+      await camera.initialize(createOptions([cameraEntity, buttonEntityPanLeft]));
       const executor = mock<ActionsExecutor>();
       await camera.executePTZAction(executor, 'left', { phase: 'start' });
 
@@ -377,13 +365,9 @@ describe('TPLinkCamera', () => {
       });
       const camera = new TPLinkCamera(config, mock<CameraManagerEngine>());
 
-      await camera.initialize({
-        hassManager: createHASSManager(),
-        entityRegistryManager: new EntityRegistryManagerMock([
-          cameraWithDifferentUniqueId,
-          buttonEntityPanLeft,
-        ]),
-      });
+      await camera.initialize(
+        createOptions([cameraWithDifferentUniqueId, buttonEntityPanLeft]),
+      );
 
       // Should not find PTZ entities since unique_id doesn't end with _live_view
       expect(camera.getCapabilities()?.getPTZCapabilities()).toBeNull();
@@ -401,13 +385,9 @@ describe('TPLinkCamera', () => {
       });
       const camera = new TPLinkCamera(config, mock<CameraManagerEngine>());
 
-      await camera.initialize({
-        hassManager: createHASSManager(),
-        entityRegistryManager: new EntityRegistryManagerMock([
-          cameraWithoutUniqueId,
-          buttonEntityPanLeft,
-        ]),
-      });
+      await camera.initialize(
+        createOptions([cameraWithoutUniqueId, buttonEntityPanLeft]),
+      );
 
       // Should not find PTZ entities since camera has no unique_id
       expect(camera.getCapabilities()?.getPTZCapabilities()).toBeNull();
@@ -422,13 +402,12 @@ describe('TPLinkCamera', () => {
       });
       const camera = new TPLinkCamera(config, mock<CameraManagerEngine>());
 
-      await camera.initialize({
-        hassManager: createHASSManager(),
-        entityRegistryManager: new EntityRegistryManagerMock([
+      await camera.initialize(
+        createOptions([
           cameraEntity,
           buttonEntityPanLeft, // Only left button available
         ]),
-      });
+      );
       const executor = mock<ActionsExecutor>();
 
       // Left should work

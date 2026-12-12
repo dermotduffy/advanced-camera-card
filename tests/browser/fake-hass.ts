@@ -16,6 +16,7 @@ import type {
   ResolvedMedia,
 } from '../../src/ha/types';
 import {
+  createDisplayEntities,
   createLocale,
   createRegistryEntity,
   createStateEntity,
@@ -116,6 +117,7 @@ export class FakeHASS {
   private _hass: HomeAssistant;
   private _states: HassEntities = {};
   private _registry = new Map<string, Entity>();
+  private _entities: HomeAssistant['entities'] = {};
   private _config: HassConfig = createConfig(STATE_RUNNING);
   private _connected = true;
   private _connection: Connection;
@@ -140,6 +142,7 @@ export class FakeHASS {
     for (const [entityID, entry] of Object.entries(options?.registry ?? {})) {
       this._registry.set(entityID, createRegistryEntry(entityID, entry));
     }
+    this._entities = createDisplayEntities([...this._registry.values()]);
 
     this._connection = this._createConnection();
     this._registerDefaultHandlers();
@@ -302,9 +305,14 @@ export class FakeHASS {
       }
       return entry;
     });
-    this.registerCommand('config/entity_registry/list', () => [
-      ...this._registry.values(),
-    ]);
+    this.registerCommand('config/entity_registry/get_entries', (message) =>
+      Object.fromEntries(
+        (message.entity_ids as string[]).map((entityID) => [
+          entityID,
+          this._registry.get(entityID) ?? null,
+        ]),
+      ),
+    );
     this.registerCommand('lovelace/resources', () => []);
     this.registerCommand('media_source/resolve_media', (message) =>
       this._resolveMedia(message),
@@ -384,6 +392,7 @@ export class FakeHASS {
       locale: this._locale,
 
       states: this._states,
+      entities: this._entities,
       config: this._config,
       connected: this._connected,
       connection: this._connection,
