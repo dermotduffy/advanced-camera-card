@@ -53,7 +53,7 @@ export class EntityRegistryManagerLive implements EntityRegistryManager {
   ): Promise<Entity[]> {
     // `hass.entities` holds only some fields of each entry, so it narrows the
     // search before the full entries of the matches are fetched.
-    // TODO: use the config_entry_ids filter of config/entity_registry/list once https://github.com/home-assistant/core/pull/197548 is released and the card's minimum Home Assistant version has it.
+    // TODO: use the config_entry_ids filter of config/entity_registry/list once https://github.com/home-assistant/core/pull/197726 is released and the card's minimum Home Assistant version has it.
     const entityIDs = Object.values(hass.entities)
       .filter(func)
       .map((entity) => entity.entity_id);
