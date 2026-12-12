@@ -9,7 +9,7 @@ import type { RawAdvancedCameraCardConfig } from '../../../src/config/types';
 import { test } from '../fixtures';
 import { expectToPlay, showCard } from '../test-utils';
 
-// `../../../sandbox/assets/parking-lot/` holds this many clips.
+// `../../../sandbox/assets/parking-lot/clips/` holds this many clips.
 const COUNT_CLIPS = 8;
 
 // `../../../sandbox/setup/setup.ts` splits the clips evenly across this many day

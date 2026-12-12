@@ -2,8 +2,8 @@
 
 # Runs the end-to-end tests, or removes a sandbox that was left behind:
 #
-#   e2e-test.sh run [Playwright arguments]
-#   e2e-test.sh down
+#   test-e2e.sh run [Playwright arguments]
+#   test-e2e.sh down
 
 set -euo pipefail
 cd "$(dirname "$0")/.."

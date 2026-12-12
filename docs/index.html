@@ -105,6 +105,12 @@
           // Place search box after spinning logo.
           insertAfter: '.app-name',
         },
+
+        // Lazy-load every image.
+        plugins: [
+          (hook) =>
+            hook.afterEach((html) => html.replaceAll('<img ', '<img loading="lazy" ')),
+        ],
       };
     </script>
 

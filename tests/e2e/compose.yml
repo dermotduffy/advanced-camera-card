@@ -9,7 +9,7 @@ services:
       context: ../../sandbox/runner
       target: runner
       args:
-        # `scripts/e2e-test.sh` sets the version from the installed `playwright` package.
+        # `scripts/test-e2e.sh` sets the version from the installed `playwright` package.
         PLAYWRIGHT_VERSION: ${PLAYWRIGHT_VERSION:?Run the tests with yarn test:e2e}
 
     # Rebuild the image on every run.

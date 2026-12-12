@@ -1,4 +1,4 @@
-import type { Page } from 'playwright/test';
+import { expect, type Locator, type Page } from 'playwright/test';
 
 import {
   CAMERA_ENTITY_TEST_SIGNAL,
@@ -6,6 +6,7 @@ import {
   VIDEO_SIZE_TEST_SIGNAL,
 } from '../../../sandbox/setup/const';
 import type { Go2RTCMode, LiveProvider } from '../../../src/config/schema/cameras';
+import type { Size } from '../../../src/utils/basic';
 import { expectToPlay, showCard, type PlaybackWatch } from '../test-utils';
 
 // @ 25fps, 1 second without a frame is considered a stall.
@@ -17,6 +18,10 @@ export const SHORT_WATCH: PlaybackWatch = {
   watchSeconds: 2,
   frameTimeoutSeconds: STALL_SECONDS,
 };
+
+// The `ha` provider shows a WebRTC stream on this element.
+export const WEBRTC_SURFACE_HA_PROVIDER =
+  'advanced-camera-card-ha-web-rtc-player:not(.hidden) video';
 
 const GO2RTC_WATCHES: Record<Go2RTCMode, PlaybackWatch> = {
   mjpeg: SHORT_WATCH,
@@ -83,3 +88,26 @@ export const expectCameraEntityToPlay = async (
     watch,
   );
 };
+
+/**
+ * Fail unless the card's live view shows the camera and plays it without
+ * stalling. `cameraID` is the camera's `id`, or its entity when it has none, and
+ * `surface` is the element the camera's provider shows the stream on.
+ */
+export const expectLiveToPlay = async (
+  card: Locator,
+  cameraID: string,
+  size: Size,
+  surface: string,
+): Promise<void> => {
+  const provider = card.locator(
+    `advanced-camera-card-live-provider[target-id="${cameraID}"]`,
+  );
+  await expect(provider).toBeInViewport();
+  await expectToPlay(provider.locator(surface), size, SHORT_WATCH);
+};
+
+export const getNextCameraButton = (card: Locator): Locator =>
+  card.locator(
+    'advanced-camera-card-next-previous-control[slot="right"] ha-icon-button',
+  );

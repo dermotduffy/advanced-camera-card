@@ -81,7 +81,12 @@ Pan around a large camera view to only show part of the video feed in the card a
 Scroll through your live cameras, or choose from a menu. Seamlessly supports
 cameras of different dimensions, and custom submenus per camera.
 
-![](images/camera-carousel.gif 'Live viewing of multiple cameras :size=400')
+![](https://media.card.camera/examples/cameras/multiple-cameras.webp 'Scrolling to the next camera, then choosing a camera from the menu :size=400')
+
+![](https://media.card.camera/examples/submenus/conditional-submenu.webp 'A submenu of lights for each camera :size=400')
+
+See the [multiple cameras](examples.md?id=multiple-cameras) and
+[conditional submenu](examples.md?id=conditional-submenu) examples.
 
 ## PTZ
 

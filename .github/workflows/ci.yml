@@ -29,7 +29,7 @@ jobs:
         run: yarn run lint
 
       - name: Lint styles for compatibility
-        run: yarn run lint:compat-styles
+        run: yarn run lint:compat:styles
 
       - name: Type-check
         run: yarn run typecheck
@@ -38,7 +38,7 @@ jobs:
         run: yarn run prune
 
       - name: Check formatting
-        run: yarn run format-check
+        run: yarn run format:check
 
   # Validates the repository's own metadata, which needs neither the card built
   # nor Node installed.
@@ -291,7 +291,7 @@ jobs:
         run: yarn run build
 
       - name: Lint the built card for compatibility
-        run: yarn run lint:compat-dist
+        run: yarn run lint:compat:dist
 
       - name: Upload javascript
         uses: actions/upload-artifact@v7

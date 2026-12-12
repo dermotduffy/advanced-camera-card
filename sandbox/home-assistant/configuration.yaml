@@ -38,3 +38,45 @@ camera:
   - platform: ffmpeg
     name: Test Signal HLS
     input: 'async:http://go2rtc:1984/api/stream.ts?src=test_signal'
+
+# Each template light keeps its state in an `input_boolean` helper, since the
+# sandbox has no real lights.
+input_boolean:
+  parking_lot_lights:
+  stairwell_lamp:
+  stairwell_lights:
+
+template:
+  - light:
+      - name: Parking Lot Lights
+        state: "{{ is_state('input_boolean.parking_lot_lights', 'on') }}"
+        turn_on:
+          action: input_boolean.turn_on
+          target:
+            entity_id: input_boolean.parking_lot_lights
+        turn_off:
+          action: input_boolean.turn_off
+          target:
+            entity_id: input_boolean.parking_lot_lights
+
+      - name: Stairwell Lamp
+        state: "{{ is_state('input_boolean.stairwell_lamp', 'on') }}"
+        turn_on:
+          action: input_boolean.turn_on
+          target:
+            entity_id: input_boolean.stairwell_lamp
+        turn_off:
+          action: input_boolean.turn_off
+          target:
+            entity_id: input_boolean.stairwell_lamp
+
+      - name: Stairwell Lights
+        state: "{{ is_state('input_boolean.stairwell_lights', 'on') }}"
+        turn_on:
+          action: input_boolean.turn_on
+          target:
+            entity_id: input_boolean.stairwell_lights
+        turn_off:
+          action: input_boolean.turn_off
+          target:
+            entity_id: input_boolean.stairwell_lights

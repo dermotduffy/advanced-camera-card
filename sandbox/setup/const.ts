@@ -20,6 +20,11 @@ export const CAMERA_ENTITY_TEST_SIGNAL_HLS = 'camera.test_signal_hls';
 // Only a browser inside the sandbox can reach go2rtc at this address.
 export const GO2RTC_URL = 'http://go2rtc:1984';
 
+// Template lights (see `../home-assistant/configuration.yaml`).
+export const LIGHT_ENTITY_PARKING_LOT_LIGHTS = 'light.parking_lot_lights';
+export const LIGHT_ENTITY_STAIRWELL_LAMP = 'light.stairwell_lamp';
+export const LIGHT_ENTITY_STAIRWELL_LIGHTS = 'light.stairwell_lights';
+
 // `setup.ts` copies the parking lot camera's clips into this directory of Home
 // Assistant's local media.
 export const MEDIA_DIRECTORY_PARKING_LOT = 'parking-lot';

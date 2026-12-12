@@ -7,9 +7,6 @@ ffmpeg:
   # Loop file input.
   file_loop: -re -stream_loop -1 -i {input}
 
-  # Loop the files a playlist names in order.
-  playlist_loop: -re -f concat -safe 0 -stream_loop -1 -i {input}
-
 streams:
   # go2rtc generates this test pattern itself and encodes it to H.264, so the
   # sandbox needs no media file or camera.
@@ -26,7 +23,6 @@ streams:
   # See: `../assets/README.md`
   stairwell: 'ffmpeg:/assets/stairwell/stairwell.mp4#input=file_loop#video=copy'
 
-  # Recorded footage of a parking lot: the parking lot camera's folder clips,
-  # one after another (in a loop).
+  # Recorded footage of a parking lot (in a loop).
   # See: `../assets/README.md`
-  parking_lot: 'ffmpeg:/assets/parking-lot/playlist.txt#input=playlist_loop#video=copy'
+  parking_lot: 'ffmpeg:/assets/parking-lot/parking-lot.mp4#input=file_loop#video=copy'
