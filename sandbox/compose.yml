@@ -55,6 +55,11 @@ services:
     # Frigate asks for at least 146 MB for one 1280x720 camera.
     shm_size: 256mb
 
+    environment:
+      # Frigate drops go2rtc's `exec` sources unless this is set, and the
+      # doorbell's two-way audio uses one (see `frigate/config.yml`).
+      GO2RTC_ALLOW_ARBITRARY_EXEC: 'true'
+
     volumes:
       # Read-only, because Frigate would otherwise rewrite this file in the
       # checkout to migrate it (Frigate logs an error at the start instead).

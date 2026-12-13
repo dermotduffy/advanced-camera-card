@@ -37,11 +37,17 @@ interface Recording {
 }
 
 const getCropFilter = (boxes: Rectangle[]): string => {
-  const left = Math.floor(Math.min(...boxes.map((box) => box.x)));
-  const top = Math.floor(Math.min(...boxes.map((box) => box.y)));
+  const left = Math.max(0, Math.floor(Math.min(...boxes.map((box) => box.x))));
+  const top = Math.max(0, Math.floor(Math.min(...boxes.map((box) => box.y))));
   const right = Math.ceil(Math.max(...boxes.map((box) => box.x + box.width)));
   const bottom = Math.ceil(Math.max(...boxes.map((box) => box.y + box.height)));
-  return `crop=${right - left}:${bottom - top}:${left}:${top}`;
+
+  // ffmpeg trims the crop to the video's edges (`iw` and `ih`), since a box can
+  // reach past the page, e.g. a card taller than the viewport.
+  return (
+    `crop=w='min(${right - left},iw-${left})':h='min(${bottom - top},ih-${top})'` +
+    `:x=${left}:y=${top}`
+  );
 };
 
 // Home Assistant's entity ID format, e.g. `light.office`.
@@ -170,20 +176,24 @@ export const test = base.extend<{
           path,
         ]);
 
-        // Re-encode WebM into WebP to allow the recordings to show in simple
-        // <img> elements.
+        // Re-encode WebM into animated AVIF, which a browser shows in a plain
+        // <img> element: lazy-loaded, autoplaying and looping, with no controls.
         if (RECORD) {
           await promisify(execFile)('ffmpeg', [
             ...FFMPEG_OPTIONS,
             ...['-i', path],
 
-            // Cap recordings at 800px wide (they are typically shown at 400px
-            // wide, 2x allows zooming without pixelation).
-            ...['-vf', "scale='min(iw,800)':-1"],
+            // AV1 keeps flat areas clean, where libwebp's animation encoder left
+            // blocky patches.
+            ...['-c:v', 'libsvtav1', '-preset', '6', '-crf', '35'],
 
-            // libwebp shows flickering blocks in moving areas below quality 90.
-            ...['-c:v', 'libwebp_anim', '-quality', '90', '-loop', '0'],
-            path.replace(/\.webm$/, '.webp'),
+            // SVT-AV1 otherwise uses up to 1.7 GiB on a fullscreen recording,
+            // which with the browsers exceeds the runner's memory limit (see
+            // `tests/e2e/compose.yml`). This lower level of parallelism (by
+            // default it grows with the CPU's cores) keeps it to about 650 MiB.
+            ...['-svtav1-params', 'lp=2'],
+            ...['-pix_fmt', 'yuv420p', '-loop', '0'],
+            path.replace(/\.webm$/, '.avif'),
           ]);
         }
 

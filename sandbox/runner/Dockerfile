@@ -1,7 +1,7 @@
 ARG PLAYWRIGHT_VERSION
 FROM mcr.microsoft.com/playwright:v${PLAYWRIGHT_VERSION}-noble AS runner
 
-# Recordings need an ffmpeg that writes WebP, which Playwright's bundled one
+# Recordings need an ffmpeg that writes AVIF, which Playwright's bundled one
 # cannot.
 RUN apt-get update \
   && apt-get install --yes --no-install-recommends ffmpeg \

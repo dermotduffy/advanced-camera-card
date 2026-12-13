@@ -8,7 +8,7 @@ import { test } from '../../fixtures';
 import {
   expectLiveToPlay,
   getNextCameraButton,
-  WEBRTC_SURFACE_HA_PROVIDER,
+  VIDEO_SURFACE_HA_PROVIDER_WEBRTC,
 } from '../../live/test-utils';
 import { chooseFromSubmenu, showCard, unhideMenu } from '../../test-utils';
 
@@ -32,7 +32,7 @@ test.describe(() => {
       card,
       CAMERA_ENTITY_PARKING_LOT,
       VIDEO_SIZE_PARKING_LOT,
-      WEBRTC_SURFACE_HA_PROVIDER,
+      VIDEO_SURFACE_HA_PROVIDER_WEBRTC,
     );
 
     await getNextCameraButton(card).click();
@@ -40,7 +40,7 @@ test.describe(() => {
       card,
       CAMERA_ENTITY_STAIRWELL,
       VIDEO_SIZE_STAIRWELL,
-      WEBRTC_SURFACE_HA_PROVIDER,
+      VIDEO_SURFACE_HA_PROVIDER_WEBRTC,
     );
 
     await unhideMenu(card, { pause: true });
@@ -55,7 +55,7 @@ test.describe(() => {
       card,
       CAMERA_ENTITY_PARKING_LOT,
       VIDEO_SIZE_PARKING_LOT,
-      WEBRTC_SURFACE_HA_PROVIDER,
+      VIDEO_SURFACE_HA_PROVIDER_WEBRTC,
     );
   });
 });

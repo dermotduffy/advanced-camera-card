@@ -26,3 +26,17 @@ streams:
   # Recorded footage of a parking lot (in a loop).
   # See: `../assets/README.md`
   parking_lot: 'ffmpeg:/assets/parking-lot/parking-lot.mp4#input=file_loop#video=copy'
+
+  # Recorded footage from a doorbell camera (in a loop).
+  # See: `../assets/README.md`
+  #
+  # go2rtc starts this loop when the card's live view first asks for it, through
+  # Frigate's go2rtc (see `../frigate/config.yml`), so a test can press the
+  # doorbell at about the moment the person on screen does.
+  #
+  # The card shows its audio controls only for a stream with audio, so the
+  # video's silent audio track is also streamed.
+  doorbell_live: 'ffmpeg:/assets/doorbell/doorbell.mp4#input=file_loop#video=copy#audio=copy'
+
+  # Frigate's doorbell camera reads this loop *all the time*.
+  doorbell_detect: 'ffmpeg:/assets/doorbell/doorbell.mp4#input=file_loop#video=copy'

@@ -46,7 +46,20 @@ input_boolean:
   stairwell_lamp:
   stairwell_lights:
 
+input_button:
+  doorbell:
+
 template:
+  # Simulate a doorbells event on each press of its button.
+  - triggers:
+      - trigger: state
+        entity_id: input_button.doorbell
+    event:
+      - name: Doorbell
+        device_class: doorbell
+        event_type: ring
+        event_types: "{{ ['ring'] }}"
+
   - light:
       - name: Parking Lot Lights
         state: "{{ is_state('input_boolean.parking_lot_lights', 'on') }}"

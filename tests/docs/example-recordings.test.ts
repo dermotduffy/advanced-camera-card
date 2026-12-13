@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 // `scripts/docs-recordings.sh` uploads the recording of each example under
 // `tests/e2e/examples/` to a URL that follows the example's path.
 const RECORDING_URL_REGEXP =
-  /https:\/\/media\.card\.camera\/(examples\/[^"'\s)]+)\.webp/g;
+  /https:\/\/media\.card\.camera\/(examples\/[^"'\s)]+)\.avif/g;
 const EXAMPLE_SUFFIX = '.e2e.test.ts';
 
 const getExamples = async (): Promise<string[]> =>

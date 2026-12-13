@@ -1,5 +1,6 @@
 import type { RawAdvancedCameraCardConfig } from '../../src/config/types';
 import {
+  CAMERA_ENTITY_DOORBELL,
   CAMERA_ENTITY_PARKING_LOT,
   CAMERA_ENTITY_STAIRWELL,
   CAMERA_ENTITY_TEST_SIGNAL,
@@ -42,6 +43,15 @@ export const DASHBOARD_CONFIG = {
             },
           ],
           folders: [FOLDER_PARKING_LOT],
+        }),
+        getCard({
+          cameras: [
+            {
+              camera_entity: CAMERA_ENTITY_DOORBELL,
+              // See note for the stairwell camera above.
+              live_provider: 'go2rtc',
+            },
+          ],
         }),
         getCard({ cameras: [{ camera_entity: CAMERA_ENTITY_TEST_SIGNAL }] }),
         getCard({ cameras: [{ camera_entity: CAMERA_ENTITY_TEST_SIGNAL_HLS }] }),

@@ -1,8 +1,6 @@
 # Assets
 
-Recorded video the sandbox plays as cameras: the stairwell, so Frigate has
-people to detect, and the parking lot, whose clips are also a folder camera's
-media.
+Videos the sandbox plays as cameras/media.
 
 ## `stairwell/`
 
@@ -202,6 +200,41 @@ EOF
 # and ends with the lot empty.
 encode 70 107 /tmp/meva/2018-03-05.13-15-00.13-20-00.bus.G340.r13.avi \
   sandbox/assets/parking-lot/parking-lot.mp4
+```
+
+## `doorbell/`
+
+**Description**: A doorbell camera, filming a person walking up to the door and
+pressing the doorbell.
+
+`doorbell.mp4` is 1 minute 18 seconds of a single recording: the person presses
+the doorbell exactly 5.0 seconds in, waits at the door, then leaves. It ends
+with the recording's own opening, the empty porch and the first steps up the
+path, so go2rtc's loop carries on into a continuous walk-up.
+
+**License**: the repository's [MIT License](../../LICENSE).
+
+**Format**: as `stairwell.mp4`, but 720x1280, the camera's own 9:16 portrait
+shape, and 3.6 MB, with a silent Opus audio track: the card shows its audio
+controls only for a stream with audio.
+
+**Rebuild**: with an `ffmpeg` that has `libx264` and `libopus` (last built with
+ffmpeg 9.0.2), from the original recording, which is not published: 1440x2560
+H.264 from the camera, with no audio track.
+
+```sh
+# The original recording has the press at 44.34 seconds. The video plays its
+# 10 fps frames from 39.3 to 112.0 seconds, then from 34.5 to 39.2 seconds, so
+# the end of the video leads into its start.
+ffmpeg -t 113 -i "$original" -filter_complex \
+  '[0:v]fps=10,scale=720:1280,split[s1][s2];
+   [s1]trim=start_frame=393:end_frame=1121,setpts=PTS-STARTPTS[a];
+   [s2]trim=start_frame=345:end_frame=393,setpts=PTS-STARTPTS[b];
+   [a][b]concat,hqdn3d=8:6:12:9,setsar=1[video];
+   anullsrc=channel_layout=mono:sample_rate=48000:duration=77.6[audio]' \
+  -map '[video]' -c:v libx264 -preset slow -crf 36 -g 20 -bf 0 -pix_fmt yuv420p \
+  -map '[audio]' -c:a libopus -b:a 16k \
+  -movflags +faststart -y sandbox/assets/doorbell/doorbell.mp4
 ```
 
 ## Finding more events

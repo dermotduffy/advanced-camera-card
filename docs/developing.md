@@ -139,26 +139,26 @@ of that test along with its YAML, to show a reader what to expect:
 2. Add a block for the recording under the example's YAML. The recording's URL
    follows the test's path, e.g.
    `tests/e2e/examples/cameras/multiple-cameras.e2e.test.ts` is recorded to
-   `https://media.card.camera/examples/cameras/multiple-cameras.webp`:
+   `https://media.card.camera/examples/cameras/multiple-cameras.avif`:
 
    ```md
    <details>
      <summary>Screenshot</summary>
 
-   ![Description of the example](https://media.card.camera/examples/cameras/multiple-cameras.webp ':size=400')
+   ![Description of the example](https://media.card.camera/examples/cameras/multiple-cameras.avif)
 
    </details>
    ```
 
-   The image appears once the maintainer uploads the recording before the next
-   release (see below), and until then `yarn run docs:check:links` reports it as
+   The recording appears once the maintainer uploads it before the next release
+   (see below), and until then `yarn run docs:check:links` reports it as
    a broken link. To watch it before then, record the test ...
 
    ```sh
    $ yarn run docs:recordings:record <test file>
    ```
 
-   ... then watch the WebP it lists.
+   ... then watch the AVIF it lists.
 
 `yarn run test` fails if an example's recording block is missing from the docs,
 or if the docs show a recording that no example makes (e.g. after a test file is

@@ -234,7 +234,7 @@ cameras:
 <details>
   <summary>Screenshot</summary>
 
-![Scrolling to the next camera, then choosing a camera from the menu](https://media.card.camera/examples/cameras/multiple-cameras.webp ':size=400')
+![Scrolling to the next camera, then choosing a camera from the menu](https://media.card.camera/examples/cameras/multiple-cameras.avif)
 
 </details>
 
@@ -424,6 +424,11 @@ elements:
 
 The [`doorbell` profile](configuration/profiles.md?id=doorbell) turns a dashboard into a phone-like ringer when somebody presses the doorbell, by setting [`view.triggers.actions.trigger: call`](configuration/view.md?id=triggers) and auto-discovering [HA `event.*` entities](https://www.home-assistant.io/integrations/event/#device-class) with `device_class: doorbell` on the camera's device (Ring, UniFi Protect, Nest, DoorBird, Reolink, etc.). The intended deployment is a wall-mounted tablet sitting on the dashboard.
 
+The example below uses a Frigate camera
+[triggered](configuration/cameras/README.md?id=triggers) by an event from a
+doorbell's integration (the card may autodetect the trigger entity on
+non-Frigate cameras, depending on the integration).
+
 A doorbell press is instantaneous, so the card synthesizes a ring window from [`view.triggers.event_hold_seconds`](configuration/view.md?id=triggers) (default `30`s) -- long enough for a typical phone-style answer window. `untrigger_delay_seconds` then lingers past that, same as for any stateful trigger.
 
 `triggers.motion`, `triggers.occupancy`, and `triggers.media_events` are off by default -- only the explicit doorbell press triggers the call, so casual motion won't make the card ring.
@@ -438,9 +443,19 @@ cameras:
     go2rtc:
       modes:
         - webrtc
+    triggers:
+      entities:
+        - event.front_door_doorbell
 profiles:
   - doorbell
 ```
+
+<details>
+  <summary>Screenshot</summary>
+
+![Ringing when the doorbell is pressed, then answering, unmuting and ending the call](https://media.card.camera/examples/doorbell/inbound-call-on-doorbell-press.avif)
+
+</details>
 
 > [!TIP]
 > If your doorbell exposes a `binary_sensor.*` or `switch.*` instead of an `event.*` entity, list it under [`triggers.entities`](configuration/cameras/README.md?id=triggers) on the camera manually. Auto-discovery only covers `event.*` based doorbell entities.
@@ -1746,7 +1761,7 @@ elements:
 <details>
   <summary>Screenshot</summary>
 
-![Toggling the lights from the submenu, then entering and leaving fullscreen](https://media.card.camera/examples/submenus/basic-submenu.webp ':size=400')
+![Toggling the lights from the submenu, then entering and leaving fullscreen](https://media.card.camera/examples/submenus/basic-submenu.avif)
 
 </details>
 
@@ -1812,7 +1827,7 @@ elements:
 <details>
   <summary>Screenshot</summary>
 
-![A submenu of lights for each camera](https://media.card.camera/examples/submenus/conditional-submenu.webp ':size=400')
+![A submenu of lights for each camera](https://media.card.camera/examples/submenus/conditional-submenu.avif)
 
 </details>
 
