@@ -43,7 +43,7 @@ const mountViewer = async (): Promise<MountedCard> => {
     },
   );
   await waitForThumbnails(card, 1);
-  await clickThumbnail(card.card, 0);
+  await clickThumbnail(card, 0);
   return card;
 };
 
