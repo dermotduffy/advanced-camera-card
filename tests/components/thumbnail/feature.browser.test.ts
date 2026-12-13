@@ -149,7 +149,7 @@ describe('AdvancedCameraCardThumbnailFeature', () => {
       [createTestFrigateReview(REVIEW_ID, EVENT_TIME_NEWER)],
     );
     await waitForThumbnails(card, 1);
-    await clickThumbnail(card.card, 0);
+    await clickThumbnail(card, 0);
 
     const button = await card.findControl('Mark as reviewed');
     expect(getReviewControl(card).classList.contains('active')).toBe(false);

@@ -352,7 +352,7 @@ describe('AdvancedCameraCardZoomer picture limits', () => {
         { ...createPortraitConfig(layout), view: { default: gallery } },
       );
       await waitForThumbnails(card, 1);
-      await clickThumbnail(card.card, 0);
+      await clickThumbnail(card, 0);
       return card;
     };
 
@@ -612,14 +612,14 @@ describe('AdvancedCameraCardZoomer after a rebuild', () => {
       },
     );
     await waitForThumbnails(card, 1);
-    await clickThumbnail(card.card, 0);
+    await clickThumbnail(card, 0);
     const zoomer = await zoomIn(card);
 
     await card.clickControl('Live view');
     await card.waitForSelector('advanced-camera-card-live');
     await card.clickControl('Clips gallery');
     await waitForThumbnails(card, 1);
-    await clickThumbnail(card.card, 0);
+    await clickThumbnail(card, 0);
 
     await waitForRebuiltZoomer(card, zoomer);
   });

@@ -178,7 +178,7 @@ describe('AdvancedCameraCardTimelineCore', () => {
     });
 
     await waitForThumbnails(card, 1);
-    await clickThumbnail(card.card, 0);
+    await clickThumbnail(card, 0);
 
     await card.events.waitForFirst('advanced-camera-card:media:loaded');
 
@@ -302,7 +302,7 @@ describe('AdvancedCameraCardTimelineCore', () => {
 
       // Frigate hands back its newest review first, which is the alert one.
       await waitForThumbnails(card, 2);
-      await clickThumbnail(card.card, 0);
+      await clickThumbnail(card, 0);
 
       const item = await card.waitForRender(
         () => deepQuery<HTMLElement>(card.card, `${HIGH_SEVERITY_ITEM}.vis-selected`),
