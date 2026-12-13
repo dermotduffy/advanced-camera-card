@@ -6,7 +6,10 @@ import {
   VIDEO_SIZE_PARKING_LOT,
 } from '../../../../sandbox/setup/const';
 import { test } from '../../fixtures';
-import { expectLiveToPlay, WEBRTC_SURFACE_HA_PROVIDER } from '../../live/test-utils';
+import {
+  expectLiveToPlay,
+  VIDEO_SURFACE_HA_PROVIDER_WEBRTC,
+} from '../../live/test-utils';
 import {
   chooseFromSubmenu,
   getSubmenuButton,
@@ -70,7 +73,7 @@ test.describe(() => {
         card,
         CAMERA_ENTITY_PARKING_LOT,
         VIDEO_SIZE_PARKING_LOT,
-        WEBRTC_SURFACE_HA_PROVIDER,
+        VIDEO_SURFACE_HA_PROVIDER_WEBRTC,
       );
 
       // Ensure the entity card is shown to have some visual feedback when the

@@ -1,6 +1,10 @@
 import type { RawAdvancedCameraCardConfig } from '../../src/config/types';
 import type { Size } from '../../src/utils/basic';
 
+// The Frigate integration's entity for the sandbox's Frigate doorbell camera
+// (see `../frigate/config.yml`).
+export const CAMERA_ENTITY_DOORBELL = 'camera.doorbell';
+
 // Home Assistant's `ffmpeg` camera, which reads go2rtc's `parking_lot` stream
 // (see `../home-assistant/configuration.yaml`).
 export const CAMERA_ENTITY_PARKING_LOT = 'camera.parking_lot';
@@ -17,8 +21,16 @@ export const CAMERA_ENTITY_TEST_SIGNAL = 'camera.test_signal';
 // `../home-assistant/configuration.yaml`).
 export const CAMERA_ENTITY_TEST_SIGNAL_HLS = 'camera.test_signal_hls';
 
+// The doorbell's event, which fires on each press of its button (see
+// `../home-assistant/configuration.yaml`).
+export const EVENT_ENTITY_DOORBELL = 'event.doorbell';
+
 // Only a browser inside the sandbox can reach go2rtc at this address.
 export const GO2RTC_URL = 'http://go2rtc:1984';
+
+// Stands in for the doorbell's button (see
+// `../home-assistant/configuration.yaml`).
+export const INPUT_BUTTON_ENTITY_DOORBELL = 'input_button.doorbell';
 
 // Template lights (see `../home-assistant/configuration.yaml`).
 export const LIGHT_ENTITY_PARKING_LOT_LIGHTS = 'light.parking_lot_lights';
@@ -62,6 +74,10 @@ export const CAMERA_STAIRWELL: RawAdvancedCameraCardConfig = {
   live_provider: 'go2rtc',
   go2rtc: { url: GO2RTC_URL, stream: 'stairwell', modes: ['webrtc'] },
 };
+
+// go2rtc and Frigate show the sandbox's doorbell video at the video's own size
+// (see `../assets/README.md`).
+export const VIDEO_SIZE_DOORBELL: Size = { width: 720, height: 1280 };
 
 // go2rtc and Home Assistant's media show the sandbox's parking lot video at the
 // video's own size (see `../assets/README.md`).

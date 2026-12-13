@@ -33,6 +33,12 @@ review:
 
 go2rtc:
   streams:
+    doorbell:
+      - rtsp://go2rtc:8554/doorbell_live
+
+      # Accept the microphone audio of a 2-way audio call (and discard it).
+      - exec:dd of=/dev/null#backchannel=1#audio=alaw/8000
+
     stairwell: rtsp://go2rtc:8554/stairwell
 
   # Frigate's go2rtc offers WebRTC by default at the public address that STUN
@@ -42,6 +48,21 @@ go2rtc:
       - frigate:8555
 
 cameras:
+  doorbell:
+    ffmpeg:
+      inputs:
+        - path: rtsp://go2rtc:8554/doorbell_detect
+          input_args: preset-rtsp-restream
+          roles: [detect]
+
+    detect:
+      enabled: false
+
+    # Frigate would keep about 160 MB of doorbell recordings for every hour it
+    # runs, and no test or example uses them.
+    record:
+      enabled: false
+
   stairwell:
     ffmpeg:
       inputs:

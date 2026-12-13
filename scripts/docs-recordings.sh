@@ -18,7 +18,7 @@
 # Each example is a test in its own file under `tests/e2e/examples/`, and its
 # recording's URL mirrors that file's path, e.g.
 # `tests/e2e/examples/cameras/multiple-cameras.e2e.test.ts` is recorded to
-# `https://media.card.camera/examples/cameras/multiple-cameras.webp`.
+# `https://media.card.camera/examples/cameras/multiple-cameras.avif`.
 
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -34,11 +34,11 @@ readonly WRANGLER=(npx --yes -p node@22.22 -p wrangler@4.173.1 -- wrangler)
 export WRANGLER_HIDE_BANNER=true
 
 # `tests/e2e/fixtures.ts` saves each test's recording here, under its test
-# file's path, e.g. `examples/cameras/multiple-cameras/<test title>.webp`.
+# file's path, e.g. `examples/cameras/multiple-cameras/<test title>.avif`.
 readonly RECORDINGS=.playwright/results/recordings
 
 # `record` copies each example's recording here, under its bucket key, e.g.
-# `examples/cameras/multiple-cameras.webp`.
+# `examples/cameras/multiple-cameras.avif`.
 readonly REVIEW=.playwright/docs-recordings
 
 require_credentials() {
@@ -60,7 +60,7 @@ record() {
 
   local folders folder
   mapfile -t folders < <(
-    find "$RECORDINGS/examples" -name '*.webp' -printf '%h\n' 2>/dev/null | sort -u
+    find "$RECORDINGS/examples" -name '*.avif' -printf '%h\n' 2>/dev/null | sort -u
   )
   if [[ "${#folders[@]}" -eq 0 ]]; then
     echo "No example was recorded." >&2
@@ -70,7 +70,7 @@ record() {
   # Verify each example file produces a single recording, since it has a single
   # URL.
   for folder in "${folders[@]}"; do
-    if [[ "$(find "$folder" -name '*.webp' | wc -l)" -ne 1 ]]; then
+    if [[ "$(find "$folder" -name '*.avif' | wc -l)" -ne 1 ]]; then
       echo "${folder#"$RECORDINGS/"} holds more than one test." >&2
       exit 1
     fi
@@ -79,21 +79,21 @@ record() {
   rm -rf "$REVIEW"
   local key
   for folder in "${folders[@]}"; do
-    key="${folder#"$RECORDINGS/"}.webp"
+    key="${folder#"$RECORDINGS/"}.avif"
     mkdir -p "$(dirname "$REVIEW/$key")"
-    cp "$(find "$folder" -name '*.webp')" "$REVIEW/$key"
+    cp "$(find "$folder" -name '*.avif')" "$REVIEW/$key"
   done
 
   echo
   echo "Verify these recordings, then upload them with 'yarn run docs:recordings:upload':"
-  find "$REVIEW" -name '*.webp' | sort
+  find "$REVIEW" -name '*.avif' | sort
 }
 
 upload() {
   require_credentials
 
   local keys key
-  mapfile -t keys < <(cd "$REVIEW" 2>/dev/null && find examples -name '*.webp' | sort)
+  mapfile -t keys < <(cd "$REVIEW" 2>/dev/null && find examples -name '*.avif' | sort)
   if [[ "${#keys[@]}" -eq 0 ]]; then
     echo "Nothing to upload: record examples with 'yarn run docs:recordings:record'." >&2
     exit 1
@@ -102,7 +102,7 @@ upload() {
   for key in "${keys[@]}"; do
     # Cache for only an hour, since re-recordings reuse the URL.
     "${WRANGLER[@]}" r2 object put "$BUCKET/$key" --remote --file "$REVIEW/$key" \
-      --content-type image/webp --cache-control 'public, max-age=3600'
+      --content-type image/avif --cache-control 'public, max-age=3600'
 
     echo
     echo "Uploaded $URL/$key, shown in the docs with:"
@@ -111,7 +111,7 @@ upload() {
       '<details>' \
       '  <summary>Recording</summary>' \
       '' \
-      "![Description of the example]($URL/$key ':size=400')" \
+      "![Description of the example]($URL/$key)" \
       '' \
       '</details>' \
       ''
@@ -146,7 +146,7 @@ prune() {
 
   local orphans=()
   for key in $keys; do
-    if [[ ! -f "tests/e2e/${key%.webp}.e2e.test.ts" ]]; then
+    if [[ ! -f "tests/e2e/${key%.avif}.e2e.test.ts" ]]; then
       orphans+=("$key")
     fi
   done

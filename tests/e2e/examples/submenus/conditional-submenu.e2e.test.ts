@@ -13,7 +13,7 @@ import { test } from '../../fixtures';
 import {
   expectLiveToPlay,
   getNextCameraButton,
-  WEBRTC_SURFACE_HA_PROVIDER,
+  VIDEO_SURFACE_HA_PROVIDER_WEBRTC,
 } from '../../live/test-utils';
 import {
   chooseFromSubmenu,
@@ -104,7 +104,7 @@ test.describe(() => {
         card,
         CAMERA_ENTITY_PARKING_LOT,
         VIDEO_SIZE_PARKING_LOT,
-        WEBRTC_SURFACE_HA_PROVIDER,
+        VIDEO_SURFACE_HA_PROVIDER_WEBRTC,
       );
       await expect(getStateIcon('Parking Lot Lights')).toBeVisible();
 
@@ -122,7 +122,7 @@ test.describe(() => {
         card,
         CAMERA_ENTITY_STAIRWELL,
         VIDEO_SIZE_STAIRWELL,
-        WEBRTC_SURFACE_HA_PROVIDER,
+        VIDEO_SURFACE_HA_PROVIDER_WEBRTC,
       );
       await expect(getStateIcon('Parking Lot Lights')).toHaveCount(0);
       await expect(getStateIcon('Stairwell Lights')).toBeVisible();

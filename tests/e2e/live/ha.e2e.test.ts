@@ -8,7 +8,7 @@ import type { PlaybackWatch } from '../test-utils';
 import {
   expectCameraEntityToPlay,
   SHORT_WATCH,
-  WEBRTC_SURFACE_HA_PROVIDER,
+  VIDEO_SURFACE_HA_PROVIDER_WEBRTC,
 } from './test-utils';
 
 // Home Assistant sends a HLS stream only once it has recorded a whole segment
@@ -27,7 +27,12 @@ test.describe(() => {
   test.describe.configure({ retries: 1 });
 
   test('should play with WebRTC', async ({ page }) => {
-    await expectCameraEntityToPlay(page, 'ha', WEBRTC_SURFACE_HA_PROVIDER, SHORT_WATCH);
+    await expectCameraEntityToPlay(
+      page,
+      'ha',
+      VIDEO_SURFACE_HA_PROVIDER_WEBRTC,
+      SHORT_WATCH,
+    );
   });
 });
 
@@ -37,7 +42,7 @@ test('should play a Frigate camera with WebRTC', async ({ page }) => {
   await expectCameraEntityToPlay(
     page,
     'ha',
-    WEBRTC_SURFACE_HA_PROVIDER,
+    VIDEO_SURFACE_HA_PROVIDER_WEBRTC,
     SHORT_WATCH,
     CAMERA_ENTITY_STAIRWELL,
     VIDEO_SIZE_STAIRWELL,

@@ -20,8 +20,11 @@ export const SHORT_WATCH: PlaybackWatch = {
 };
 
 // The `ha` provider shows a WebRTC stream on this element.
-export const WEBRTC_SURFACE_HA_PROVIDER =
+export const VIDEO_SURFACE_HA_PROVIDER_WEBRTC =
   'advanced-camera-card-ha-web-rtc-player:not(.hidden) video';
+
+// The `go2rtc` provider shows a WebRTC or MSE stream on this element.
+export const VIDEO_SURFACE_GO2RTC_PROVIDER = 'advanced-camera-card-live-go2rtc video';
 
 const GO2RTC_WATCHES: Record<Go2RTCMode, PlaybackWatch> = {
   mjpeg: SHORT_WATCH,

@@ -1,6 +1,7 @@
 import { defineConfig } from 'playwright/test';
 
-const VIEWPORT = { width: 1280, height: 800 };
+// Home Assistant shows a portrait camera's card about 900px tall at this width.
+const VIEWPORT = { width: 1280, height: 960 };
 
 // These tests only run inside their sandbox, which `yarn test:e2e` starts:
 // a real Home Assistant serving the built card, and a browser sharing the
@@ -46,8 +47,17 @@ export default defineConfig({
     baseURL: 'http://localhost:8123',
     viewport: VIEWPORT,
 
-    // Fullscreen fills Chromium's window, which is otherwise 800x600 when headless.
-    launchOptions: { args: [`--window-size=${VIEWPORT.width},${VIEWPORT.height}`] },
+    launchOptions: {
+      args: [
+        // Fullscreen fills Chromium's window, which is otherwise 800x600 when
+        // headless.
+        `--window-size=${VIEWPORT.width},${VIEWPORT.height}`,
+
+        // Chromium gives a call a generated microphone.
+        '--use-fake-device-for-media-stream',
+        '--use-fake-ui-for-media-stream',
+      ],
+    },
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
 

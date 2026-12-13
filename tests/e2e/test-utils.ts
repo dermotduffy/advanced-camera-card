@@ -1,7 +1,11 @@
 import { expect, test, type Locator, type Page } from 'playwright/test';
 
 import type { RawAdvancedCameraCardConfig } from '../../src/config/types';
-import type { HomeAssistant, LovelaceCardConfig } from '../../src/ha/types';
+import type {
+  HomeAssistant,
+  LovelaceCardConfig,
+  ServiceCallRequest,
+} from '../../src/ha/types';
 import type { Size } from '../../src/utils/basic';
 
 const VIEW_PATH = 'test';
@@ -140,11 +144,10 @@ export const waitForEntityState = async (
 };
 
 /**
- * Turn `entities` off, and wait until Home Assistant reports each one off.
+ * Perform a Home Assistant action through the page's Home Assistant connection.
  */
-export const turnOffEntities = async (page: Page, entities: string[]): Promise<void> => {
-  await openHomeAssistant(page);
-  await page.evaluate(async (entities: string[]) => {
+const performAction = async (page: Page, request: ServiceCallRequest): Promise<void> => {
+  await page.evaluate(async (request: ServiceCallRequest) => {
     const hasHASS = (
       element: Element | null,
     ): element is Element & { hass: HomeAssistant } => !!element && 'hass' in element;
@@ -153,12 +156,40 @@ export const turnOffEntities = async (page: Page, entities: string[]): Promise<v
     if (!hasHASS(element)) {
       throw new Error('Home Assistant is not connected');
     }
-    await element.hass.callService('homeassistant', 'turn_off', { entity_id: entities });
-  }, entities);
+    await element.hass.callService(
+      request.domain,
+      request.service,
+      request.serviceData,
+      request.target,
+    );
+  }, request);
+};
+
+/**
+ * Turn `entities` off, and wait until Home Assistant reports each one off.
+ */
+export const turnOffEntities = async (page: Page, entities: string[]): Promise<void> => {
+  await openHomeAssistant(page);
+  await performAction(page, {
+    domain: 'homeassistant',
+    service: 'turn_off',
+    serviceData: { entity_id: entities },
+  });
 
   for (const entity of entities) {
     await waitForEntityState(page, entity, 'off');
   }
+};
+
+/**
+ * Press an `input_button` entity.
+ */
+export const pressInputButton = async (page: Page, entity: string): Promise<void> => {
+  await performAction(page, {
+    domain: 'input_button',
+    service: 'press',
+    serviceData: { entity_id: entity },
+  });
 };
 
 /**

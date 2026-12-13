@@ -39,6 +39,11 @@
       #__sidebar img {
         max-width: 48px;
       }
+      /* Example recordings show no wider than a card in a Home Assistant
+         masonry view, and zooming in shows them at their full size. */
+      img[src*='media.card.camera/examples/'] {
+        max-width: min(100%, 492px);
+      }
       @keyframes spin {
         from {
           transform: rotate(0deg);
