@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from 'playwright/test';
 
 import type { RawAdvancedCameraCardConfig } from '../../src/config/types';
-import type { HomeAssistant } from '../../src/ha/types';
+import type { HomeAssistant, LovelaceCardConfig } from '../../src/ha/types';
 import type { Size } from '../../src/utils/basic';
 
 const VIEW_PATH = 'test';
@@ -10,24 +10,18 @@ interface Dashboard {
   url_path: string;
 }
 
-interface CardSetup {
-  config: RawAdvancedCameraCardConfig;
+interface CardInDashboard {
+  // Users can specify both ACC and any other stock cards that HA can render.
+  card: LovelaceCardConfig | RawAdvancedCameraCardConfig;
+
   dashboardURLPath: string;
   viewPath: string;
 }
 
 /**
- * Show a card with the given configuration on a Home Assistant dashboard, and
- * return it.
+ * Open Home Assistant in the page, and wait until it is connected.
  */
-export const showCard = async (
-  page: Page,
-  config: RawAdvancedCameraCardConfig,
-): Promise<Locator> => {
-  // Each Playwright worker shows its cards on its own dashboard, so that workers
-  // running at the same time do not replace each other's card.
-  const dashboardURLPath = `e2e-test-${test.info().parallelIndex}`;
-
+const openHomeAssistant = async (page: Page): Promise<void> => {
   // Home Assistant logs in a page that arrives from a trusted network, then
   // shows its default panel.
   await page.goto('/');
@@ -44,9 +38,25 @@ export const showCard = async (
     const element = document.querySelector('home-assistant');
     return hasHASS(element) && !!element.hass?.connected;
   });
+};
+
+/**
+ * Show a card with the given configuration on a Home Assistant dashboard, with
+ * any `additionalCards` below it, and return it.
+ */
+export const showCard = async (
+  page: Page,
+  config: RawAdvancedCameraCardConfig,
+  additionalCards: LovelaceCardConfig[] = [],
+): Promise<Locator> => {
+  await openHomeAssistant(page);
+
+  // Each Playwright worker shows its cards on its own dashboard, so that
+  // workers running at the same time do not replace each other's card.
+  const dashboardURLPath = `e2e-test-${test.info().parallelIndex}`;
 
   await page.evaluate(
-    async (setup: CardSetup) => {
+    async (cardInDashboard: CardInDashboard) => {
       const hasHASS = (
         element: Element | null,
       ): element is Element & { hass: HomeAssistant } => !!element && 'hass' in element;
@@ -60,13 +70,15 @@ export const showCard = async (
         type: 'lovelace/dashboards/list',
       });
       if (
-        !dashboards.some((dashboard) => dashboard.url_path === setup.dashboardURLPath)
+        !dashboards.some(
+          (dashboard) => dashboard.url_path === cardInDashboard.dashboardURLPath,
+        )
       ) {
         await element.hass.callWS({
           type: 'lovelace/dashboards/create',
-          url_path: setup.dashboardURLPath,
+          url_path: cardInDashboard.dashboardURLPath,
           mode: 'storage',
-          title: setup.dashboardURLPath,
+          title: cardInDashboard.dashboardURLPath,
           require_admin: false,
           show_in_sidebar: false,
         });
@@ -74,14 +86,23 @@ export const showCard = async (
 
       await element.hass.callWS({
         type: 'lovelace/config/save',
-        url_path: setup.dashboardURLPath,
+        url_path: cardInDashboard.dashboardURLPath,
         config: {
-          views: [{ path: setup.viewPath, title: 'Test', cards: [setup.config] }],
+          views: [
+            {
+              path: cardInDashboard.viewPath,
+              title: 'Advanced Camera Card',
+              cards: [cardInDashboard.card],
+            },
+          ],
         },
       });
     },
     {
-      config,
+      // Additional cards render in the same column as the Advanced Camera Card.
+      card: additionalCards.length
+        ? { type: 'vertical-stack', cards: [config, ...additionalCards] }
+        : config,
       dashboardURLPath,
       viewPath: VIEW_PATH,
     },
@@ -97,10 +118,7 @@ export const showCard = async (
 /**
  * Get an entity's state from the page's Home Assistant connection.
  */
-export const getEntityState = async (
-  page: Page,
-  entity: string,
-): Promise<string | null> =>
+const getEntityState = async (page: Page, entity: string): Promise<string | null> =>
   await page.evaluate((entity: string) => {
     const hasHASS = (
       element: Element | null,
@@ -111,12 +129,94 @@ export const getEntityState = async (
   }, entity);
 
 /**
+ * Wait until Home Assistant reports `entity` in `state`.
+ */
+export const waitForEntityState = async (
+  page: Page,
+  entity: string,
+  state = 'on',
+): Promise<void> => {
+  await expect.poll(() => getEntityState(page, entity)).toBe(state);
+};
+
+/**
+ * Turn `entities` off, and wait until Home Assistant reports each one off.
+ */
+export const turnOffEntities = async (page: Page, entities: string[]): Promise<void> => {
+  await openHomeAssistant(page);
+  await page.evaluate(async (entities: string[]) => {
+    const hasHASS = (
+      element: Element | null,
+    ): element is Element & { hass: HomeAssistant } => !!element && 'hass' in element;
+
+    const element = document.querySelector('home-assistant');
+    if (!hasHASS(element)) {
+      throw new Error('Home Assistant is not connected');
+    }
+    await element.hass.callService('homeassistant', 'turn_off', { entity_id: entities });
+  }, entities);
+
+  for (const entity of entities) {
+    await waitForEntityState(page, entity, 'off');
+  }
+};
+
+/**
+ * Check whether the page shows anything in fullscreen.
+ */
+export const isFullscreen = async (page: Page): Promise<boolean> =>
+  await page.evaluate(() => !!document.fullscreenElement);
+
+/**
  * Find a submenu's button in the card by its icon.
  */
 export const getSubmenuButton = (card: Locator, icon: string): Locator =>
   card
     .locator('advanced-camera-card-submenu-button')
     .filter({ has: card.page().locator(`ha-icon[icon="${icon}"]`) });
+
+/**
+ * Wait, so that a person watching the recording sees the result of the last step.
+ */
+export const pauseForViewer = async (page: Page): Promise<void> => {
+  await page.waitForTimeout(1500);
+};
+
+interface MenuOptions {
+  // Wait after each step, so that a person watching the recording can
+  // realistically follow along.
+  pause?: boolean;
+}
+
+/**
+ * Show the card's menu, when its style is `hidden`, by clicking the iris button.
+ */
+export const unhideMenu = async (
+  card: Locator,
+  options?: MenuOptions,
+): Promise<void> => {
+  await card.getByRole('button', { name: 'Iris / Default View / Unhide menu' }).click();
+  if (options?.pause) {
+    await pauseForViewer(card.page());
+  }
+};
+
+/**
+ * Open a submenu with its `button`, then choose the item named `item`.
+ */
+export const chooseFromSubmenu = async (
+  button: Locator,
+  item: string,
+  options?: MenuOptions,
+): Promise<void> => {
+  await button.click();
+  if (options?.pause) {
+    await pauseForViewer(button.page());
+  }
+
+  // `getByRole` ignores hidden elements, so it finds only the open submenu's item.
+  await button.page().getByRole('menuitem', { name: item }).click();
+};
 
 /**
  * Extend the current test's time limit by `seconds`, for a wait that would

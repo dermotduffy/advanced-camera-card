@@ -45,6 +45,9 @@ export default defineConfig({
     browserName: 'chromium',
     baseURL: 'http://localhost:8123',
     viewport: VIEWPORT,
+
+    // Fullscreen fills Chromium's window, which is otherwise 800x600 when headless.
+    launchOptions: { args: [`--window-size=${VIEWPORT.width},${VIEWPORT.height}`] },
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
 
@@ -66,6 +69,9 @@ export default defineConfig({
             point:
               'width: 20px; height: 20px; border-radius: 50%; background: rgba(255, 0, 0, 0.7);' +
               'animation: pw-fade-out 150ms ease-in 400ms reverse both',
+
+            // By default Playwright prints each step's title on the page.
+            title: process.env.E2E_RECORD ? 'display: none' : undefined,
           },
         },
       },

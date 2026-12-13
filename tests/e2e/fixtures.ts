@@ -6,7 +6,10 @@ import { promisify } from 'node:util';
 import { descriptionHtml } from 'allure-js-commons';
 import { dump } from 'js-yaml';
 import { escape } from 'lodash-es';
-import { test as base } from 'playwright/test';
+import { test as base, type Locator } from 'playwright/test';
+
+import type { Point, Size } from '../../src/utils/basic';
+import { turnOffEntities } from './test-utils';
 
 // Force recording regardless of pass/fail.
 const RECORD = !!process.env.E2E_RECORD;
@@ -22,6 +25,28 @@ const FFMPEG_OPTIONS = [
   '-y',
 ];
 
+type Rectangle = Point & Size;
+
+interface Recording {
+  /**
+   * Add the area `locator` covers now (e.g. a menu that opens beyond the card)
+   * to the recording. The recording will show the card, and any added areas for
+   * the duration of the recording.
+   */
+  include(locator: Locator): Promise<void>;
+}
+
+const getCropFilter = (boxes: Rectangle[]): string => {
+  const left = Math.floor(Math.min(...boxes.map((box) => box.x)));
+  const top = Math.floor(Math.min(...boxes.map((box) => box.y)));
+  const right = Math.ceil(Math.max(...boxes.map((box) => box.x + box.width)));
+  const bottom = Math.ceil(Math.max(...boxes.map((box) => box.y + box.height)));
+  return `crop=${right - left}:${bottom - top}:${left}:${top}`;
+};
+
+// Home Assistant's entity ID format, e.g. `light.office`.
+const ENTITY_ID_PATTERN = /^[a-z0-9_]+\.[a-z0-9_]+$/;
+
 /**
  * Playwright's `test`, which describes each failed test in the report with the
  * card's video and diagnostics, and saves the video to
@@ -29,15 +54,26 @@ const FFMPEG_OPTIONS = [
  * every test.
  *
  * Playwright records a failure at the level of the whole page, from before
- * Home Assistant loads. This fixture provides: a video of only the card, from
- * when the moment it appeared, and the card's full diagnostics.
+ * Home Assistant loads. This fixture provides: a video of only the card and
+ * anything the test includes, from the moment the card appeared, and the
+ * card's full diagnostics.
+ *
+ * A test that changes Home Assistant entities declares each entity ID as a
+ * Playwright lock: Playwright never runs multiple tests with the same lock at
+ * once, and this fixture turns the entities off before the test.
  */
-export const test = base.extend<{ cardDescription: void }>({
-  cardDescription: [
+export const test = base.extend<{
+  lockedEntityReset: void;
+  recording: Recording;
+}>({
+  // Keep this fixture first: Playwright sets up auto fixtures in the order they
+  // are declared, and this one must start straight after the page is created in
+  // order to ensure the recording starts when the card is first shown.
+  recording: [
     async ({ page }, use, testInfo) => {
       // Playwright's video starts with the whole page which is created just
       // before this fixture.
-      const start = new Date();
+      const dateVideoStarted = new Date();
 
       // Note when the card first becomes visible.
       const card = page.locator('advanced-camera-card');
@@ -46,26 +82,38 @@ export const test = base.extend<{ cardDescription: void }>({
         .then(() => new Date())
         .catch(() => null);
 
-      // If recording, change the border radius to 0 in order to avoid carrying
-      // background color into the corners.
       if (RECORD) {
-        await page.addInitScript(() =>
+        await page.addInitScript(() => {
+          // Hide Home Assistant's sidebar.
+          localStorage.setItem('dockedSidebar', JSON.stringify('always_hidden'));
+
+          // Change the border radius to 0 to avoid background color showing
+          // through to the card's corners.
           document.addEventListener('DOMContentLoaded', () => {
             const style = document.createElement('style');
             style.textContent = 'html { --ha-card-border-radius: 0px; }';
             document.head.append(style);
-          }),
-        );
+          });
+        });
       }
 
-      await use();
+      const included: Rectangle[] = [];
+      await use({
+        include: async (locator) => {
+          const box = await locator.boundingBox();
+          if (!box) {
+            throw new Error(`Cannot record ${locator}, as it is not visible`);
+          }
+          included.push(box);
+        },
+      });
 
       const video = page.video();
       if (!video || (testInfo.status === testInfo.expectedStatus && !RECORD)) {
         return;
       }
 
-      const box = await card.boundingBox({ timeout: 1000 }).catch(() => null);
+      const cardBox = await card.boundingBox({ timeout: 1000 }).catch(() => null);
       const diagnostics = await page
         .evaluate(() => window.advancedCameraCards?.[0]?.getDiagnostics() ?? null)
         .catch(() => null);
@@ -76,7 +124,15 @@ export const test = base.extend<{ cardDescription: void }>({
       const dateShown = await dateShownPromise;
 
       const description: string[] = [];
-      if (box && dateShown) {
+      if (!dateShown || !cardBox) {
+        const reason = dateShown
+          ? 'was not visible when the test ended'
+          : 'never appeared';
+        description.push(
+          `<p>No card video, as the card ${reason}: Playwright's video of the ` +
+            'whole page is in the attachments.</p>',
+        );
+      } else {
         // Each test file's recordings get their own folder, since test titles
         // may be shared.
         const [file, ...titles] = testInfo.titlePath;
@@ -98,15 +154,12 @@ export const test = base.extend<{ cardDescription: void }>({
           ...FFMPEG_OPTIONS,
 
           // ffmpeg seeks in the input when `-ss` comes before `-i`.
-          ...['-ss', String((dateShown.getTime() - start.getTime()) / 1000)],
+          ...['-ss', String((dateShown.getTime() - dateVideoStarted.getTime()) / 1000)],
           ...['-i', await video.path()],
 
-          // Trim video to the card's box.
-          ...[
-            '-vf',
-            `crop=${Math.round(box.width)}:${Math.round(box.height)}:` +
-              `${Math.round(box.x)}:${Math.round(box.y)}`,
-          ],
+          // Trim the video to the smallest box holding the card and every
+          // included element.
+          ...['-vf', getCropFilter([cardBox, ...included])],
 
           // Encode VP8 (motivation: more widely supported, incl. vscode itself)
           ...['-c:v', 'libvpx'],
@@ -123,6 +176,10 @@ export const test = base.extend<{ cardDescription: void }>({
           await promisify(execFile)('ffmpeg', [
             ...FFMPEG_OPTIONS,
             ...['-i', path],
+
+            // Cap recordings at 800px wide (they are typically shown at 400px
+            // wide, 2x allows zooming without pixelation).
+            ...['-vf', "scale='min(iw,800)':-1"],
 
             // libwebp shows flickering blocks in moving areas below quality 90.
             ...['-c:v', 'libwebp_anim', '-quality', '90', '-loop', '0'],
@@ -149,6 +206,18 @@ export const test = base.extend<{ cardDescription: void }>({
     },
 
     // Automatically run for every test using this fixture.
+    { auto: true },
+  ],
+
+  lockedEntityReset: [
+    async ({ page }, use, testInfo) => {
+      const entities = testInfo.locks.filter((lock) => ENTITY_ID_PATTERN.test(lock));
+      if (entities.length) {
+        await turnOffEntities(page, entities);
+      }
+      await use();
+    },
+
     { auto: true },
   ],
 });
