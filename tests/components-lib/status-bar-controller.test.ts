@@ -267,6 +267,60 @@ describe('StatusBarController', () => {
         expect(host.getAttribute('hide')).toBe(null);
       });
 
+      describe('with a target', () => {
+        const title = {
+          type: 'custom:advanced-camera-card-status-bar-string' as const,
+          string: 'Person',
+          sufficient: true,
+        };
+
+        it('should show when the target changes but the sufficient items do not', () => {
+          const host = createLitElement();
+          const controller = new StatusBarController(host);
+          controller.setConfig(createConfig({ style: 'popup' }));
+
+          controller.setItems([title], 'first');
+
+          // Emulate the popup being hidden.
+          host.toggleAttribute('hide', true);
+          controller.setItems([title], 'second');
+
+          expect(host.getAttribute('hide')).toBe(null);
+        });
+
+        it('should not show when neither the target nor the sufficient items change', () => {
+          const host = createLitElement();
+          const controller = new StatusBarController(host);
+          controller.setConfig(createConfig({ style: 'popup' }));
+
+          controller.setItems([title], 'first');
+
+          // Emulate the popup being hidden.
+          host.toggleAttribute('hide', true);
+          controller.setItems([title], 'first');
+
+          expect(host.getAttribute('hide')).not.toBeNull();
+        });
+
+        it('should not start popup timer when the target changes beside permanent items', () => {
+          const host = createLitElement();
+          const controller = new StatusBarController(host);
+          controller.setConfig(createConfig({ style: 'popup' }));
+
+          const permanentItem = {
+            type: 'custom:advanced-camera-card-status-bar-icon' as const,
+            icon: 'mdi:alert',
+            permanent: true,
+          };
+
+          controller.setItems([title, permanentItem], 'first');
+          controller.setItems([title, permanentItem], 'second');
+
+          vi.advanceTimersByTime(10000);
+          expect(host.getAttribute('hide')).toBe(null);
+        });
+      });
+
       it('should not start popup timer when permanent items are present', () => {
         const host = createLitElement();
         host.toggleAttribute('hide', true);
