@@ -1960,10 +1960,10 @@ view:
   theme:
     overrides:
       # Set a custom border radius for the card
-      '--advanced-camera-card-border-radius': '12px'
+      '--advanced-camera-card-border-radius': '4px'
 
       # Match the button border radius to complement the card
-      '--advanced-camera-card-button-border-radius': '12px'
+      '--advanced-camera-card-button-border-radius': '4px'
 ```
 
 ## Trigger actions
