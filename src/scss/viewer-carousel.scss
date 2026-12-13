@@ -7,9 +7,11 @@
   // Keep carousel controls relative to the media carousel itself.
   position: relative;
 
-  // See: https://github.com/dermotduffy/advanced-camera-card/issues/2107
-  border-radius: var(--advanced-camera-card-border-radius-final);
   overflow: hidden;
+}
+
+:host([grid-id]) {
+  border-radius: var(--advanced-camera-card-border-radius-final);
 }
 
 // When the carousel is not part of a grid ensure its height matches its
