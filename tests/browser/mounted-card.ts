@@ -27,6 +27,12 @@ const RENDER_MUTATIONS = {
   subtree: true,
 };
 
+// The browser fires these when a transition or animation finishes, which is
+// when a wait can first see the final style. Without monitoring these events, a
+// wait that checked mid-transition would never check again, since the browser
+// finishes a transition without changing the DOM.
+const RENDER_EVENTS = ['animationend', 'transitionend'];
+
 /**
  * Provides debug information when a test ends (e.g. timeout), by reporting
  * expected things that didn't happen. Helps narrow down a hanging test to the
@@ -60,17 +66,23 @@ const reportIfNeverHappens = (
  * which under a fake clock is the card's timer so each each poll advances the
  * card's own test clock by the interval between polls.
  *
+ * A CSS transition or animation changes what is drawn without changing the
+ * DOM, so no observer reports it. The browser fires `transitionend` or
+ * `animationend` when one finishes, and the wait checks again then. Neither
+ * event leaves the shadow root it started in, so the wait listens on every
+ * root it watches.
+ *
  * If the predicate is never "found", the test will fail on the Vitest timeout,
  * which names only the test. `description` is reported alongside it, to say
  * which wait it was that never finished.
  *
- * Known limitation: the browser reports changes within a root being watched,
- * never the creation of a root itself. A new root is picked up because whatever
- * created it also changed a watched root; one created with nothing else
- * changing around it would be missed until the timeout. Everything the card
- * draws is a LIT element, which creates its root as the element is added to the
- * page, so the root above it always changes at the same moment and nothing is
- * missed.
+ * Known limitation: the browser reports changes, and the end of a transition
+ * or animation, only within a root being watched, never the creation of a root
+ * itself. A new root is picked up because whatever created it also changed a
+ * watched root; one created with nothing else changing around it would be
+ * missed until the timeout. Everything the card draws is a LIT element, which
+ * creates its root as the element is added to the page, so the root above it
+ * always changes at the same moment and nothing is missed.
  */
 const waitForRender = async <T>(
   root: Element,
@@ -79,8 +91,11 @@ const waitForRender = async <T>(
 ): Promise<T> => {
   const observers: MutationObserver[] = [];
   const observed = new Set<Node>();
-  const stopObserving = (): void =>
+  const listening = new AbortController();
+  const stopObserving = (): void => {
     observers.forEach((observer) => observer.disconnect());
+    listening.abort();
+  };
 
   const happened = reportIfNeverHappens(description, stopObserving);
 
@@ -95,6 +110,10 @@ const waitForRender = async <T>(
             const observer = new MutationObserver(check);
             observer.observe(node, RENDER_MUTATIONS);
             observers.push(observer);
+
+            for (const type of RENDER_EVENTS) {
+              node.addEventListener(type, check, { signal: listening.signal });
+            }
           }
         }
 
