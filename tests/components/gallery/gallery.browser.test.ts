@@ -264,7 +264,7 @@ describe('AdvancedCameraCardGallery', () => {
     await waitForThumbnails(card, 2);
 
     // The newest event is shown first, so index 1 is the older of the two.
-    await clickThumbnail(card.card, 1);
+    await clickThumbnail(card, 1);
     await card.events.waitForFirst('advanced-camera-card:media:loaded');
 
     await card.waitForSelector('advanced-camera-card-viewer-carousel');
@@ -362,7 +362,7 @@ describe('AdvancedCameraCardGallery', () => {
     );
     await waitForThumbnails(card, 2);
 
-    await clickThumbnail(card.card, 0);
+    await clickThumbnail(card, 0);
     await card.events.waitForFirst('advanced-camera-card:media:loaded');
     await card.clickControl('Clips gallery');
     await waitForThumbnails(card, 2);
@@ -844,7 +844,7 @@ describe('AdvancedCameraCardGallery', () => {
       scrollToBottom(card);
       await waitForThumbnails(card, CHUNK_SIZE * 2);
 
-      await clickThumbnail(card.card, EVENT_COUNT - 1 - eventIndex);
+      await clickThumbnail(card, EVENT_COUNT - 1 - eventIndex);
       await card.events.waitForFirst('advanced-camera-card:media:loaded');
 
       await card.clickControl('Clips gallery');
@@ -884,7 +884,7 @@ describe('AdvancedCameraCardGallery', () => {
       // than it, even though released Frigate versions return the newest first.
       //
       // See: https://github.com/dermotduffy/advanced-camera-card/issues/2971
-      await clickThumbnail(card.card, EVENT_COUNT - 1 - 59);
+      await clickThumbnail(card, EVENT_COUNT - 1 - 59);
       await card.waitForSelector('advanced-camera-card-viewer');
 
       await card.clickControl('Reviews gallery');
@@ -1117,13 +1117,13 @@ describe('AdvancedCameraCardGallery with a folder', () => {
     await waitForThumbnails(card, 1);
     expect(getUpThumbnails(card.card)).toHaveLength(0);
 
-    await clickThumbnail(card.card, 0);
+    await clickThumbnail(card, 0);
 
     // The clip, and "Up".
     await waitForThumbnails(card, 2);
     expect(getUpThumbnails(card.card)).toHaveLength(1);
 
-    await clickThumbnail(card.card, 0);
+    await clickThumbnail(card, 0);
 
     // A second thumbnail would mean the thumbnail parser was not applied.
     await waitForThumbnails(card, 1);
@@ -1140,11 +1140,11 @@ describe('AdvancedCameraCardGallery with a folder', () => {
     const card = await mountCardWithAThumbnailedFolder({ menu: { style: 'outside' } });
 
     await waitForThumbnails(card, 1);
-    await clickThumbnail(card.card, 0);
+    await clickThumbnail(card, 0);
 
     // "Up", then the clip.
     await waitForThumbnails(card, 2);
-    await clickThumbnail(card.card, 1);
+    await clickThumbnail(card, 1);
     await card.events.waitForFirst('advanced-camera-card:media:loaded');
 
     await card.clickControl('Folder 0');
@@ -1473,7 +1473,7 @@ describe('AdvancedCameraCardGallery with a folder', () => {
       const card = await mountFolderCard(hass, []);
 
       await waitForThumbnails(card, 1);
-      await clickThumbnail(card.card, 0);
+      await clickThumbnail(card, 0);
 
       // "Up", then the clips.
       await waitForThumbnails(card, CHUNK_SIZE + 1);
@@ -1515,7 +1515,7 @@ describe('AdvancedCameraCardGallery with a folder', () => {
 
       // Clips without a date sort by ID, and the gallery shows the last first.
       const viewed = clipIDs.length - 1 - 25;
-      await clickThumbnail(card.card, 25);
+      await clickThumbnail(card, 25);
       await card.events.waitForFirst('advanced-camera-card:media:loaded');
 
       await card.clickControl('Folder 0');

@@ -307,11 +307,26 @@ export const getThumbnails = (root: ParentNode): HTMLElement[] =>
 export const getSelectedThumbnail = (root: ParentNode): HTMLElement | null =>
   deepQuery<HTMLElement>(root, 'advanced-camera-card-thumbnail.slide-selected');
 
-export const clickThumbnail = async (root: ParentNode, index: number): Promise<void> => {
-  const thumbnail = getThumbnails(root)[index];
+export const clickThumbnail = async (
+  card: MountedCard,
+  index: number,
+): Promise<void> => {
+  const thumbnail = getThumbnails(card.card)[index];
   if (!thumbnail) {
     throw new Error(`There is no thumbnail at index ${index} to click`);
   }
+
+  // A thumbnail only fetches its image once it is on screen.
+  thumbnail.scrollIntoView({ block: 'nearest' });
+
+  // The browser drops a click pressed on the loading placeholder and released
+  // on the image that replaced it. Instead, wait for the real thumbnail to
+  // load.
+  await card.waitForRender(
+    () => (deepQuery(thumbnail, '.skeleton') ? null : true),
+    `thumbnail ${index} to finish loading`,
+  );
+
   await clickElement(thumbnail);
 };
 

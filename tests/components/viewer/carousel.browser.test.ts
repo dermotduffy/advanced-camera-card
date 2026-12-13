@@ -61,7 +61,7 @@ const mountViewer = async (
   });
 
   await waitForThumbnails(card, events.length);
-  await clickThumbnail(card.card, options?.thumbnail ?? 0);
+  await clickThumbnail(card, options?.thumbnail ?? 0);
   await card.events.waitForFirst('advanced-camera-card:media:loaded');
 
   return card;
@@ -144,7 +144,7 @@ describe('AdvancedCameraCardViewerCarousel', () => {
         .map((message) => String(message['media_content_id']));
 
     await waitForThumbnails(card, EVENTS.length);
-    await clickThumbnail(card.card, 1);
+    await clickThumbnail(card, 1);
     await waitForMediaViewerMedia(card, 'clip.webm?event=older');
 
     expect(resolvedContentIDs()).toEqual([
@@ -173,7 +173,7 @@ describe('AdvancedCameraCardViewerCarousel', () => {
     frigate.setMediaURL('newer', 'clips', RESOLVED_CLIP_URL_1);
 
     await waitForThumbnails(card, EVENTS.length);
-    await clickThumbnail(card.card, 0);
+    await clickThumbnail(card, 0);
     await waitForMediaViewerMedia(card, RESOLVED_CLIP_URL_1);
     await card.clickControl('Clips gallery');
     await waitForThumbnails(card, EVENTS.length);
@@ -181,7 +181,7 @@ describe('AdvancedCameraCardViewerCarousel', () => {
     // Home Assistant may revoke a URL it handed out before, so media opened
     // again must resolve a fresh URL.
     frigate.setMediaURL('newer', 'clips', RESOLVED_CLIP_URL_2);
-    await clickThumbnail(card.card, 0);
+    await clickThumbnail(card, 0);
 
     await waitForMediaViewerMedia(card, RESOLVED_CLIP_URL_2);
   });
@@ -190,7 +190,7 @@ describe('AdvancedCameraCardViewerCarousel', () => {
     const card = await mountViewer(EVENTS, { config: CONFIG_THUMBNAILS_BELOW });
 
     // The viewer runs oldest first (gallery is the opposite). This is the oldest.
-    await clickThumbnail(card.card, 0);
+    await clickThumbnail(card, 0);
 
     await waitForMediaViewerMedia(card, 'clip.webm?event=older');
     expect(getSelectedThumbnail(card.card)).toBe(getThumbnails(card.card)[0]);
@@ -297,7 +297,7 @@ describe('AdvancedCameraCardViewerCarousel', () => {
 
     expect(getStatusBarStrings(card.card).join(' ')).toContain('Person');
 
-    await clickThumbnail(card.card, 0);
+    await clickThumbnail(card, 0);
     await waitForMediaViewerMedia(card, 'clip.webm?event=older');
 
     expect(getStatusBarStrings(card.card).join(' ')).toContain('Car');
@@ -340,7 +340,7 @@ describe('AdvancedCameraCardViewerCarousel', () => {
     frigate.setMediaURL('newer', 'clips', createFailingMediaURL());
 
     await waitForThumbnails(card, EVENTS.length);
-    await clickThumbnail(card.card, 0);
+    await clickThumbnail(card, 0);
 
     // The card starts its load timer when the player is rendered, so waiting for
     // the player means the timer is running and the clock can be jumped.
@@ -367,7 +367,7 @@ describe('AdvancedCameraCardViewerCarousel', () => {
     frigate.setMediaURL('newer', 'clips', createFailingMediaURL());
 
     await waitForThumbnails(card, EVENTS.length);
-    await clickThumbnail(card.card, 0);
+    await clickThumbnail(card, 0);
     const failedPlayer = await card.waitForSelector('video');
     await card.advanceSeconds(MEDIA_LOADING_TIMEOUT_SECONDS);
     await card.waitForRender(
@@ -398,7 +398,7 @@ describe('AdvancedCameraCardViewerCarousel', () => {
     frigate.setMediaURL('newer', 'clips', createFailingMediaURL());
 
     await waitForThumbnails(card, EVENTS.length);
-    await clickThumbnail(card.card, 0);
+    await clickThumbnail(card, 0);
     await card.waitForSelector('video');
     await card.advanceSeconds(MEDIA_LOADING_TIMEOUT_SECONDS);
     await card.waitForRender(
