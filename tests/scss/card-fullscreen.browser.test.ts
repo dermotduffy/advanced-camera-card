@@ -21,6 +21,22 @@ const mount = (): { host: HTMLElement; capped: HTMLElement } => {
   return { host, capped };
 };
 
+const enterFullscreen = async (host: HTMLElement): Promise<void> => {
+  const button = document.createElement('button');
+  button.textContent = 'fullscreen';
+  let request: Promise<void> | null = null;
+  button.addEventListener('click', () => {
+    request = host.requestFullscreen();
+  });
+  document.body.append(button);
+
+  // A real click: requesting fullscreen needs a user gesture.
+  await userEvent.click(button);
+  await request;
+
+  expect(document.fullscreenElement).toBe(host);
+};
+
 afterEach(async () => {
   if (document.fullscreenElement) {
     await document.exitFullscreen();
@@ -36,19 +52,17 @@ describe('card fullscreen styles', () => {
 
   it('should lift the cap as soon as the card is fullscreen', async () => {
     const { host, capped } = mount();
-    const button = document.createElement('button');
-    button.textContent = 'fullscreen';
-    let request: Promise<void> | null = null;
-    button.addEventListener('click', () => {
-      request = host.requestFullscreen();
-    });
-    document.body.append(button);
+    await enterFullscreen(host);
 
-    // A real click: requesting fullscreen needs a user gesture.
-    await userEvent.click(button);
-    await request;
-
-    expect(document.fullscreenElement).toBe(host);
     expect(getComputedStyle(capped).maxHeight).toBe('none');
+  });
+
+  it('should not have rounded corners in fullscreen', async () => {
+    const { host } = mount();
+    expect(getComputedStyle(host).borderTopLeftRadius).toBe('12px');
+
+    await enterFullscreen(host);
+
+    expect(getComputedStyle(host).borderTopLeftRadius).toBe('0px');
   });
 });

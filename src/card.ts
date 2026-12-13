@@ -6,7 +6,6 @@ import {
   type TemplateResult,
 } from 'lit';
 import { customElement } from 'lit/decorators.js';
-import { classMap } from 'lit/directives/class-map.js';
 import { ifDefined } from 'lit/directives/if-defined.js';
 import { createRef, ref, type Ref } from 'lit/directives/ref.js';
 import { styleMap } from 'lit/directives/style-map.js';
@@ -397,22 +396,6 @@ export class AdvancedCameraCard extends LitElement {
       return;
     }
 
-    const outerlayUsed =
-      this._config?.menu.style === 'outside' ||
-      this._config?.status_bar.style === 'outside';
-
-    const mainClasses = {
-      main: true,
-      'curve-top':
-        !outerlayUsed ||
-        (this._config?.menu.position !== 'top' &&
-          this._config?.status_bar.position !== 'top'),
-      'curve-bottom':
-        !outerlayUsed ||
-        (this._config?.menu.position !== 'bottom' &&
-          this._config?.status_bar.position !== 'bottom'),
-    };
-
     const actions = this._controller.getActionsManager().getMergedActions();
     const cameraManager = this._controller.getCameraManager();
     const fullCardIssue = this._controller
@@ -482,7 +465,7 @@ export class AdvancedCameraCard extends LitElement {
             : ''}
           ${this._renderMenuStatusContainer('top')}
           ${this._renderMenuStatusContainer('overlay')}
-          <div ${ref(this._refMain)} class="${classMap(mainClasses)}">
+          <div ${ref(this._refMain)} class="main">
             <advanced-camera-card-views
               ${ref(this._refViews)}
               .hass=${this._hass}

@@ -12,6 +12,7 @@ import type { CameraManager } from '../camera-manager/manager.js';
 import type { FoldersManager } from '../card-controller/folders/manager.js';
 import type { ViewItemManager } from '../card-controller/view/item-manager.js';
 import type { ViewManagerEpoch } from '../card-controller/view/types.js';
+import { hasThumbnailItems } from '../components-lib/thumbnail/has-thumbnail-items.js';
 import type { ConditionStateManagerReadonlyInterface } from '../condition-trigger/conditions/types.js';
 import type { ThumbnailsControlConfig } from '../config/schema/common/controls/thumbnails.js';
 import type { MiniTimelineControlConfig } from '../config/schema/common/controls/timeline.js';
@@ -77,9 +78,18 @@ export class AdvancedCameraCardSurround extends LitElement {
 
   protected render(): TemplateResult | void {
     const view = this.viewManagerEpoch?.manager.getView();
-    if (!this.hass || !view) {
+    if (!this.hass || !this.viewManagerEpoch || !view) {
       return;
     }
+
+    // The thumbnail carousel's padding and background show even when it is
+    // empty, so only mount it when it has items.
+    const thumbnailMode =
+      this.thumbnailConfig &&
+      this.thumbnailConfig.mode !== 'none' &&
+      hasThumbnailItems(this.viewManagerEpoch, this.foldersManager)
+        ? this.thumbnailConfig.mode
+        : null;
 
     const changeDrawer = (ev: CustomEvent, action: 'open' | 'close') => {
       // The event catch/re-dispatch below protect encapsulation: Catches the
@@ -100,9 +110,9 @@ export class AdvancedCameraCardSurround extends LitElement {
       @advanced-camera-card:thumbnails-carousel:media-select=${(ev: CustomEvent) =>
         changeDrawer(ev, 'close')}
     >
-      ${this.thumbnailConfig && this.thumbnailConfig.mode !== 'none'
+      ${thumbnailMode
         ? html` <advanced-camera-card-thumbnail-carousel
-            slot=${this.thumbnailConfig.mode}
+            slot=${thumbnailMode}
             .hass=${this.hass}
             .config=${this.thumbnailConfig}
             .cameraManager=${this.cameraManager}
