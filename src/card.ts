@@ -65,6 +65,7 @@ import type { MediaLoadedInfoEventDetail } from './types.js';
 import { hasAction } from './utils/action.js';
 import { getReleaseVersion } from './utils/build-info.js';
 import type { Diagnostics } from './utils/diagnostics.js';
+import { getViewTargetID } from './view/target-id.js';
 
 // ***************************************************************************
 //                         General Card-Wide Notes
@@ -363,6 +364,7 @@ export class AdvancedCameraCard extends LitElement {
             ? this._controller.getPreservedFrameManager().getShowingFrame(view.camera)
             : null,
         })}
+        .targetID=${(view && getViewTargetID(view)) ?? undefined}
         .config=${this._config.status_bar}
         .autoHideState=${this._getAutoHideState()}
       ></advanced-camera-card-status-bar>
