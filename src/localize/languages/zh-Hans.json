@@ -1,7 +1,7 @@
 {
   "actions": {
     "abort": "操作已取消",
-    "confirmation": "确定要执行此操作吗？"
+    "confirmation": "确定要执行此操作吗"
   },
   "common": {
     "advanced_camera_card": "Advanced Camera Card",
@@ -14,8 +14,8 @@
     "notification": "通知",
     "retry": "重试",
     "set_reviews": {
-      "reviewed": "标记为已审核",
-      "unreviewed": "标记为未审核"
+      "reviewed": "标记为已核查",
+      "unreviewed": "标记为未核查"
     },
     "severities": {
       "high": "高",
@@ -42,7 +42,7 @@
           "ptz": "云台控制（PTZ）",
           "recordings": "录像",
           "remote-control-entity": "远程控制实体",
-          "reviews": "审核项",
+          "reviews": "核查项",
           "seek": "定位播放",
           "snapshots": "快照",
           "substream": "子码流",
@@ -88,7 +88,7 @@
             "y": "垂直百分比"
           },
           "position": {
-            "editor_label": "布局填充位置",
+            "editor_label": "布局铺满位置",
             "x": "水平百分比",
             "y": "垂直百分比"
           },
@@ -156,20 +156,20 @@
         "auto": "自动",
         "go2rtc": "go2rtc",
         "go2rtc-experimental": "go2rtc（实验性实现）",
-        "ha": "Home Assistant 视频流（例如 HLS、LL-HLS、通过 HA 实现的 WebRTC）",
+        "ha": "Home Assistant 视频流（即 HLS、LL-HLS、通过 HA 实现的 WebRTC）",
         "image": "图像",
         "jsmpeg": "JSMpeg",
-        "webrtc-card": "WebRTC Card（例如 AlexxIT 的 WebRTC Card）"
+        "webrtc-card": "WebRTC Card（即 AlexxIT 的 WebRTC Card）"
       },
       "media": {
         "editor_label": "媒体",
         "events_type": "事件子类型",
         "folders": "文件夹 ID",
-        "reviewed": "审核状态筛选",
+        "reviewed": "核查状态筛选",
         "revieweds": {
-          "all": "全部（包括已审核和未审核）",
-          "reviewed": "仅已审核",
-          "unreviewed": "仅未审核"
+          "all": "全部（包括已核查和未核查）",
+          "reviewed": "仅已核查",
+          "unreviewed": "仅未核查"
         },
         "type": "默认类型"
       },
@@ -222,7 +222,7 @@
         "occupancy": "通过自动检测占用传感器触发",
         "reviews": {
           "description": "描述更新时触发",
-          "editor_label": "审核触发器"
+          "editor_label": "核查触发器"
         }
       },
       "webrtc_card": {
@@ -303,7 +303,7 @@
           "show_download_control": "显示下载控件",
           "show_favorite_control": "显示收藏控件",
           "show_info_control": "显示信息控件",
-          "show_review_control": "显示审核控件",
+          "show_review_control": "显示核查控件",
           "show_timeline_control": "显示时间轴控件",
           "size": "尺寸（像素）",
           "style": "样式",
@@ -382,14 +382,14 @@
         "microphone_unmute": "麦克风取消静音时",
         "selected": "选中时",
         "unselected": "取消选中时",
-        "visible": "浏览器/标签页可见性变化时"
+        "visible": "浏览器/标签页可见时"
       },
       "media_types": {
         "auto": "自动",
         "events": "事件",
         "folder": "文件夹",
         "recordings": "录像",
-        "reviews": "审核项"
+        "reviews": "核查项"
       },
       "proxy": {
         "dynamic": "动态",
@@ -594,9 +594,9 @@
         "ptz_controls": "显示云台控制",
         "ptz_home": "云台回到原点",
         "recordings": "录像",
-        "reviews": "审核项",
+        "reviews": "核查项",
         "screenshot": "截图",
-        "set_review": "设置审核状态",
+        "set_review": "设置核查状态",
         "snapshots": "快照",
         "state_color": "根据实体状态着色",
         "style": "CSS 样式",
@@ -778,8 +778,8 @@
         "media": "最新的默认媒体项目",
         "recording": "最新录像",
         "recordings": "录像图库",
-        "review": "最新待审核媒体",
-        "reviews": "审核图库",
+        "review": "最新待核查媒体",
+        "reviews": "核查图库",
         "snapshot": "最新快照",
         "snapshots": "快照图库",
         "timeline": "时间轴视图"
@@ -970,16 +970,16 @@
     "media_types": {
       "clips": "片段",
       "recordings": "录像",
-      "reviews": "审核项",
+      "reviews": "核查项",
       "snapshots": "快照"
     },
     "not_favorite": "未收藏",
-    "not_reviewed": "未审核",
-    "reviewed": "已审核",
+    "not_reviewed": "未核查",
+    "reviewed": "已核查",
     "select_camera": "选择摄像头……",
     "select_favorite": "选择收藏状态……",
     "select_media_type": "选择媒体类型……",
-    "select_reviewed": "选择审核状态……",
+    "select_reviewed": "选择核查状态……",
     "select_severity": "选择严重程度……",
     "select_tag": "选择标签……",
     "select_what": "选择对象……",

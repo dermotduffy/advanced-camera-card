@@ -252,18 +252,15 @@ describe('loadLanguages', () => {
     expect(localize('actions.abort')).toBe('Acción cancelada');
   });
 
-  it.each(['zh-Hans', 'zh-CN'])(
-    'should load and use Simplified Chinese translations for %s',
-    async (language) => {
-      const { loadLanguages, localize } = await importFresh();
-      const hass = mock<HomeAssistant>();
-      hass.language = language;
+  it('should load and use Simplified Chinese translations', async () => {
+    const { loadLanguages, localize } = await importFresh();
+    const hass = mock<HomeAssistant>();
+    hass.language = 'zh-Hans';
 
-      await loadLanguages(hass);
+    await loadLanguages(hass);
 
-      expect(localize('actions.abort')).toBe('操作已取消');
-    },
-  );
+    expect(localize('actions.abort')).toBe('操作已取消');
+  });
 
   it('should fall back to English for unsupported language', async () => {
     const { loadLanguages, localize } = await importFresh();

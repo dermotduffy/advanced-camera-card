@@ -81,9 +81,8 @@ export const loadLanguages = async (hass: HomeAssistant): Promise<void> => {
     languages[lang] = await import('./languages/sr.json');
   } else if (lang === 'sr_Latn') {
     languages[lang] = await import('./languages/sr-Latn.json');
-  } else if (lang === 'zh_Hans' || lang === 'zh_CN') {
-    // Home Assistant reports Simplified Chinese as `zh-Hans`, browsers as `zh-CN`.
-    languages[lang] = await import('./languages/zh-CN.json');
+  } else if (lang === 'zh_Hans') {
+    languages[lang] = await import('./languages/zh-Hans.json');
   }
 
   advancedCameraCardLanguage = lang;
