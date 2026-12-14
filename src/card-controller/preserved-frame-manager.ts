@@ -42,15 +42,27 @@ export class PreservedFrameManager {
    * preserved unless the camera's `image` config sets `preserve_frame_seconds`.
    */
   public async capture(cameraID: string, player: MediaPlayerController): Promise<void> {
+    if (this._getMaxAgeSeconds(cameraID) > 0) {
+      await this._capture(this._getKey(cameraID), player);
+    }
+  }
+
+  /**
+   * Preserve the player's frame when `signal` aborts.
+   */
+  public captureOnAbort(
+    cameraID: string,
+    player: MediaPlayerController,
+    signal: AbortSignal,
+  ): void {
     if (this._getMaxAgeSeconds(cameraID) <= 0) {
       return;
     }
 
-    const date = new Date();
-    const url = await player.getFrameURL(true);
-    if (url) {
-      this._store.set(this._getKey(cameraID), { url, date });
-    }
+    const key = this._getKey(cameraID);
+    onAbort(signal, () => {
+      this._capture(key, player).catch(() => {});
+    });
   }
 
   /**
@@ -88,6 +100,17 @@ export class PreservedFrameManager {
       this._api.getCameraManager().getStore().getCamera(cameraID)?.getConfig().image
         .preserve_frame_seconds ?? 0
     );
+  }
+
+  private async _capture(
+    key: PreservedFrameKey,
+    player: MediaPlayerController,
+  ): Promise<void> {
+    const date = new Date();
+    const url = await player.getFrameURL(true);
+    if (url) {
+      this._store.set(key, { url, date });
+    }
   }
 
   private _getKey(cameraID: string): PreservedFrameKey {

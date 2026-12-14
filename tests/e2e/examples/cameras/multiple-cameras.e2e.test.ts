@@ -10,9 +10,9 @@ import {
   getNextCameraButton,
   VIDEO_SURFACE_HA_PROVIDER_WEBRTC,
 } from '../../live/test-utils';
-import { chooseFromSubmenu, showCard, unhideMenu } from '../../test-utils';
+import { chooseFromSubmenu, unhideMenu } from '../../test-utils';
+import { showExample } from '../test-utils';
 
-// The "Multiple cameras" example in `docs/examples.md`.
 test.describe(() => {
   // Playwright retries this test for home-assistant/core#197236, as
   // `../../live/ha.e2e.test.ts` explains.
@@ -21,13 +21,7 @@ test.describe(() => {
   test('should scroll to the next camera, then choose a camera from the menu', async ({
     page,
   }) => {
-    const card = await showCard(page, {
-      type: 'custom:advanced-camera-card',
-      cameras: [
-        { camera_entity: CAMERA_ENTITY_PARKING_LOT },
-        { camera_entity: CAMERA_ENTITY_STAIRWELL },
-      ],
-    });
+    const card = await showExample(page);
     await expectLiveToPlay(
       card,
       CAMERA_ENTITY_PARKING_LOT,
@@ -43,13 +37,10 @@ test.describe(() => {
       VIDEO_SURFACE_HA_PROVIDER_WEBRTC,
     );
 
-    await unhideMenu(card, { pause: true });
+    await unhideMenu(card);
     await chooseFromSubmenu(
       card.getByRole('button', { name: 'Cameras' }),
       'Parking Lot',
-      {
-        pause: true,
-      },
     );
     await expectLiveToPlay(
       card,
