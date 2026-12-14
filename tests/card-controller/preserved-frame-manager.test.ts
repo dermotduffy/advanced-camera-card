@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
+import type { CameraManagerStore } from '../../src/camera-manager/store';
 import { PreservedFrameManager } from '../../src/card-controller/preserved-frame-manager';
 import type { MediaPlayerController } from '../../src/types';
 import { PreservedFrameStore } from '../../src/utils/preserved-frame-store';
@@ -11,20 +12,26 @@ import { createPreservedFrame } from '../utils/test-utils';
 
 const date = new Date('2026-11-17T12:00:00');
 
-// A card with one camera, `camera-1`, that preserves frames for the given
-// number of seconds.
-const createAPI = (options?: { preserveFrameSeconds?: number; cardID?: string }) => {
+// One camera, `camera-1`, that preserves frames for the given number of seconds.
+const createCameraStore = (preserveFrameSeconds = 60): CameraManagerStore =>
+  createStore([
+    {
+      cameraID: 'camera-1',
+      config: createCameraConfig({
+        image: { preserve_frame_seconds: preserveFrameSeconds },
+      }),
+    },
+  ]);
+
+const createAPI = (options?: {
+  preserveFrameSeconds?: number;
+  cardID?: string;
+  cameraStore?: CameraManagerStore;
+}) => {
   const api = createCardAPI();
   vi.mocked(api.getCameraManager).mockReturnValue(
     createCameraManager(
-      createStore([
-        {
-          cameraID: 'camera-1',
-          config: createCameraConfig({
-            image: { preserve_frame_seconds: options?.preserveFrameSeconds ?? 60 },
-          }),
-        },
-      ]),
+      options?.cameraStore ?? createCameraStore(options?.preserveFrameSeconds),
     ),
   );
   vi.mocked(api.getConfigManager().getConfig).mockReturnValue(
@@ -101,6 +108,72 @@ describe('PreservedFrameManager', () => {
       await manager.capture('camera-1', player);
 
       expect(manager.get('camera-1')?.date).toEqual(date);
+    });
+  });
+
+  describe('should capture frames when a signal aborts', () => {
+    it('should preserve the frame the player has when the signal aborts', async () => {
+      const manager = new PreservedFrameManager(createAPI(), new PreservedFrameStore());
+      const player = createPlayer();
+      const abortController = new AbortController();
+
+      manager.captureOnAbort('camera-1', player, abortController.signal);
+      expect(player.getFrameURL).not.toHaveBeenCalled();
+
+      abortController.abort();
+      await vi.runAllTimersAsync();
+
+      expect(manager.get('camera-1')).toEqual(createPreservedFrame());
+    });
+
+    it('should preserve a frame even if the camera is removed', async () => {
+      const store = new PreservedFrameStore();
+      const cameraStore = createCameraStore();
+      const api = createAPI({ cameraStore });
+      const abortController = new AbortController();
+      new PreservedFrameManager(api, store).captureOnAbort(
+        'camera-1',
+        createPlayer(),
+        abortController.signal,
+      );
+      await cameraStore.reset();
+      expect(api.getCameraManager().getStore().hasCameraID('camera-1')).toBe(false);
+
+      abortController.abort();
+      await vi.runAllTimersAsync();
+
+      // A card that has the camera again finds the frame.
+      expect(new PreservedFrameManager(createAPI(), store).get('camera-1')).toEqual(
+        createPreservedFrame(),
+      );
+    });
+
+    it('should preserve nothing when the camera does not preserve frames', () => {
+      const manager = new PreservedFrameManager(
+        createAPI({ preserveFrameSeconds: 0 }),
+        new PreservedFrameStore(),
+      );
+      const player = createPlayer();
+      const abortController = new AbortController();
+
+      manager.captureOnAbort('camera-1', player, abortController.signal);
+      abortController.abort();
+
+      expect(player.getFrameURL).not.toHaveBeenCalled();
+    });
+
+    it('should ignore a player that fails to provide a frame', async () => {
+      const manager = new PreservedFrameManager(createAPI(), new PreservedFrameStore());
+      const player = createPlayer();
+      player.getFrameURL.mockRejectedValue(new Error('no frame'));
+      const abortController = new AbortController();
+
+      manager.captureOnAbort('camera-1', player, abortController.signal);
+      abortController.abort();
+      await vi.runAllTimersAsync();
+
+      expect(player.getFrameURL).toHaveBeenCalled();
+      expect(manager.has('camera-1')).toBe(false);
     });
   });
 

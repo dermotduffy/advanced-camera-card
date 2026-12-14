@@ -6,7 +6,6 @@ import type {
   MediaLoadedInfoEventDetail,
   UnsubscribeCallback,
 } from '../types';
-import { onAbort } from '../utils/abort-signal';
 import {
   sharedDocumentVisibility,
   type DocumentVisibility,
@@ -55,8 +54,12 @@ export class PreservedFrameCaptureController implements ReactiveController {
   }
 
   private _handleMediaLoaded = (ev: CustomEvent<MediaLoadedInfoEventDetail>): void => {
-    const info = ev.detail.info;
-    onAbort(ev.detail.signal, () => this._capture(info));
+    const { info, signal } = ev.detail;
+    if (info.targetID && info.mediaPlayerController) {
+      this._options
+        .getManager()
+        ?.captureOnAbort(info.targetID, info.mediaPlayerController, signal);
+    }
   };
 
   private _capture(info: MediaLoadedInfo | null): void {
