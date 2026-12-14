@@ -1,0 +1,4 @@
+type: custom:advanced-camera-card
+cameras:
+  - camera_entity: camera.parking_lot
+  - camera_entity: camera.stairwell

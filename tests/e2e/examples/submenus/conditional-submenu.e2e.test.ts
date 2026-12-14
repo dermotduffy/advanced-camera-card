@@ -18,25 +18,11 @@ import {
 import {
   chooseFromSubmenu,
   getSubmenuButton,
-  pauseForViewer,
-  showCard,
+  pauseForRecording,
   waitForEntityState,
 } from '../../test-utils';
+import { showExample } from '../test-utils';
 
-const createToggleItem = (entity: string, title: string) => ({
-  title,
-  icon: 'mdi:lightbulb',
-  entity,
-  tap_action: { action: 'toggle' },
-});
-
-const createStateIcon = (entity: string) => ({
-  type: 'custom:advanced-camera-card-menu-state-icon',
-  entity,
-  permanent: true,
-});
-
-// The "Conditional submenu" example in `docs/examples.md`.
 test.describe(() => {
   // Playwright retries this test for home-assistant/core#197236, as
   // `../../live/ha.e2e.test.ts` explains.
@@ -52,50 +38,7 @@ test.describe(() => {
       ],
     },
     async ({ page }) => {
-      const card = await showCard(page, {
-        type: 'custom:advanced-camera-card',
-        cameras: [
-          { camera_entity: CAMERA_ENTITY_PARKING_LOT },
-          { camera_entity: CAMERA_ENTITY_STAIRWELL },
-        ],
-        elements: [
-          {
-            type: 'custom:advanced-camera-card-conditional',
-            conditions: [{ condition: 'camera', cameras: [CAMERA_ENTITY_PARKING_LOT] }],
-            elements: [
-              {
-                type: 'custom:advanced-camera-card-menu-submenu',
-                icon: 'mdi:car',
-                permanent: true,
-                items: [
-                  createToggleItem(
-                    LIGHT_ENTITY_PARKING_LOT_LIGHTS,
-                    'Parking Lot Lights',
-                  ),
-                ],
-              },
-              createStateIcon(LIGHT_ENTITY_PARKING_LOT_LIGHTS),
-            ],
-          },
-          {
-            type: 'custom:advanced-camera-card-conditional',
-            conditions: [{ condition: 'camera', cameras: [CAMERA_ENTITY_STAIRWELL] }],
-            elements: [
-              {
-                type: 'custom:advanced-camera-card-menu-submenu',
-                icon: 'mdi:stairs',
-                permanent: true,
-                items: [
-                  createToggleItem(LIGHT_ENTITY_STAIRWELL_LIGHTS, 'Stairwell Lights'),
-                  createToggleItem(LIGHT_ENTITY_STAIRWELL_LAMP, 'Stairwell Lamp'),
-                ],
-              },
-              createStateIcon(LIGHT_ENTITY_STAIRWELL_LIGHTS),
-              createStateIcon(LIGHT_ENTITY_STAIRWELL_LAMP),
-            ],
-          },
-        ],
-      });
+      const card = await showExample(page);
 
       const getStateIcon = (title: string): Locator =>
         card.getByRole('button', { name: title, exact: true });
@@ -110,12 +53,10 @@ test.describe(() => {
 
       // This example's submenus are permanent, so they show while the menu is
       // hidden.
-      await chooseFromSubmenu(getSubmenuButton(card, 'mdi:car'), 'Parking Lot Lights', {
-        pause: true,
-      });
+      await chooseFromSubmenu(getSubmenuButton(card, 'mdi:car'), 'Parking Lot Lights');
       await waitForEntityState(page, LIGHT_ENTITY_PARKING_LOT_LIGHTS);
 
-      await pauseForViewer(page);
+      await pauseForRecording(page);
 
       await getNextCameraButton(card).click();
       await expectLiveToPlay(
@@ -129,12 +70,10 @@ test.describe(() => {
       await expect(getStateIcon('Stairwell Lamp')).toBeVisible();
       await expect(getSubmenuButton(card, 'mdi:car')).toHaveCount(0);
 
-      await chooseFromSubmenu(getSubmenuButton(card, 'mdi:stairs'), 'Stairwell Lamp', {
-        pause: true,
-      });
+      await chooseFromSubmenu(getSubmenuButton(card, 'mdi:stairs'), 'Stairwell Lamp');
       await waitForEntityState(page, LIGHT_ENTITY_STAIRWELL_LAMP);
 
-      await pauseForViewer(page);
+      await pauseForRecording(page);
     },
   );
 });

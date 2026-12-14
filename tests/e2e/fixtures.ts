@@ -9,10 +9,7 @@ import { escape } from 'lodash-es';
 import { test as base, type Locator } from 'playwright/test';
 
 import type { Point, Size } from '../../src/utils/basic';
-import { turnOffEntities } from './test-utils';
-
-// Force recording regardless of pass/fail.
-const RECORD = !!process.env.E2E_RECORD;
+import { RECORD, turnOffEntities } from './test-utils';
 
 const FFMPEG_OPTIONS = [
   // Skip ffmpeg's version and build details.

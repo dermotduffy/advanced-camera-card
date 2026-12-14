@@ -21,10 +21,6 @@ export const CAMERA_ENTITY_TEST_SIGNAL = 'camera.test_signal';
 // `../home-assistant/configuration.yaml`).
 export const CAMERA_ENTITY_TEST_SIGNAL_HLS = 'camera.test_signal_hls';
 
-// The doorbell's event, which fires on each press of its button (see
-// `../home-assistant/configuration.yaml`).
-export const EVENT_ENTITY_DOORBELL = 'event.doorbell';
-
 // Only a browser inside the sandbox can reach go2rtc at this address.
 export const GO2RTC_URL = 'http://go2rtc:1984';
 
