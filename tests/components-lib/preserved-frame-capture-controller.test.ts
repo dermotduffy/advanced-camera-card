@@ -56,102 +56,55 @@ describe('PreservedFrameCaptureController', () => {
           signal: abortController.signal,
         }),
       );
-      expect(manager.capture).not.toHaveBeenCalled();
 
-      abortController.abort();
-
-      expect(manager.capture).toHaveBeenCalledWith('camera-1', player);
-    });
-
-    it('should capture media that unloads after the host disconnects', () => {
-      const manager = createManager();
-      const { host, controller } = createController({ manager });
-      const player = mock<MediaPlayerController>();
-      const abortController = new AbortController();
-      controller.hostConnected();
-      host.dispatchEvent(
-        createMediaLoadedInfoEvent({
-          info: createMediaLoadedInfo({
-            targetID: 'camera-1',
-            mediaPlayerController: player,
-          }),
-          signal: abortController.signal,
-        }),
+      expect(manager.captureOnAbort).toHaveBeenCalledWith(
+        'camera-1',
+        player,
+        abortController.signal,
       );
-
-      controller.hostDisconnected();
-      abortController.abort();
-
-      expect(manager.capture).toHaveBeenCalledWith('camera-1', player);
     });
 
     it('should not capture media without a player', () => {
       const manager = createManager();
       const { host } = createController({ manager });
-      const abortController = new AbortController();
+
       host.dispatchEvent(
         createMediaLoadedInfoEvent({
           info: createMediaLoadedInfo({ targetID: 'camera-1' }),
-          signal: abortController.signal,
         }),
       );
 
-      abortController.abort();
-
-      expect(manager.capture).not.toHaveBeenCalled();
+      expect(manager.captureOnAbort).not.toHaveBeenCalled();
     });
 
     it('should not capture media without a camera', () => {
       const manager = createManager();
       const { host } = createController({ manager });
-      const abortController = new AbortController();
+
       host.dispatchEvent(
         createMediaLoadedInfoEvent({
           info: createMediaLoadedInfo({
             targetID: undefined,
             mediaPlayerController: mock<MediaPlayerController>(),
           }),
-          signal: abortController.signal,
         }),
       );
 
-      abortController.abort();
-
-      expect(manager.capture).not.toHaveBeenCalled();
+      expect(manager.captureOnAbort).not.toHaveBeenCalled();
     });
 
     it('should do nothing without a manager', () => {
       const { host } = createController();
-      const abortController = new AbortController();
-      host.dispatchEvent(
-        createMediaLoadedInfoEvent({
-          info: createMediaLoadedInfo({
-            mediaPlayerController: mock<MediaPlayerController>(),
+
+      expect(() =>
+        host.dispatchEvent(
+          createMediaLoadedInfoEvent({
+            info: createMediaLoadedInfo({
+              mediaPlayerController: mock<MediaPlayerController>(),
+            }),
           }),
-          signal: abortController.signal,
-        }),
-      );
-
-      expect(() => abortController.abort()).not.toThrow();
-    });
-
-    it('should ignore a failed capture', async () => {
-      const manager = createManager();
-      manager.capture.mockRejectedValue(new Error('capture failed'));
-      const { host } = createController({ manager });
-      const abortController = new AbortController();
-      host.dispatchEvent(
-        createMediaLoadedInfoEvent({
-          info: createMediaLoadedInfo({
-            mediaPlayerController: mock<MediaPlayerController>(),
-          }),
-          signal: abortController.signal,
-        }),
-      );
-
-      abortController.abort();
-
-      await expect(manager.capture.mock.results[0].value).rejects.toThrow();
+        ),
+      ).not.toThrow();
     });
   });
 
@@ -196,6 +149,35 @@ describe('PreservedFrameCaptureController', () => {
       await changeDocumentVisibility(documentVisibility, false);
 
       expect(manager.capture).not.toHaveBeenCalled();
+    });
+
+    it('should do nothing without a manager', async () => {
+      const { controller, documentVisibility } = createController({
+        mediaLoadedInfo: createMediaLoadedInfo({
+          mediaPlayerController: mock<MediaPlayerController>(),
+        }),
+      });
+      controller.hostConnected();
+
+      await expect(
+        changeDocumentVisibility(documentVisibility, false),
+      ).resolves.not.toThrow();
+    });
+
+    it('should ignore a failed capture', async () => {
+      const manager = createManager();
+      manager.capture.mockRejectedValue(new Error('capture failed'));
+      const { controller, documentVisibility } = createController({
+        manager,
+        mediaLoadedInfo: createMediaLoadedInfo({
+          mediaPlayerController: mock<MediaPlayerController>(),
+        }),
+      });
+      controller.hostConnected();
+
+      await changeDocumentVisibility(documentVisibility, false);
+
+      await expect(manager.capture.mock.results[0].value).rejects.toThrow();
     });
 
     it('should stop watching the page once the host disconnects', () => {
