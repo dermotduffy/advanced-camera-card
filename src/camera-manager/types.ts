@@ -2,7 +2,12 @@ import { ExpiringEqualityCache } from '../cache/expiring-cache';
 import type { AdvancedCameraCardView } from '../config/schema/common/const';
 import type { InternalIcon } from '../config/schema/common/icon';
 import type { ResolvedProxyConfig } from '../config/schema/common/proxy';
-import type { BaseQuery, QueryFilters, QuerySource } from '../query-source';
+import type {
+  BaseQuery,
+  QueryFilters,
+  QuerySource,
+  TimeBasedDataQuery,
+} from '../query-source';
 import type { CapabilityKey, Endpoint } from '../types';
 import type { ViewMedia } from '../view/item';
 
@@ -40,21 +45,11 @@ export interface CameraQuery {
 }
 export type PartialCameraQuery = Partial<CameraQuery>;
 
-interface TimeBasedDataQuery {
-  start: Date;
-  end: Date;
-}
-
-interface LimitedDataQuery {
-  limit: number;
-}
-
 export interface MediaQuery
   extends BaseQuery,
     CameraQuery,
     QueryFilters,
-    Partial<TimeBasedDataQuery>,
-    Partial<LimitedDataQuery> {
+    Partial<TimeBasedDataQuery> {
   source: QuerySource.Camera;
 }
 
@@ -143,7 +138,7 @@ export interface CameraProxyConfig extends ResolvedProxyConfig {
 }
 
 export interface EngineOptions {
-  useCache?: boolean;
+  allowCached?: boolean;
 }
 
 export interface CameraEvent {

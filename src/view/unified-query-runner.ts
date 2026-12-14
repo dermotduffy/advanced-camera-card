@@ -1,11 +1,22 @@
 import type { CameraManager } from '../camera-manager/manager';
 import type { FoldersManager } from '../card-controller/folders/manager';
+import {
+  getFurthestItem,
+  getViewItemSortKey,
+  sortItems,
+} from '../card-controller/view/sort';
 import type { ConditionStateManagerReadonlyInterface } from '../condition-trigger/conditions/types';
+import {
+  sortByKeyWithLimit,
+  type LimitedDataQuery,
+  type QueryCursor,
+} from '../query-source';
 import type { ViewItem } from '../view/item';
-import { UnifiedQuery } from '../view/unified-query';
+import type { QueryExtendDirection } from '../view/types';
+import type { UnifiedQuery } from '../view/unified-query';
 
 interface QueryRunnerOptions {
-  useCache?: boolean;
+  allowCached?: boolean;
 }
 
 /**
@@ -30,29 +41,28 @@ export class UnifiedQueryRunner {
     query: UnifiedQuery,
     options?: QueryRunnerOptions,
   ): Promise<ViewItem[]> {
-    const allItems: ViewItem[] = [];
-
-    // Execute media queries
-    const mediaQueries = query.getMediaQueries();
-    if (mediaQueries.length > 0) {
-      const items = await this._cameraManager.executeMediaQueries(mediaQueries, {
-        useCache: options?.useCache,
-      });
-      allItems.push(...(items ?? []));
+    const span = query.getSpan();
+    if (!span) {
+      return sortItems(await this._fetchFromQuery(query, {}, options));
     }
-
-    // Execute folder queries
-    const folderQueries = query.getFolderQueries();
-    for (const folderQuery of folderQueries) {
-      const items = await this._foldersManager.expandFolder(
-        folderQuery,
-        this._conditionStateManager.getState(),
-        { useCache: options?.useCache },
+    if (span.reference === 'last') {
+      return sortItems(
+        await this._fetchFromQuery(query, { limit: span.before }, options),
       );
-      allItems.push(...(items ?? []));
     }
 
-    return allItems;
+    const [before, after] = await Promise.all([
+      this._fetchBeyondCursor(query, span.reference, span.before, 'before', options),
+      this._fetchBeyondCursor(
+        query,
+        // Explicitly include the reference item, so the span covers it.
+        { ...span.reference, inclusive: true },
+        span.after,
+        'after',
+        options,
+      ),
+    ]);
+    return sortItems([...before, ...after]);
   }
 
   public areResultsFresh(resultsTimestamp: Date, query: UnifiedQuery): boolean {
@@ -75,40 +85,77 @@ export class UnifiedQueryRunner {
   }
 
   /**
-   * Extend a query by fetching additional media in a direction (earlier/later).
+   * Fetch the `chunkSize` items nearest to `existingResults` in `direction`.
    */
-  public async extend(
+  public async fetchChunk(
     query: UnifiedQuery,
     existingResults: ViewItem[],
-    direction: 'earlier' | 'later',
+    chunkSize: number,
+    direction: QueryExtendDirection,
     options?: QueryRunnerOptions,
-  ): Promise<{ query: UnifiedQuery; results: ViewItem[] } | null> {
-    const mediaQueries = query.getMediaQueries();
-    const nonExtendableQueries = query.getNonMediaQueries();
-
-    if (mediaQueries.length === 0) {
+  ): Promise<ViewItem[] | null> {
+    const furthest = getFurthestItem(existingResults, direction);
+    if (!furthest) {
       return null;
     }
 
-    const extension = await this._cameraManager.extendMediaQueries(
-      mediaQueries,
-      existingResults,
+    const chunk = await this._fetchBeyondCursor(
+      query,
+      getViewItemSortKey(furthest),
+      chunkSize,
       direction,
-      { useCache: options?.useCache },
+      options,
     );
+    return chunk.length ? chunk : null;
+  }
 
-    if (!extension) {
-      return null;
+  private async _fetchBeyondCursor(
+    query: UnifiedQuery,
+    cursor: QueryCursor,
+    chunkSize: number,
+    direction: QueryExtendDirection,
+    options?: QueryRunnerOptions,
+  ): Promise<ViewItem[]> {
+    return await this._fetchFromQuery(
+      query,
+      {
+        limit: chunkSize,
+        order: direction === 'before' ? 'newest-first' : 'oldest-first',
+        cursor,
+      },
+      options,
+    );
+  }
+
+  private async _fetchFromQuery(
+    query: UnifiedQuery,
+    request: Partial<LimitedDataQuery>,
+    options?: QueryRunnerOptions,
+  ): Promise<ViewItem[]> {
+    const items: ViewItem[] = [];
+
+    const mediaQueries = query.getMediaQueries();
+    if (mediaQueries.length) {
+      const media = await this._cameraManager.executeMediaQueries(
+        mediaQueries.map((node) => ({ ...node, ...request })),
+        { allowCached: options?.allowCached },
+      );
+      items.push(...(media ?? []));
     }
 
-    const extendedQuery = new UnifiedQuery();
-    for (const mediaQuery of extension.queries) {
-      extendedQuery.addNode(mediaQuery);
-    }
-    for (const node of nonExtendableQueries) {
-      extendedQuery.addNode(node);
+    for (const folderQuery of query.getFolderQueries()) {
+      const folderItems = await this._foldersManager.expandFolder(
+        { ...folderQuery, ...request },
+        this._conditionStateManager.getState(),
+        { allowCached: options?.allowCached },
+      );
+      items.push(...(folderItems ?? []));
     }
 
-    return { query: extendedQuery, results: extension.results };
+    // Each node keeps `limit` results by itself, so the runner keeps `limit` of
+    // all their results together.
+    return request.limit === undefined
+      ? items
+      : sortByKeyWithLimit(items, getViewItemSortKey, request);
   }
 }

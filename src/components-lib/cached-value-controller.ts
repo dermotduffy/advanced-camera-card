@@ -2,36 +2,37 @@ import type { ReactiveController, ReactiveControllerHost } from 'lit';
 
 import { Timer } from '../utils/timer';
 
+interface CachedValueControllerOptions<T> {
+  calculateValue: () => T;
+
+  getTimerSeconds: () => number | null;
+
+  onTimerStart?: () => void;
+  onTimerStop?: () => void;
+  onTimerRefresh?: () => void;
+
+  // The controller calls neither `onTimerRefresh` nor `calculateValue` on a
+  // timer refresh where this returns true.
+  shouldSkipTimerRefresh?: () => boolean;
+}
+
 export class CachedValueController<T> implements ReactiveController {
   private _host: ReactiveControllerHost & HTMLElement;
+  private _options: CachedValueControllerOptions<T>;
 
   private _value: T | null = null;
+  private _updateTime: Date | null = null;
 
   private _timerSeconds: number | null = null;
 
-  private _callback: () => T;
-
-  private _getTimerSecondsCallback: () => number | null;
-
-  private _timerStartCallback?: () => void;
-  private _timerStopCallback?: () => void;
-  private _timerTickCallback?: () => void;
   private _timer = new Timer();
 
   constructor(
     host: ReactiveControllerHost & HTMLElement,
-    getTimerSecondsCallback: () => number | null,
-    callback: () => T,
-    timerStartCallback?: () => void,
-    timerStopCallback?: () => void,
-    timerTickCallback?: () => void,
+    options: CachedValueControllerOptions<T>,
   ) {
-    this._getTimerSecondsCallback = getTimerSecondsCallback;
-    this._timerSeconds = getTimerSecondsCallback();
-    this._callback = callback;
-    this._timerStartCallback = timerStartCallback;
-    this._timerStopCallback = timerStopCallback;
-    this._timerTickCallback = timerTickCallback;
+    this._options = options;
+    this._timerSeconds = options.getTimerSeconds();
     (this._host = host).addController(this);
   }
 
@@ -43,10 +44,18 @@ export class CachedValueController<T> implements ReactiveController {
   }
 
   /**
+   * Get when the value was last updated, or null if there is no value.
+   */
+  public getUpdateTime(): Date | null {
+    return this._updateTime;
+  }
+
+  /**
    * Update the cached value.
    */
   public updateValue(): void {
-    this._value = this._callback();
+    this._value = this._options.calculateValue();
+    this._updateTime = new Date();
     this._host.requestUpdate();
   }
 
@@ -55,6 +64,7 @@ export class CachedValueController<T> implements ReactiveController {
    */
   public clearValue(): void {
     this._value = null;
+    this._updateTime = null;
   }
 
   /**
@@ -63,7 +73,7 @@ export class CachedValueController<T> implements ReactiveController {
   public stopTimer(): void {
     if (this._timer.isRunning()) {
       this._timer.stop();
-      this._timerStopCallback?.();
+      this._options.onTimerStop?.();
     }
   }
 
@@ -77,9 +87,12 @@ export class CachedValueController<T> implements ReactiveController {
       return;
     }
 
-    this._timerStartCallback?.();
+    this._options.onTimerStart?.();
     this._timer.startRepeated(this._timerSeconds, () => {
-      this._timerTickCallback?.();
+      if (this._options.shouldSkipTimerRefresh?.()) {
+        return;
+      }
+      this._options.onTimerRefresh?.();
       this.updateValue();
     });
   }
@@ -89,7 +102,7 @@ export class CachedValueController<T> implements ReactiveController {
   }
 
   public hostUpdate(): void {
-    const newTimerSeconds = this._getTimerSecondsCallback();
+    const newTimerSeconds = this._options.getTimerSeconds();
     if (newTimerSeconds !== this._timerSeconds) {
       this._timerSeconds = newTimerSeconds;
       if (this._host.isConnected) {

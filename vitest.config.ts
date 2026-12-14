@@ -4,6 +4,7 @@ import { join } from 'path';
 import { defineConfig } from 'vitest/config';
 
 import { svgPath } from './scripts/vite/plugins/svg-path.js';
+import { getReporters } from './scripts/vitest/allure.js';
 
 const EXCLUSIONS = [
   '.eslintrc.cjs',
@@ -24,10 +25,9 @@ const EXCLUSIONS = [
 
 const TEST_DIRECTORY = 'tests';
 
-// Tests that mount the card in a real browser. They run from
-// `vitest.browser.config.ts` and cannot run in any of the projects below, so
-// they are kept out of the sweep.
-const BROWSER_TEST_SUFFIX = '.browser.test.ts';
+// `findTestFiles` leaves out tests that have their own runner:
+// `vitest.browser.config.ts` and `playwright.e2e.config.ts`.
+const OTHER_RUNNER_TEST_SUFFIXES = ['.browser.test.ts', '.e2e.test.ts'];
 
 const findTestFiles = (directory: string): string[] => {
   const files: string[] = [];
@@ -37,7 +37,7 @@ const findTestFiles = (directory: string): string[] => {
       files.push(...findTestFiles(path));
     } else if (
       entry.name.endsWith('.test.ts') &&
-      !entry.name.endsWith(BROWSER_TEST_SUFFIX)
+      !OTHER_RUNNER_TEST_SUFFIXES.some((suffix) => entry.name.endsWith(suffix))
     ) {
       files.push(path);
     }
@@ -85,10 +85,12 @@ export default defineConfig({
         test: {
           // Nothing stops these sharing, so they run against a single loaded
           // copy of the source tree. Most of the suite is here, and anything
-          // moved out of here pays to import that tree again.
+          // moved out of here pays to import that tree again. The setup file
+          // fails any file that doesn't clean up shared state.
           name: 'shared',
           include: getInclusions('shared-node'),
           isolate: false,
+          setupFiles: ['tests/setup/leak-check.ts'],
         },
       },
       {
@@ -108,10 +110,17 @@ export default defineConfig({
           //
           // They share one `document` as well, so a file that redefines part of
           // it must leave the property configurable for the files that follow.
+          // `jsdom-leak-check.ts` also checks the state that only jsdom has,
+          // and `home-assistant.ts` adds a shared home-assistant element.
           name: 'shared (jsdom)',
           include: getInclusions('shared-jsdom'),
           environment: 'jsdom',
           isolate: false,
+          setupFiles: [
+            'tests/setup/home-assistant.ts',
+            'tests/setup/leak-check.ts',
+            'tests/setup/jsdom-leak-check.ts',
+          ],
         },
       },
       {
@@ -132,6 +141,8 @@ export default defineConfig({
     // - Unnecessary Lit dev-mode warnings.
     // - Various console outputs (that are expected/tested).
     onConsoleLog: () => false,
+
+    reporters: getReporters('unit'),
 
     coverage: {
       exclude: EXCLUSIONS,

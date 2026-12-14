@@ -1,5 +1,5 @@
 import { sub } from 'date-fns';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { MediaMatcher } from '../../../../src/card-controller/folders/ha/media-matcher';
 import { TemplateManager } from '../../../../src/card-controller/templates';
@@ -8,11 +8,7 @@ import type {
   BrowseMediaMetadata,
   RichBrowseMedia,
 } from '../../../../src/ha/browse-media/types';
-import {
-  createHASS,
-  createMockTemplateRenderer,
-  stubConnectedHomeAssistant,
-} from '../../../test-utils';
+import { createHASS, createMockTemplateRenderer } from '../../../test-utils';
 
 // The `with template matcher` test loads the real ha-nunjucks engine, which
 // reads `window`/`document` at import, so this suite needs a DOM environment.
@@ -160,7 +156,6 @@ describe('MediaMatcher', () => {
       // renderer (rather than the shared mock).
       const templateManager = new TemplateManager();
       beforeAll(async () => {
-        stubConnectedHomeAssistant();
         await templateManager.loadRenderer();
       });
 
@@ -291,7 +286,7 @@ describe('MediaMatcher', () => {
         const mediaMatcher = new MediaMatcher(templateManager);
         const media = createMediaItem('Test Media');
         media._metadata = {
-          startDate: sub(new Date(), { days: 1 }),
+          startTime: sub(new Date(), { days: 1 }),
         };
         expect(mediaMatcher.match(createHASS(), media, { matchers: [matcher] })).toBe(
           true,
@@ -302,7 +297,7 @@ describe('MediaMatcher', () => {
         const mediaMatcher = new MediaMatcher(templateManager);
         const media = createMediaItem('Test Media');
         media._metadata = {
-          startDate: sub(new Date(), { days: 2 }),
+          startTime: sub(new Date(), { days: 2 }),
         };
         const matcher: Matcher = {
           type: 'date',
@@ -311,6 +306,77 @@ describe('MediaMatcher', () => {
         expect(mediaMatcher.match(createHASS(), media, { matchers: [matcher] })).toBe(
           false,
         );
+      });
+
+      describe('with a folder', () => {
+        const matcher: Matcher = { type: 'date', since: { hours: 12 } };
+
+        const matchFolder = (
+          metadata: { startTime?: Date; endTime?: Date },
+          matchers: Matcher[] = [matcher],
+        ): boolean => {
+          const folder = createMediaItem('2026-11-29', true, 'directory');
+          folder._metadata = metadata;
+          return new MediaMatcher(templateManager).match(createHASS(), folder, {
+            matchers,
+          });
+        };
+
+        beforeAll(() => {
+          vi.useFakeTimers();
+          vi.setSystemTime(new Date(2026, 10, 29, 15));
+        });
+
+        afterAll(() => {
+          vi.useRealTimers();
+        });
+
+        it('should match a folder that started before the matcher but ends after it', () => {
+          expect(
+            matchFolder({
+              startTime: new Date(2026, 10, 29),
+              endTime: new Date(2026, 10, 30),
+            }),
+          ).toBe(true);
+        });
+
+        it('should match a folder that started before the matcher and has no end', () => {
+          expect(matchFolder({ startTime: new Date(2026, 10, 28) })).toBe(true);
+        });
+
+        it('should not match a folder that ends before the matcher', () => {
+          expect(
+            matchFolder({
+              startTime: new Date(2026, 10, 28),
+              endTime: new Date(2026, 10, 29),
+            }),
+          ).toBe(false);
+        });
+
+        it('should not match a folder that ends exactly at the matcher', () => {
+          expect(
+            matchFolder({
+              startTime: new Date(2026, 10, 28),
+              endTime: new Date(2026, 10, 29, 3),
+            }),
+          ).toBe(false);
+        });
+
+        it('should not match a folder without a start time', () => {
+          expect(matchFolder({ endTime: new Date(2026, 10, 30) })).toBe(false);
+        });
+
+        it('should not match a folder that ends before a matcher inside an or matcher', () => {
+          expect(
+            matchFolder(
+              {
+                startTime: new Date(2026, 10, 28),
+                endTime: new Date(2026, 10, 29),
+              },
+              [{ type: 'or', matchers: [matcher] }],
+            ),
+          ).toBe(false);
+        });
       });
     });
 

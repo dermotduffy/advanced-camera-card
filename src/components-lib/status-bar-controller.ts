@@ -16,6 +16,7 @@ export class StatusBarController {
 
   private _popupTimer = new Timer();
   private _items: StatusBarItem[] = [];
+  private _targetID: string | null = null;
   private _autoHideState: AutoHideState | null = null;
 
   constructor(host: LitElement) {
@@ -26,7 +27,11 @@ export class StatusBarController {
     return this._items;
   }
 
-  public setItems(items: StatusBarItem[]): void {
+  /**
+   * Set the items to show, and the ID of the target (e.g. camera or media) they
+   * describe.
+   */
+  public setItems(items: StatusBarItem[], targetID?: string): void {
     const exclusiveItems = items.filter((item) => !!item.exclusive);
 
     const newItems = orderBy(
@@ -39,7 +44,9 @@ export class StatusBarController {
     const sufficientAfter = this._getSufficientValues(newItems);
 
     const hadPermanent = this._hasPermanentItems(this._items);
+    const targetChanged = (targetID ?? null) !== this._targetID;
     this._items = newItems;
+    this._targetID = targetID ?? null;
 
     if (this._config?.style === 'popup') {
       const hasPermanent = this._hasPermanentItems(newItems);
@@ -49,8 +56,10 @@ export class StatusBarController {
         // Permanent items present: show and cancel any running timer.
         this._show();
         this._popupTimer.stop();
-      } else if (sufficientChanged) {
-        // Sufficient items changed without permanent items: normal popup.
+      } else if (sufficientChanged || targetChanged) {
+        // Sufficient items or the target changed without permanent items:
+        // normal popup. The target matters on its own because two different
+        // media can share a title.
         this._show();
         this._popupTimer.start(this._config.popup_seconds, () => this._hide());
       } else if (hadPermanent && !hasPermanent) {

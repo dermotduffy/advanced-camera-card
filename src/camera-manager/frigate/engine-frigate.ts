@@ -1,12 +1,22 @@
 import { add, fromUnixTime } from 'date-fns';
-import { isEqual, orderBy, throttle, uniqWith } from 'lodash-es';
+import { isEqual, throttle, uniqWith } from 'lodash-es';
 
 import type { HASSManagerReadonlyInterface } from '../../card-controller/hass/types';
 import type { CameraConfig } from '../../config/schema/cameras';
+import { QUERY_LIMIT_DEFAULT } from '../../const';
 import { getEntityTitle } from '../../ha/get-entity-title';
 import type { EntityRegistryManager } from '../../ha/registry/entity/types';
 import type { HomeAssistant } from '../../ha/types';
-import { hasUnsupportedFilters, QuerySource } from '../../query-source.js';
+import {
+  getItemsBeyondCursor,
+  getTimeRangeBeyondCursor,
+  hasUnsupportedFilters,
+  QuerySource,
+  sortByKeyWithLimit,
+  type Limited,
+  type LimitedDataQuery,
+  type SortKey,
+} from '../../query-source.js';
 import type { Endpoint } from '../../types';
 import {
   allPromises,
@@ -14,23 +24,20 @@ import {
   prettifyTitle,
   runWhenIdleIfSupported,
 } from '../../utils/basic';
+import type { DateRange } from '../../utils/date/range';
 import {
   createDayHourResolver,
   endOfHourInTimeZone,
   hourInTimeZoneToDate,
   startOfHourInTimeZone,
-} from '../../utils/timezone';
+} from '../../utils/date/timezone';
 import { ViewMediaType, type ViewMedia } from '../../view/item';
 import { ViewItemClassifier } from '../../view/item-classifier';
 import type { ViewItemCapabilities } from '../../view/types';
 import type { RecordingSegmentsCache } from '../cache';
 import type { Camera } from '../camera';
-import {
-  CAMERA_MANAGER_ENGINE_EVENT_LIMIT_DEFAULT,
-  type CameraManagerEngine,
-} from '../engine';
+import type { CameraManagerEngine } from '../engine';
 import { GenericCameraManagerEngine } from '../generic/engine-generic';
-import type { DateRange } from '../range';
 import type { CameraManagerReadOnlyConfigStore } from '../store';
 import {
   Engine,
@@ -48,6 +55,7 @@ import {
   type MediaMetadataQuery,
   type MediaMetadataQueryResults,
   type MediaMetadataQueryResultsMap,
+  type MediaQuery,
   type PartialEventQuery,
   type PartialRecordingQuery,
   type PartialRecordingSegmentsQuery,
@@ -79,19 +87,103 @@ import {
 } from './requests';
 import {
   FRIGATE_SEVERITY_MAP,
+  type FrigateEvent,
   type FrigateEventQueryResults,
   type FrigateIdentity,
   type FrigateRecording,
   type FrigateRecordingQueryResults,
   type FrigateRecordingSegmentsQueryResults,
+  type FrigateReview,
   type FrigateReviewQueryResults,
 } from './types';
+import { getRecordingID } from './util';
 import { FrigateEventWatcher, FrigateReviewWatcher } from './watcher';
 
 const EVENT_REQUEST_CACHE_MAX_AGE_SECONDS = 60;
 const RECORDING_SUMMARY_REQUEST_CACHE_MAX_AGE_SECONDS = 60;
 const MEDIA_METADATA_REQUEST_CACHE_AGE_SECONDS = 60;
 const REVIEW_REQUEST_CACHE_MAX_AGE_SECONDS = 60;
+
+// The Frigate integration takes event bounds in whole seconds, and Frigate
+// leaves out media at either bound, so the engine rounds each bound "wider" to
+// keep all the media within the range.
+const getNativeAfter = (start: Date): number => Math.ceil(start.getTime() / 1000) - 1;
+const getNativeBefore = (end: Date): number => Math.floor(end.getTime() / 1000) + 1;
+
+const getEventOrReviewSortKey = (media: FrigateEvent | FrigateReview): SortKey => ({
+  startTime: fromUnixTime(media.start_time),
+  isFolder: false,
+  id: media.id,
+});
+
+// Frigate also returns media that do not come after a cursor (e.g. media that
+// start in the cursor's own second, and reviews still in progress), so a query
+// with a cursor asks Frigate for this many more than its limit to lower the
+// risk of missing results. A query can still miss results when Frigate returns
+// more such media than this, as Frigate has no way to page within one second
+// (e.g. to ask for "the next 50 media that start at 10:00:00").
+//
+// The allowance of 20 is several times the most cases seen on a 10+ camera
+// installation, significantly lowering (although not eliminating) the risk of
+// loss.
+const REPEATED_MEDIA_ALLOWANCE = 20;
+
+/**
+ * Fetch the media of `query` that come after its cursor.
+ */
+const fetchMediaBeyondCursor = async <T extends FrigateEvent | FrigateReview>(
+  query: Partial<LimitedDataQuery>,
+  fetch: (limit?: number) => Promise<T[]>,
+): Promise<T[]> => {
+  if (!query.cursor) {
+    return await fetch(query.limit);
+  }
+
+  const limit = query.limit ?? QUERY_LIMIT_DEFAULT;
+  return getItemsBeyondCursor(
+    await fetch(limit + REPEATED_MEDIA_ALLOWANCE),
+    getEventOrReviewSortKey,
+    query.cursor,
+    query.order ?? 'newest-first',
+  );
+};
+
+// Frigate returns the newest media by default, so only an oldest-first query
+// sends the `sort` parameter. Every other request then still works with a
+// Frigate integration that does not accept the `sort` parameter.
+//
+// See: https://github.com/blakeblackshear/frigate-hass-integration/pull/1185
+//
+const getNativeSort = (query: Limited<MediaQuery>): { sort?: 'date_asc' } =>
+  query.order === 'oldest-first' ? { sort: 'date_asc' } : {};
+
+// ==== TEMPORARY START ====
+//
+// Released Frigate versions ignore `sort` for reviews and return the newest
+// first, so the engine fetches every review after an oldest-first query's
+// cursor (up to `QUERY_LIMIT_DEFAULT`) and keeps the oldest itself.
+//
+// This code can be removed when this issue is resolved:
+// https://github.com/dermotduffy/advanced-camera-card/issues/2971
+//
+const fetchReviewsBeyondCursor = async (
+  query: Partial<LimitedDataQuery>,
+  fetch: (limit?: number) => Promise<FrigateReview[]>,
+): Promise<FrigateReview[]> => {
+  if (query.order !== 'oldest-first') {
+    return await fetchMediaBeyondCursor(query, fetch);
+  }
+
+  const reviews = await fetch(QUERY_LIMIT_DEFAULT);
+  return sortByKeyWithLimit(
+    query.cursor
+      ? getItemsBeyondCursor(reviews, getEventOrReviewSortKey, query.cursor, query.order)
+      : reviews,
+    getEventOrReviewSortKey,
+    query,
+  );
+};
+// ==== TEMPORARY END ====
 
 export class FrigateQueryResultsClassifier {
   public static isFrigateEventQueryResults(
@@ -451,7 +543,7 @@ export class FrigateCameraManagerEngine
   public async getEvents(
     hass: HomeAssistant,
     store: CameraManagerReadOnlyConfigStore,
-    query: EventQuery,
+    query: Limited<EventQuery>,
     engineOptions?: EngineOptions,
   ): Promise<EventQueryResultsMap | null> {
     if (
@@ -462,6 +554,11 @@ export class FrigateCameraManagerEngine
         where: true,
       })
     ) {
+      return null;
+    }
+
+    const range = getTimeRangeBeyondCursor(query);
+    if (!range) {
       return null;
     }
 
@@ -478,7 +575,9 @@ export class FrigateCameraManagerEngine
       }
       const instanceQuery = { ...query, cameraIDs: cameraIDs };
       const cachedResult =
-        engineOptions?.useCache ?? true ? this._requestCache.get(instanceQuery) : null;
+        engineOptions?.allowCached ?? true
+          ? this._requestCache.get(instanceQuery)
+          : null;
       if (cachedResult) {
         output.set(instanceQuery, cachedResult as EventQueryResults);
         return;
@@ -490,31 +589,28 @@ export class FrigateCameraManagerEngine
         ...(query.what && { labels: Array.from(query.what) }),
         ...(query.where && { zones: Array.from(query.where) }),
         ...(query.tags && { sub_labels: Array.from(query.tags) }),
-        ...(query.end && { before: Math.floor(query.end.getTime() / 1000) }),
-        ...(query.start && { after: Math.floor(query.start.getTime() / 1000) }),
-        ...(query.limit && { limit: query.limit }),
+        ...(range.end && { before: getNativeBefore(range.end) }),
+        ...(range.start && { after: getNativeAfter(range.start) }),
         ...(query.hasClip && { has_clip: query.hasClip }),
         ...(query.hasSnapshot && { has_snapshot: query.hasSnapshot }),
         ...(query.favorite && { favorites: query.favorite }),
-        limit: query?.limit ?? CAMERA_MANAGER_ENGINE_EVENT_LIMIT_DEFAULT,
+        ...getNativeSort(query),
       };
+
+      const events = await fetchMediaBeyondCursor(query, (limit) =>
+        getEvents(hass, { ...nativeQuery, limit: limit ?? QUERY_LIMIT_DEFAULT }),
+      );
 
       const result: FrigateEventQueryResults = {
         type: QueryResultsType.Event,
         engine: Engine.Frigate,
         instanceID: instanceID,
-        events: await getEvents(hass, nativeQuery),
+        events,
         expiry: add(new Date(), { seconds: EVENT_REQUEST_CACHE_MAX_AGE_SECONDS }),
         cached: false,
       };
 
-      if (engineOptions?.useCache ?? true) {
-        this._requestCache.set(
-          instanceQuery,
-          { ...result, cached: true },
-          result.expiry,
-        );
-      }
+      this._requestCache.set(instanceQuery, { ...result, cached: true }, result.expiry);
       output.set(instanceQuery, result);
     };
 
@@ -534,7 +630,7 @@ export class FrigateCameraManagerEngine
   public async getReviews(
     hass: HomeAssistant,
     store: CameraManagerReadOnlyConfigStore,
-    query: ReviewQuery,
+    query: Limited<ReviewQuery>,
     engineOptions?: EngineOptions,
   ): Promise<ReviewQueryResultsMap | null> {
     if (
@@ -545,6 +641,11 @@ export class FrigateCameraManagerEngine
         severity: true,
       })
     ) {
+      return null;
+    }
+
+    const range = getTimeRangeBeyondCursor(query);
+    if (!range) {
       return null;
     }
 
@@ -561,7 +662,9 @@ export class FrigateCameraManagerEngine
       }
       const instanceQuery = { ...query, cameraIDs: cameraIDs };
       const cachedResult =
-        engineOptions?.useCache ?? true ? this._requestCache.get(instanceQuery) : null;
+        engineOptions?.allowCached ?? true
+          ? this._requestCache.get(instanceQuery)
+          : null;
       if (cachedResult) {
         output.set(instanceQuery, cachedResult as FrigateReviewQueryResults);
         return;
@@ -575,21 +678,34 @@ export class FrigateCameraManagerEngine
         // Frigate does not support a 'low' severity.
         .filter((severity) => severity !== 'low')
         .map((severity) => (!!severity ? FRIGATE_SEVERITY_MAP[severity] : undefined))
-        .map(
-          async (frigateSeverity) =>
-            await getReviews(hass, {
+        .map((frigateSeverity) =>
+          // TEMPORARY: call `fetchMediaBeyondCursor` instead.
+          // See: https://github.com/dermotduffy/advanced-camera-card/issues/2971
+          fetchReviewsBeyondCursor(query, (limit) =>
+            getReviews(hass, {
               instance_id: instanceID,
               cameras: Array.from(
                 this._getFrigateCameraNamesForCameraIDs(store, cameraIDs),
               ),
               ...(query.what && { labels: Array.from(query.what) }),
               ...(query.where && { zones: Array.from(query.where) }),
-              ...(query.end && { before: Math.floor(query.end.getTime() / 1000) }),
-              ...(query.start && { after: Math.floor(query.start.getTime() / 1000) }),
-              ...(query.limit && { limit: query.limit }),
+              ...(range.end && { before: getNativeBefore(range.end) }),
+              after: Math.max(
+                range.start ? getNativeAfter(range.start) : 0,
+                // Frigate deliberately substitutes the last 24 hours for a
+                // missing or zero `after`, so an unbounded query sends the
+                // earliest non-zero time:
+                //
+                // See: https://github.com/blakeblackshear/frigate/discussions/24968
+                1,
+              ),
+
+              ...(limit && { limit }),
               severity: frigateSeverity,
               ...(query.reviewed !== undefined && { reviewed: query.reviewed }),
+              ...getNativeSort(query),
             }),
+          ),
         );
 
       const result: FrigateReviewQueryResults = {
@@ -601,13 +717,7 @@ export class FrigateCameraManagerEngine
         cached: false,
       };
 
-      if (engineOptions?.useCache ?? true) {
-        this._requestCache.set(
-          instanceQuery,
-          { ...result, cached: true },
-          result.expiry,
-        );
-      }
+      this._requestCache.set(instanceQuery, { ...result, cached: true }, result.expiry);
       output.set(instanceQuery, result);
     };
 
@@ -624,7 +734,7 @@ export class FrigateCameraManagerEngine
   public async getRecordings(
     hass: HomeAssistant,
     store: CameraManagerReadOnlyConfigStore,
-    query: RecordingQuery,
+    query: Limited<RecordingQuery>,
     engineOptions?: EngineOptions,
   ): Promise<RecordingQueryResultsMap | null> {
     if (hasUnsupportedFilters(query)) {
@@ -634,12 +744,12 @@ export class FrigateCameraManagerEngine
     const output: RecordingQueryResultsMap = new Map();
 
     const processQuery = async (
-      baseQuery: RecordingQuery,
+      baseQuery: Limited<RecordingQuery>,
       cameraID: string,
     ): Promise<void> => {
       const query = { ...baseQuery, cameraIDs: new Set([cameraID]) };
       const cachedResult =
-        engineOptions?.useCache ?? true ? this._requestCache.get(query) : null;
+        engineOptions?.allowCached ?? true ? this._requestCache.get(query) : null;
       if (cachedResult) {
         output.set(query, cachedResult as RecordingQueryResults);
         return;
@@ -681,14 +791,25 @@ export class FrigateCameraManagerEngine
         }
       }
 
+      const getRecordingSortKey = (recording: FrigateRecording): SortKey => ({
+        startTime: recording.startTime,
+        isFolder: false,
+        id: getRecordingID(queryableCamera, recording),
+      });
+
+      if (query.cursor) {
+        recordings = getItemsBeyondCursor(
+          recordings,
+          getRecordingSortKey,
+          query.cursor,
+          query.order ?? 'newest-first',
+        );
+      }
+
       if (query.limit !== undefined) {
         // Frigate does not natively support a way to limit recording searches so
         // this simulates it.
-        recordings = orderBy(
-          recordings,
-          (recording: FrigateRecording) => recording.startTime,
-          'desc',
-        ).slice(0, query.limit);
+        recordings = sortByKeyWithLimit(recordings, getRecordingSortKey, query);
       }
 
       const result: FrigateRecordingQueryResults = {
@@ -701,9 +822,7 @@ export class FrigateCameraManagerEngine
         }),
         cached: false,
       };
-      if (engineOptions?.useCache ?? true) {
-        this._requestCache.set(query, { ...result, cached: true }, result.expiry);
-      }
+      this._requestCache.set(query, { ...result, cached: true }, result.expiry);
       output.set(query, result);
     };
 
@@ -743,7 +862,7 @@ export class FrigateCameraManagerEngine
       //   volume of data in segment transfers can be high, and the segments can
       //   be used in high frequency situations (e.g. video seeking).
       const cachedSegments =
-        engineOptions?.useCache ?? true
+        engineOptions?.allowCached ?? true
           ? this._recordingSegmentsCache.get(cameraID, range)
           : null;
       if (cachedSegments) {
@@ -766,9 +885,7 @@ export class FrigateCameraManagerEngine
 
       const segments = await getRecordingSegments(hass, request);
 
-      if (engineOptions?.useCache ?? true) {
-        this._recordingSegmentsCache.add(cameraID, range, segments);
-      }
+      this._recordingSegmentsCache.add(cameraID, range, segments);
 
       output.set(query, <FrigateRecordingSegmentsQueryResults>{
         type: QueryResultsType.RecordingSegments,
@@ -953,12 +1070,15 @@ export class FrigateCameraManagerEngine
     target: Date,
     engineOptions?: EngineOptions,
   ): Promise<number | null> {
-    const mediaStart = media.getStartTime();
+    // A clip plays from its playback start time, which can be earlier than the
+    // media's official start time (e.g. the Frigate integration starts an event
+    // clip 5 seconds before the event).
+    const playbackStart = media.getPlaybackStartTime();
     const mediaEnd = media.getEndTime();
     const cameraID = media.getCameraID();
     const mediaType = media.getMediaType();
 
-    if (!mediaStart || !cameraID) {
+    if (!playbackStart || !cameraID) {
       return null;
     }
 
@@ -968,9 +1088,11 @@ export class FrigateCameraManagerEngine
     const isRecordingBased = mediaType === 'recording' || mediaType === 'review';
     const timeZone = hass.config.time_zone;
     const start = isRecordingBased
-      ? startOfHourInTimeZone(mediaStart, timeZone)
-      : mediaStart;
-    const end = isRecordingBased ? endOfHourInTimeZone(mediaStart, timeZone) : mediaEnd;
+      ? startOfHourInTimeZone(playbackStart, timeZone)
+      : playbackStart;
+    const end = isRecordingBased
+      ? endOfHourInTimeZone(playbackStart, timeZone)
+      : mediaEnd;
 
     if (!end || target < start || target > end) {
       return null;
@@ -1022,7 +1144,7 @@ export class FrigateCameraManagerEngine
     engineOptions?: EngineOptions,
   ): Promise<MediaMetadataQueryResultsMap | null> {
     const output: MediaMetadataQueryResultsMap = new Map();
-    if ((engineOptions?.useCache ?? true) && this._requestCache.has(query)) {
+    if ((engineOptions?.allowCached ?? true) && this._requestCache.has(query)) {
       const cachedResult = <MediaMetadataQueryResults | null>(
         this._requestCache.get(query)
       );
@@ -1122,9 +1244,7 @@ export class FrigateCameraManagerEngine
       cached: false,
     };
 
-    if (engineOptions?.useCache ?? true) {
-      this._requestCache.set(query, { ...result, cached: true }, result.expiry);
-    }
+    this._requestCache.set(query, { ...result, cached: true }, result.expiry);
     output.set(query, result);
     return output;
   }

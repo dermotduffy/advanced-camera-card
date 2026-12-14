@@ -72,26 +72,29 @@ describe('getCameraIDsWithCapabilityForView', () => {
       ['gallery' as const, 'recordings' as const],
       ['gallery' as const, 'snapshots' as const],
       ['gallery' as const, 'reviews' as const],
-    ])('%s', (viewName: AdvancedCameraCardView, capabilityKey: CapabilityKey) => {
-      const cameraManager = createCameraManager();
-      vi.mocked(cameraManager.getStore).mockReturnValue(
-        createStore([
-          {
-            cameraID: 'camera-1',
-            config: createCameraConfig({ dependencies: { cameras: ['camera-2'] } }),
-          },
-          {
-            cameraID: 'camera-2',
-            capabilities: createCapabilities({ [capabilityKey]: true }),
-          },
-        ]),
-      );
-      const foldersManager = mock<FoldersManager>();
+    ])(
+      '%s with %s',
+      (viewName: AdvancedCameraCardView, capabilityKey: CapabilityKey) => {
+        const cameraManager = createCameraManager();
+        vi.mocked(cameraManager.getStore).mockReturnValue(
+          createStore([
+            {
+              cameraID: 'camera-1',
+              config: createCameraConfig({ dependencies: { cameras: ['camera-2'] } }),
+            },
+            {
+              cameraID: 'camera-2',
+              capabilities: createCapabilities({ [capabilityKey]: true }),
+            },
+          ]),
+        );
+        const foldersManager = mock<FoldersManager>();
 
-      expect(
-        getCameraIDsWithCapabilityForView(viewName, cameraManager, foldersManager),
-      ).toEqual(new Set(['camera-2']));
-    });
+        expect(
+          getCameraIDsWithCapabilityForView(viewName, cameraManager, foldersManager),
+        ).toEqual(new Set(['camera-2']));
+      },
+    );
 
     it.each([
       ['clip' as const, 'clips' as const],

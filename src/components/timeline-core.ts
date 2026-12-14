@@ -55,11 +55,14 @@ export class AdvancedCameraCardTimelineThumbnail extends LitElement {
 
   static styles = css`
     advanced-camera-card-thumbnail {
-      height: var(--advanced-camera-card-thumbnail-size);
-      width: var(--advanced-camera-card-thumbnail-size);
+      height: var(--advanced-camera-card-thumbnail-height);
+      width: var(--advanced-camera-card-thumbnail-width);
     }
     advanced-camera-card-thumbnail[thumbnail-style='panel'] {
       width: var(--advanced-camera-card-thumbnail-with-details-panel-width);
+
+      /* Keep the full size height so the details fit beside a wide image. */
+      height: var(--advanced-camera-card-thumbnail-size);
     }
   `;
 
@@ -98,7 +101,6 @@ export class AdvancedCameraCardTimelineThumbnail extends LitElement {
     if (
       !dataRequest.hass ||
       !dataRequest.cameraManagerEpoch ||
-      !dataRequest.cameraConfig ||
       !dataRequest.viewItemManager ||
       !dataRequest.media ||
       !dataRequest.viewManagerEpoch
@@ -114,6 +116,7 @@ export class AdvancedCameraCardTimelineThumbnail extends LitElement {
       .viewManagerEpoch=${dataRequest.viewManagerEpoch}
       .thumbnailStyle=${this.thumbnailStyle}
       .size=${dataRequest.size}
+      .aspectRatio=${dataRequest.aspectRatio}
     >
     </advanced-camera-card-thumbnail>`;
   }
@@ -169,9 +172,9 @@ export class AdvancedCameraCardTimelineCore extends LitElement {
     }
 
     const view = this.viewManagerEpoch?.manager.getView();
-    const isLoading = !!view?.context?.loading?.query;
+    const isAwaitingAnyQuery = !!view?.context?.loading?.query && !view.query;
 
-    if (isLoading) {
+    if (isAwaitingAnyQuery) {
       if (!this.mini) {
         return renderNotificationBlockFromText(localize('error.awaiting_media'), {
           icon: 'mdi:chart-gantt',

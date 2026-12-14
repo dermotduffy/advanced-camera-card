@@ -1,4 +1,4 @@
-import { add, differenceInSeconds, sub } from 'date-fns';
+import { add, sub } from 'date-fns';
 import type { LitElement } from 'lit';
 import { isEqual, throttle } from 'lodash-es';
 import type { ViewContext } from 'view';
@@ -14,8 +14,6 @@ import {
 } from 'vis-timeline';
 
 import type { CameraManagerEpoch } from '../../camera-manager/lifecycle';
-import { rangesOverlap } from '../../camera-manager/range';
-import { convertRangeToCacheFriendlyTimes } from '../../camera-manager/utils/range-to-cache-friendly';
 import type { FoldersManager } from '../../card-controller/folders/manager';
 import type { ViewItemManager } from '../../card-controller/view/item-manager';
 import { MergeContextViewModifier } from '../../card-controller/view/modifiers/merge-context';
@@ -31,13 +29,25 @@ import type {
 import { configDefaults } from '../../config/schema/types';
 import type { HomeAssistant } from '../../ha/types';
 import { stopEventFromActivatingCardWideActions } from '../../utils/action';
-import { formatDateAndTime, isHoverableDevice, isTruthy } from '../../utils/basic';
+import { isHoverableDevice, isTruthy } from '../../utils/basic';
+import {
+  formatDateTime,
+  formatMonth,
+  formatShortDate,
+  formatTime,
+} from '../../utils/date/localized';
+import { rangesOverlap } from '../../utils/date/range';
 import { findBestMediaTimeIndex } from '../../utils/find-best-media-time-index';
 import { fireAdvancedCameraCardEvent } from '../../utils/fire-advanced-camera-card-event';
 import { ViewItemClassifier } from '../../view/item-classifier';
 import { QueryResults } from '../../view/query-results';
+import {
+  getTimelinePrefetchWindow,
+  getTimelineQueryRange,
+} from '../../view/timeline-window';
 import type { UnifiedQuery } from '../../view/unified-query';
 import { UnifiedQueryTransformer } from '../../view/unified-query-transformer';
+import { setThumbnailDimensionsStyle } from '../thumbnail/dimensions';
 import { resolveThumbnailStyle } from '../thumbnail/resolve-style';
 import {
   canMediaBeShownAsTimelineItem,
@@ -64,6 +74,48 @@ export interface TimelineControllerOptions {
 }
 
 const TIMELINE_TARGET_BAR_ID = 'target_bar';
+
+// vis-timeline labels its axis with moment.js, in English and with fixed
+// 12/24-hour strings. These label functions use the card's own formatting
+// instead, so the axis follows the user's language and 12/24-hour setting. A
+// label function must cover every scale the axis reaches: `millisecond` up to
+// `day`, as `zoomMax` keeps the window within a day.
+const formatMinorLabel = (date: Date, scale: string): string => {
+  switch (scale) {
+    case 'millisecond':
+      return String(date.getMilliseconds()).padStart(3, '0');
+    case 'second':
+      return String(date.getSeconds());
+    case 'minute':
+    case 'hour':
+      return formatTime(date);
+    default:
+      return formatShortDate(date, new Date());
+  }
+};
+
+const formatMajorLabel = (date: Date, scale: string): string => {
+  switch (scale) {
+    case 'millisecond':
+      return formatTime(date, { seconds: true });
+    case 'second':
+      return formatDateTime(date);
+    case 'minute':
+    case 'hour':
+      return formatShortDate(date, new Date());
+    default:
+      return formatMonth(date);
+  }
+};
+
+// vis-timeline's TypeScript types say it calls these functions with a `Date`,
+// but it actually passes a moment.js object, which lacks `Date` methods such as
+// `getSeconds()`. Each function therefore makes a real `Date` from the object's
+// timestamp.
+const TIMELINE_FORMAT: TimelineFormatOption = {
+  minorLabels: (date, scale) => formatMinorLabel(new Date(date.valueOf()), scale),
+  majorLabels: (date, scale) => formatMajorLabel(new Date(date.valueOf()), scale),
+};
 
 export class TimelineController {
   private _host: LitElement;
@@ -120,11 +172,15 @@ export class TimelineController {
   }
 
   /**
-   * Extract the "shape" of a query - a clone without time ranges.
-   * Shape determines timeline structure (groups).
+   * Get the "shape" of a query: what it asks for (which cameras, folders and
+   * kinds of media), without when (its time range) or how much (its span). The
+   * timeline draws one group per camera or folder in the shape, and fetches
+   * media for whatever time it shows by adding that time to the shape. The
+   * span is omitted to ensure that the fetch gets all the media in that time,
+   * not just one page worth.
    */
   private _getQueryShape(query: UnifiedQuery): UnifiedQuery {
-    return UnifiedQueryTransformer.stripTimeRange(query);
+    return UnifiedQueryTransformer.stripTimeRangeAndSpan(query);
   }
 
   private _hasSameShape(a?: UnifiedQuery | null, b?: UnifiedQuery | null): boolean {
@@ -172,14 +228,7 @@ export class TimelineController {
     }
 
     if (this._thumbnailConfig !== (options.thumbnailConfig ?? null)) {
-      if (options.thumbnailConfig) {
-        this._host.style.setProperty(
-          '--advanced-camera-card-thumbnail-size',
-          `${options?.thumbnailConfig.size}px`,
-        );
-      } else {
-        this._host.style.removeProperty('--advanced-camera-card-thumbnail-size');
-      }
+      setThumbnailDimensionsStyle(this._host, options.thumbnailConfig ?? null);
     }
 
     if (this._timelineConfig !== (options.timelineConfig ?? null)) {
@@ -212,20 +261,14 @@ export class TimelineController {
   public handleThumbnailDataRequest = (request: ThumbnailDataRequestEvent): void => {
     const itemID = request.detail.item;
     const media = this._source?.dataset.get(itemID)?.media;
-    const cameraConfig = media
-      ? this._cameraManagerEpoch?.manager
-          .getStore()
-          .getCameraForMedia(media)
-          ?.getConfig()
-      : undefined;
 
     request.detail.hass = this._hass ?? undefined;
-    request.detail.cameraConfig = cameraConfig;
     request.detail.cameraManagerEpoch = this._cameraManagerEpoch ?? undefined;
     request.detail.viewItemManager = this._viewItemManager ?? undefined;
     request.detail.media = media;
     request.detail.viewManagerEpoch = this._viewManagerEpoch ?? undefined;
     request.detail.size = this._thumbnailConfig?.size;
+    request.detail.aspectRatio = this._thumbnailConfig?.aspect_ratio;
   };
 
   public getEffectivePanMode(): TimelinePanMode {
@@ -341,7 +384,7 @@ export class TimelineController {
         markerProportion < 0.25 ? 'right' : markerProportion > 0.75 ? 'left' : 'center',
       );
       this._timeline?.setCustomTimeMarker?.(
-        formatDateAndTime(targetTime, true),
+        formatDateTime(targetTime, { seconds: true }),
         TIMELINE_TARGET_BAR_ID,
       );
     } else {
@@ -514,9 +557,7 @@ export class TimelineController {
       this._timeline
     ) {
       const query = this._source.buildRecordingsWindowedQuery(
-        convertRangeToCacheFriendlyTimes(
-          this._getPrefetchWindow(this._timeline.getWindow()),
-        ),
+        getTimelineQueryRange(this._timeline.getWindow()),
       );
       if (query) {
         await this._viewManagerEpoch?.manager.setViewByParametersWithExistingQuery({
@@ -623,31 +664,13 @@ export class TimelineController {
   }
 
   /**
-   * Get a broader prefetch window from a start and end basis.
-   * @param window The window to broaden.
-   * @returns A broader timeline.
-   */
-  private _getPrefetchWindow(window: TimelineWindow): TimelineWindow {
-    const delta = differenceInSeconds(window.end, window.start);
-    return {
-      start: sub(window.start, { seconds: delta }),
-      end: add(window.end, { seconds: delta }),
-    };
-  }
-
-  /**
    * Apply a cache-friendly prefetch window to all media queries.
    */
   private _applyWindowToQuery(
     query: UnifiedQuery,
     window: TimelineWindow,
   ): UnifiedQuery {
-    const prefetchWindow = this._getPrefetchWindow(window);
-    const cacheFriendlyWindow = convertRangeToCacheFriendlyTimes(prefetchWindow);
-    return UnifiedQueryTransformer.rebuildQuery(query, {
-      start: cacheFriendlyWindow.start,
-      end: cacheFriendlyWindow.end,
-    });
+    return UnifiedQueryTransformer.rebuildQuery(query, getTimelineQueryRange(window));
   }
 
   private _timelineRangeChangedHandler = async (properties: {
@@ -670,7 +693,7 @@ export class TimelineController {
       return;
     }
 
-    await this._source?.refresh(this._getPrefetchWindow(properties));
+    await this._source?.refresh(getTimelinePrefetchWindow(properties));
 
     if (!view.query) {
       return;
@@ -758,7 +781,7 @@ export class TimelineController {
         desiredWindow = perfectMediaWindow;
       }
     }
-    const prefetchedWindow = this._getPrefetchWindow(desiredWindow);
+    const prefetchedWindow = getTimelinePrefetchWindow(desiredWindow);
 
     if (!this._pointerHeld && view.query) {
       // Don't fetch any data or touch the timeline in any way if the user is
@@ -824,6 +847,7 @@ export class TimelineController {
 
     if (
       !this._mini &&
+      !view.context?.loading?.query &&
       freshMediaQuery &&
       !this._alreadyHasAcceptableMediaQuery(freshMediaQuery)
     ) {
@@ -928,22 +952,6 @@ export class TimelineController {
     return { start: start, end: end };
   }
 
-  private _getDateTimeFormat(): TimelineFormatOption {
-    const format24Hour = !!this._timelineConfig?.format?.['24h'];
-
-    // See: https://visjs.github.io/vis-timeline/docs/timeline/#Configuration_Options
-    return {
-      minorLabels: {
-        minute: format24Hour ? 'HH:mm' : 'h:mm A',
-        hour: format24Hour ? 'HH:mm' : 'h:mm A',
-      },
-      majorLabels: {
-        millisecond: format24Hour ? 'HH:mm:ss' : 'h:mm:ss A',
-        second: format24Hour ? 'D MMMM HH:mm' : 'D MMMM h:mm A',
-      },
-    };
-  }
-
   private _canCluster(first: TimelineItem, second: TimelineItem): boolean {
     const selectedIDs = this._getAllSelectedMediaIDsFromView();
     const firstMedia = (<AdvancedCameraCardTimelineItem>first).media;
@@ -1020,7 +1028,7 @@ export class TimelineController {
         overflowMethod: 'cap',
         template: this._getTooltip.bind(this),
       },
-      format: this._getDateTimeFormat(),
+      format: TIMELINE_FORMAT,
       xss: {
         disabled: false,
         filterOptions: {

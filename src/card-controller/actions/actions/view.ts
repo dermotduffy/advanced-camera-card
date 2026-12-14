@@ -15,11 +15,7 @@ export class ViewAction extends AdvancedCameraCardAction<
       params: {
         view: action.advanced_camera_card_action,
       },
-      ...(action.folder && {
-        queryExecutorOptions: {
-          folder: action.folder,
-        },
-      }),
+      ...(action.folder && { folder: action.folder }),
     });
   }
 }

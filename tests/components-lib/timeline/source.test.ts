@@ -35,6 +35,7 @@ import {
 } from '../../../src/components-lib/timeline/source';
 import type { ConditionStateManagerReadonlyInterface } from '../../../src/condition-trigger/conditions/types';
 import { QuerySource } from '../../../src/query-source';
+import { convertRangeToCacheFriendlyTimes } from '../../../src/utils/date/range-to-cache-friendly';
 import { ViewMediaType } from '../../../src/view/item';
 import { UnifiedQuery, type QueryNode } from '../../../src/view/unified-query';
 import { createCameraManager, createStore } from '../../camera-manager/test-utils';
@@ -551,6 +552,12 @@ describe('TimelineDataSource', () => {
 
           await source.refresh(window);
 
+          expect(foldersManager.expandFolder).toHaveBeenCalledWith(
+            { ...folderQueryNode, ...convertRangeToCacheFriendlyTimes(window) },
+            undefined,
+            { allowCached: undefined },
+          );
+
           expect(source.dataset.length).toBe(1);
 
           expect(source.dataset.get('TEST_MEDIA_ID')).toEqual({
@@ -1064,7 +1071,7 @@ describe('TimelineDataSource', () => {
       expect(source.dataset.length).toBe(0);
     });
 
-    it('should not rewrite when item is not found', () => {
+    it('should keep the item when it is found', () => {
       const source = createSource(
         createTestCameraManager(),
         mock<FoldersManager>(),

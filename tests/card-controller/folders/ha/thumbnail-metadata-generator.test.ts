@@ -340,25 +340,4 @@ describe('ThumbnailMetadataGenerator.removeThumbnailsOfOtherMedia', () => {
 
     expect(generator.removeThumbnailsOfOtherMedia([clip])).toEqual([clip]);
   });
-
-  it('should remove a thumbnail that is in a different folder to its media', () => {
-    const generator = new ThumbnailMetadataGenerator(mock<TemplateRenderer>());
-    const clip = createRichBrowseMedia({
-      title: 'clip.mp4',
-      media_content_id: 'media-source://videos/clip.mp4',
-      _metadata: {
-        thumbnailOverride: 'media-source://thumbs/clip.jpg',
-      },
-    });
-    const image = createRichBrowseMedia({
-      title: 'clip.jpg',
-      media_class: 'image',
-      media_content_id: 'media-source://thumbs/clip.jpg',
-      _metadata: {
-        thumbnailOverride: 'media-source://thumbs/clip.jpg',
-      },
-    });
-
-    expect(generator.removeThumbnailsOfOtherMedia([clip, image])).toEqual([clip]);
-  });
 });

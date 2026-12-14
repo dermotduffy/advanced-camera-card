@@ -1,7 +1,6 @@
 import type { HASSManagerReadonlyInterface } from '../card-controller/hass/types';
 import type { CameraConfig } from '../config/schema/cameras';
 import type { EntityRegistryManager } from '../ha/registry/entity/types';
-import type { ResolvedMediaCache } from '../ha/resolved-media';
 import type { HomeAssistant } from '../ha/types';
 import { allPromises } from '../utils/basic';
 import { getCameraID } from '../utils/camera';
@@ -14,7 +13,6 @@ import type { CameraEventCallback, Engine } from './types';
 export interface CameraFactoryOptions {
   hassManager: HASSManagerReadonlyInterface;
   entityRegistryManager: EntityRegistryManager;
-  resolvedMediaCache: ResolvedMediaCache;
   eventCallback?: CameraEventCallback;
 }
 
@@ -97,7 +95,6 @@ export class CameraFactory {
           (await this._engineFactory.createEngine(engineType, {
             eventCallback: this._options.eventCallback,
             hassManager: this._options.hassManager,
-            resolvedMediaCache: this._options.resolvedMediaCache,
           }))
         : null;
       if (!engine || !engineType) {

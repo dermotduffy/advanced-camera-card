@@ -2,6 +2,7 @@ import type { LitElement, ReactiveController } from 'lit';
 import { throttle } from 'lodash-es';
 
 import type { GalleryExtendEvent } from '../../components/gallery/types';
+import { getLayoutSize } from '../../utils/basic';
 import { fireAdvancedCameraCardEvent } from '../../utils/fire-advanced-camera-card-event';
 import { scrollIntoView } from '../../utils/scroll';
 import { sleep } from '../../utils/sleep';
@@ -9,6 +10,18 @@ import { sleep } from '../../utils/sleep';
 const GALLERY_MIN_EXTENSION_SECONDS = 0.5;
 
 export type GalleryColumnCountRoundMethod = 'ceil' | 'floor';
+
+type GalleryExtendDirection = 'up' | 'down';
+
+// An item the controller keeps in view as newer items load above it.
+interface GalleryAnchor {
+  element: Element;
+
+  // The distance in pixels from the top of the gallery's contents (not just the
+  // visible part) to the top of the element, which changes only when the
+  // contents above the element grow or shrink.
+  top: number;
+}
 
 interface GalleryCoreOptions {
   columnWidth?: number;
@@ -28,7 +41,7 @@ export class GalleryCoreController implements ReactiveController {
 
   // Wheel / touch events may be voluminous, throttle extension calls.
   private _throttledExtendUp = throttle(
-    this._extendUp.bind(this),
+    () => this._extend('up'),
     GALLERY_MIN_EXTENSION_SECONDS * 1000,
     {
       leading: true,
@@ -36,33 +49,50 @@ export class GalleryCoreController implements ReactiveController {
     },
   );
 
+  // The directions with an extension in flight, so that neither starts again
+  // before it finishes.
+  private _extending = new Set<GalleryExtendDirection>();
+
   private _getSlot: () => HTMLSlotElement | null;
-  private _getSentintelBottom: () => HTMLElement | null;
-  private _showLoaderTop: (show: boolean) => void;
-  private _showSentinelBottom: (show: boolean) => void;
+  private _getSentinelBottom: () => HTMLElement | null;
+  private _getSpacer: () => HTMLElement | null;
+  private _showLoader: Record<GalleryExtendDirection, (show: boolean) => void>;
 
   private _wasEverNonEmpty = false;
+
+  // The first item, set only while newer items load. Anchors scrolling.
+  private _anchor: GalleryAnchor | null = null;
+
+  private _columnCount = 1;
+
+  // The element the controller keeps in the first column (e.g. a media or folder
+  // thumbnail).
+  private _firstColumnElement: Element | null = null;
 
   constructor(
     host: LitElement,
     getSlot: () => HTMLSlotElement | null,
     getSentinelBottom: () => HTMLElement | null,
+    getSpacer: () => HTMLElement | null,
     showLoaderTopCallback: (show: boolean) => void,
-    showSentinelBottomCallback: (show: boolean) => void,
+    showLoaderBottomCallback: (show: boolean) => void,
   ) {
     this._host = host;
     this._host.addController(this);
 
     this._getSlot = getSlot;
-    this._getSentintelBottom = getSentinelBottom;
-    this._showLoaderTop = showLoaderTopCallback;
-    this._showSentinelBottom = showSentinelBottomCallback;
+    this._getSentinelBottom = getSentinelBottom;
+    this._getSpacer = getSpacer;
+    this._showLoader = {
+      up: showLoaderTopCallback,
+      down: showLoaderBottomCallback,
+    };
 
     this._resizeObserver = new ResizeObserver(() => this._setColumnCount());
     this._intersectionObserver = new IntersectionObserver(
       async (entries: IntersectionObserverEntry[]): Promise<void> => {
         if (entries.some((entry) => entry.isIntersecting)) {
-          await this._extendDown();
+          await this._extend('down');
         }
       },
     );
@@ -105,7 +135,7 @@ export class GalleryCoreController implements ReactiveController {
   }
 
   public hostUpdated(): void {
-    const sentinel = this._getSentintelBottom();
+    const sentinel = this._getSentinelBottom();
 
     // Avoid redundant observer disconnect/reconnect on every Lit update cycle
     // when the sentinel element hasn't changed.
@@ -134,6 +164,33 @@ export class GalleryCoreController implements ReactiveController {
       '--advanced-camera-card-gallery-columns',
       String(columns),
     );
+    this._columnCount = columns;
+    this._updateSpacer();
+  }
+
+  // Keep existing items in their columns as newer items load above them, by
+  // spanning the spacer over enough cells to keep the same item in the first
+  // column.
+  private _updateSpacer(): void {
+    const items = this._getSlot()?.assignedElements() ?? [];
+    let itemsBefore = items.findIndex((item) => item === this._firstColumnElement);
+
+    if (itemsBefore < 0) {
+      // The element kept in the first column is gone (e.g. a new query replaced
+      // the contents) or not yet set, so the controller (re-)stores the new first
+      // element.
+      this._firstColumnElement = items[0] ?? null;
+      itemsBefore = 0;
+    }
+
+    const remainder = itemsBefore % this._columnCount;
+    const span = remainder ? this._columnCount - remainder : 0;
+
+    const spacer = this._getSpacer();
+    if (spacer) {
+      spacer.hidden = !span;
+      spacer.style.gridColumn = `span ${span}`;
+    }
   }
 
   private _touchStartHandler = (ev: TouchEvent): void => {
@@ -165,18 +222,28 @@ export class GalleryCoreController implements ReactiveController {
     }
   };
 
-  private async _extendUp(): Promise<void> {
-    if (!this._options?.extendUp) {
+  private _canExtend(direction: GalleryExtendDirection): boolean {
+    return !!(direction === 'up' ? this._options?.extendUp : this._options?.extendDown);
+  }
+
+  private async _extend(direction: GalleryExtendDirection): Promise<void> {
+    if (!this._canExtend(direction) || this._extending.has(direction)) {
       return;
     }
 
-    this._showLoaderTop(true);
+    this._extending.add(direction);
+    this._showLoader[direction](true);
+
+    if (direction === 'up') {
+      await this._host.updateComplete;
+      this._anchor = this._getAnchor();
+    }
 
     const start = new Date();
-    await this._waitForExtend('up');
+    await this._waitForExtend(direction);
     const delta = new Date().getTime() - start.getTime();
 
-    if (delta < GALLERY_MIN_EXTENSION_SECONDS * 1000) {
+    if (direction === 'up' && delta < GALLERY_MIN_EXTENSION_SECONDS * 1000) {
       // Hidden gem: "legitimate" (?!) use of sleep() :-) These calls can return
       // very quickly even with caching disabled since the time window
       // constraints on the query will usually be very narrow and the backend
@@ -186,28 +253,66 @@ export class GalleryCoreController implements ReactiveController {
       // visual feedback to the user that lasts long enough they can 'feel' the
       // fetch has happened.
       //
-      // This is only applied on the 'up' extend since the 'down' extend may be
-      // called multiple times for large card sizes (e.g. fullscreen) where a
-      // delay is not desirable.
+      // Downwards extensions are not paused, so that a gallery that is not yet
+      // full can extend again without undue delay.
       await sleep(GALLERY_MIN_EXTENSION_SECONDS - delta / 1000);
     }
-    this._showLoaderTop(false);
-  }
 
-  private async _extendDown(): Promise<void> {
-    if (!this._options?.extendDown) {
-      return;
+    this._showLoader[direction](false);
+
+    if (direction === 'up') {
+      await this._host.updateComplete;
+      this._adjustScrollToMaintainAnchor();
+      this._anchor = null;
     }
 
-    this._showSentinelBottom(false);
-
-    await this._waitForExtend('down');
-
-    // Sentinel will be re-shown next time the contents changes, see:
-    // updateContents() .
+    this._extending.delete(direction);
   }
 
-  private async _waitForExtend(direction: 'up' | 'down'): Promise<void> {
+  private _getAnchor(): GalleryAnchor | null {
+    // Anchor on the first item in the default slot, not the folder's 'Up' item
+    // (in its own slot), which stays above newer items and so never moves.
+    const element = this._getSlot()?.assignedElements()[0];
+    return element ? { element, top: this._getContentTop(element) } : null;
+  }
+
+  private _getContentTop(element: Element): number {
+    return (
+      // The element's distance below the top of the gallery's visible part.
+      element.getBoundingClientRect().top -
+      this._host.getBoundingClientRect().top +
+      // The height of the contents scrolled out of view above that part.
+      this._host.scrollTop
+    );
+  }
+
+  // Scroll by as much as the contents above the anchor grew or shrank.
+  private _adjustScrollToMaintainAnchor(): void {
+    if (!this._anchor?.element.isConnected) {
+      return;
+    }
+    // Where the anchor sits in the contents now.
+    const top = this._getContentTop(this._anchor.element);
+
+    // Scroll by as far as the anchor moved, so it stays where the user sees it.
+    this._host.scrollTop += top - this._anchor.top;
+
+    // Measure the next move from where the anchor sits now.
+    this._anchor.top = top;
+  }
+
+  // The observer reports the sentinel only when it comes into view, so the
+  // sentinel is observed afresh to learn whether it is still in view after the
+  // contents change (e.g. a page that ends above the bottom of the gallery).
+  private _reobserveSentinelBottom(): void {
+    const sentinel = this._getSentinelBottom();
+    if (sentinel) {
+      this._intersectionObserver.unobserve(sentinel);
+      this._intersectionObserver.observe(sentinel);
+    }
+  }
+
+  private async _waitForExtend(direction: GalleryExtendDirection): Promise<void> {
     await new Promise<void>((resolve) => {
       fireAdvancedCameraCardEvent<GalleryExtendEvent>(
         this._host,
@@ -223,33 +328,35 @@ export class GalleryCoreController implements ReactiveController {
 
   public updateContents(): void {
     const slot = this._getSlot();
-
     if (!slot) {
       return;
     }
+
+    this._updateSpacer();
+
+    // New items draw themselves only *after* the slot changes, so the
+    // controller measures them in the *next* frame.
+    window.requestAnimationFrame(() => this._adjustScrollToMaintainAnchor());
 
     const contents = slot
       .assignedElements()
       .filter((element) => element instanceof HTMLElement);
 
-    const firstSelected = contents.find(
-      (element) => element.getAttribute('selected') !== null,
+    const scrollTarget = contents.find((element) =>
+      element.hasAttribute('data-scroll-target'),
     );
     if (contents.length) {
-      if (!this._wasEverNonEmpty && firstSelected) {
-        // As a special case, if this is the first setting of the slot contents,
-        // the gallery is scrolled to the selected element (if any). This is
-        // only done on the first setting, as subsequent gallery extensions
-        // should not cause the gallery to rescroll to the item that happens to
-        // be selected.
+      if (!this._wasEverNonEmpty && scrollTarget) {
+        // The controller scrolls to the `data-scroll-target` element on the
+        // first contents only, so that later extensions do not scroll back to it.
         // See: https://github.com/dermotduffy/advanced-camera-card/issues/885
         //
         // Centering a thumbnail that is taller than the gallery would put its
         // top above the top of the view.
         const fitsInGallery =
-          firstSelected.getBoundingClientRect().height <= this._host.clientHeight;
+          getLayoutSize(scrollTarget).height <= this._host.clientHeight;
 
-        scrollIntoView(firstSelected, {
+        scrollIntoView(scrollTarget, {
           boundary: this._host,
           block: fitsInGallery ? 'center' : 'start',
         });
@@ -258,8 +365,8 @@ export class GalleryCoreController implements ReactiveController {
       this._wasEverNonEmpty = true;
     }
 
-    // Always render the bottom sentinel when the contents changes, in order to allow
-    // the gallery to be extended downwards.
-    this._showSentinelBottom(true);
+    // New contents may leave the bottom of the gallery still in view, in which
+    // case the gallery is extended further.
+    this._reobserveSentinelBottom();
   }
 }

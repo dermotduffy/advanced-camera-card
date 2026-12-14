@@ -8,6 +8,7 @@ import { PTZMovementType } from '../../../../src/types';
 import { createCameraManager, createStore } from '../../../camera-manager/test-utils';
 import { createCameraConfig } from '../../../config/test-utils';
 import { createCardAPI } from '../../../test-utils';
+import { createPromiseWithResolvers } from '../../../utils/test-utils';
 import { createView } from '../../../view/test-utils';
 
 describe('should handle ptz action', () => {
@@ -596,18 +597,15 @@ describe('should handle ptz action', () => {
 
       // Emulate the stop being called while the action is running, but before
       // the *next* timer is scheduled.
-      let resolve: () => void = () => {};
-      const promise: Promise<void> = new Promise((_resolve) => {
-        resolve = _resolve;
-      });
-      vi.mocked(cameraManager.executePTZAction).mockReturnValueOnce(promise);
+      const execution = createPromiseWithResolvers();
+      vi.mocked(cameraManager.executePTZAction).mockReturnValueOnce(execution.promise);
 
       await vi.runOnlyPendingTimersAsync();
       expect(api.getCameraManager().executePTZAction).toHaveBeenCalledTimes(3);
 
       action.stop();
 
-      resolve();
+      execution.resolve();
       await vi.runOnlyPendingTimersAsync();
 
       // There should be no additional calls.

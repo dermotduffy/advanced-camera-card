@@ -1,0 +1,95 @@
+default_config:
+
+homeassistant:
+  # The host's time zone (same as the browser).
+  time_zone: !env_var TZ UTC
+
+  auth_providers:
+    # Home Assistant lets any client that reaches it sign in as the only user,
+    # without a password: the test browser shares this container's network
+    # (loopback), and the dev container and `setup` are on the sandbox's network
+    # (private addresses). The sandbox publishes no port, so nothing else can
+    # reach it.
+    - type: trusted_networks
+      trusted_networks:
+        - 127.0.0.1
+        - ::1
+        - 10.0.0.0/8
+        - 172.16.0.0/12
+        - 192.168.0.0/16
+        - fd00::/8
+      allow_bypass_login: true
+
+    # Onboarding creates the user through this provider.
+    - type: homeassistant
+
+# Camera entities for the `ha` and `image` providers.
+camera:
+  - platform: ffmpeg
+    name: Test Signal
+    input: rtsp://go2rtc:8554/test_signal
+
+  - platform: ffmpeg
+    name: Parking Lot
+    input: rtsp://go2rtc:8554/parking_lot
+
+  # Home Assistant offers WebRTC only for stream URLs whose scheme go2rtc
+  # supports, so FFmpeg's `async:` prefix leaves this camera with HLS only.
+  - platform: ffmpeg
+    name: Test Signal HLS
+    input: 'async:http://go2rtc:1984/api/stream.ts?src=test_signal'
+
+# Each template light keeps its state in an `input_boolean` helper, since the
+# sandbox has no real lights.
+input_boolean:
+  parking_lot_lights:
+  stairwell_lamp:
+  stairwell_lights:
+
+input_button:
+  doorbell:
+
+template:
+  # Simulate a doorbells event on each press of its button.
+  - triggers:
+      - trigger: state
+        entity_id: input_button.doorbell
+    event:
+      - name: Doorbell
+        device_class: doorbell
+        event_type: ring
+        event_types: "{{ ['ring'] }}"
+
+  - light:
+      - name: Parking Lot Lights
+        state: "{{ is_state('input_boolean.parking_lot_lights', 'on') }}"
+        turn_on:
+          action: input_boolean.turn_on
+          target:
+            entity_id: input_boolean.parking_lot_lights
+        turn_off:
+          action: input_boolean.turn_off
+          target:
+            entity_id: input_boolean.parking_lot_lights
+
+      - name: Stairwell Lamp
+        state: "{{ is_state('input_boolean.stairwell_lamp', 'on') }}"
+        turn_on:
+          action: input_boolean.turn_on
+          target:
+            entity_id: input_boolean.stairwell_lamp
+        turn_off:
+          action: input_boolean.turn_off
+          target:
+            entity_id: input_boolean.stairwell_lamp
+
+      - name: Stairwell Lights
+        state: "{{ is_state('input_boolean.stairwell_lights', 'on') }}"
+        turn_on:
+          action: input_boolean.turn_on
+          target:
+            entity_id: input_boolean.stairwell_lights
+        turn_off:
+          action: input_boolean.turn_off
+          target:
+            entity_id: input_boolean.stairwell_lights

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { MJPEGStreamSource } from '../../../../../../src/components-lib/live/providers/go2rtc-experimental/sources/mjpeg';
 import type {
@@ -6,6 +6,7 @@ import type {
   StreamSourceContext,
 } from '../../../../../../src/components-lib/live/providers/go2rtc-experimental/types';
 import { flushPromises } from '../../../../../test-utils';
+import { createPromiseWithResolvers } from '../../../../../utils/test-utils';
 import { FakeStreamSourceChannel } from '../test-utils';
 
 // @vitest-environment jsdom
@@ -22,6 +23,9 @@ describe('MJPEGStreamSource', () => {
       callbacks: { loadedCallback, failedCallback },
     };
     const source = new MJPEGStreamSource(context);
+
+    // The source's timer awaiting the first frame outlives this test file.
+    onTestFinished(() => source.stop());
 
     return { channel, failedCallback, loadedCallback, showFrame, source };
   };
@@ -60,19 +64,15 @@ describe('MJPEGStreamSource', () => {
 
   it('should not report loaded when stopped before the first frame decodes', async () => {
     const { source, channel, loadedCallback, showFrame } = setup();
-    let resolveDecode: () => void = () => {};
-    showFrame.mockReturnValue(
-      new Promise<void>((resolve) => {
-        resolveDecode = resolve;
-      }),
-    );
+    const decode = createPromiseWithResolvers();
+    showFrame.mockReturnValue(decode.promise);
     source.start();
     channel.binaryCallback?.(frame());
 
     // Stop before the frame's decode resolves; the deferred loaded report must
     // then be dropped.
     source.stop();
-    resolveDecode();
+    decode.resolve();
     await flushPromises();
 
     expect(loadedCallback).not.toHaveBeenCalled();

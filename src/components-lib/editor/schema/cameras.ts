@@ -5,6 +5,7 @@ import type {
 } from '../../../ha/types';
 import { localize } from '../../../localize/localize';
 import { capabilityKeys } from '../../../types';
+import { createAspectRatioField } from './common/aspect-ratio';
 import { createGrid } from './common/grid';
 import { getImageFieldsSchema } from './common/image';
 import { getProxySchema } from './common/proxy';
@@ -211,7 +212,7 @@ export const getCameraSchema = (options: CameraSchemaOptions): HAFormSchema[] =>
       icon: 'mdi:aspect-ratio',
       schema: [
         createGrid([
-          { name: 'aspect_ratio', selector: { text: {} } },
+          createAspectRatioField(),
           {
             name: 'rotation',
             selector: createSelectSelector([
@@ -366,7 +367,14 @@ export const getCameraSchema = (options: CameraSchemaOptions): HAFormSchema[] =>
           type: 'expandable',
           title: localize('config.cameras.image.editor_label'),
           icon: 'mdi:image',
-          schema: getImageFieldsSchema(),
+          schema: [
+            ...getImageFieldsSchema(),
+            {
+              name: 'preserve_frame_seconds',
+              label: localize('config.cameras.image.preserve_frame_seconds'),
+              selector: createNumberSelector(),
+            },
+          ],
         },
         {
           name: 'webrtc_card',

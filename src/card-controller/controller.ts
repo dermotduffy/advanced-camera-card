@@ -6,8 +6,8 @@ import { DeviceRegistryManager } from '../ha/registry/device';
 import { DeviceCache } from '../ha/registry/device/types';
 import { EntityRegistryManagerLive } from '../ha/registry/entity';
 import { EntityCache, type EntityRegistryManager } from '../ha/registry/entity/types';
-import { ResolvedMediaCache } from '../ha/resolved-media';
 import type { LovelaceCardEditor } from '../ha/types';
+import { getDiagnostics, type Diagnostics } from '../utils/diagnostics';
 import { ActionsManager } from './actions/actions-manager';
 import { AutomationsManager } from './automations-manager';
 import { CallManager } from './call/manager';
@@ -37,6 +37,7 @@ import { MediaPlayerManager } from './media-player-manager';
 import { MicrophoneManager } from './microphone-manager';
 import { NotificationManager } from './notification-manager';
 import { PIPManager } from './pip-manager';
+import { PreservedFrameManager } from './preserved-frame-manager';
 import { QueryStringManager } from './query-string-manager';
 import { StatusBarItemManager } from './status-bar-item-manager';
 import { StyleManager } from './style-manager';
@@ -65,6 +66,7 @@ import type {
   CardMicrophoneAPI,
   CardNotificationAPI,
   CardPIPAPI,
+  CardPreservedFrameAPI,
   CardQueryStringAPI,
   CardStyleAPI,
   CardViewAPI,
@@ -96,6 +98,7 @@ export class CardController
     CardMediaPlayerAPI,
     CardMicrophoneAPI,
     CardNotificationAPI,
+    CardPreservedFrameAPI,
     CardQueryStringAPI,
     CardStyleAPI,
     CardCameraTriggersAPI,
@@ -109,7 +112,6 @@ export class CardController
   // be created first).
   private _deviceRegistryManager = new DeviceRegistryManager(new DeviceCache());
   private _entityRegistryManager = new EntityRegistryManagerLive(new EntityCache());
-  private _resolvedMediaCache = new ResolvedMediaCache();
   private _templateManager = new TemplateManager();
 
   private _actionsManager = new ActionsManager(this);
@@ -134,6 +136,7 @@ export class CardController
   private _microphoneManager = new MicrophoneManager(this);
   private _notificationManager = new NotificationManager(this);
   private _pipManager = new PIPManager(this);
+  private _preservedFrameManager = new PreservedFrameManager(this);
   private _issueManager: IssueManager;
   private _queryStringManager = new QueryStringManager(this);
   private _statusBarItemManager = new StatusBarItemManager(this);
@@ -227,6 +230,16 @@ export class CardController
     return this._deviceRegistryManager;
   }
 
+  public async getDiagnostics(): Promise<Diagnostics> {
+    return await getDiagnostics({
+      hass: this._hassManager.getHASS() ?? undefined,
+      deviceRegistryManager: this._deviceRegistryManager,
+      rawConfig: this._configManager.getRawConfig() ?? undefined,
+      issues: this._issueManager.getStateManager().getIssuePresence(),
+      microphoneDiagnostics: this._microphoneManager.getDiagnostics() ?? undefined,
+    });
+  }
+
   public getEffectsManager(): EffectsManager {
     return this._effectsManager;
   }
@@ -290,16 +303,16 @@ export class CardController
     return this._pipManager;
   }
 
+  public getPreservedFrameManager(): PreservedFrameManager {
+    return this._preservedFrameManager;
+  }
+
   public getIssueManager(): IssueManager {
     return this._issueManager;
   }
 
   public getQueryStringManager(): QueryStringManager {
     return this._queryStringManager;
-  }
-
-  public getResolvedMediaCache(): ResolvedMediaCache {
-    return this._resolvedMediaCache;
   }
 
   public getStatusBarItemManager(): StatusBarItemManager {

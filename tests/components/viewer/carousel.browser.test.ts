@@ -1,4 +1,4 @@
-import { assert, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { afterEach, assert, describe, expect, it, vi } from 'vitest';
 
 import { MEDIA_LOADING_TIMEOUT_SECONDS } from '../../../src/components-lib/media-load-watchdog-controller';
 import type { PartialAdvancedCameraCardConfig } from '../../../src/config/types';
@@ -9,6 +9,7 @@ import {
   EVENT_TIME_OLDER,
   mountCardWithFrigate,
 } from '../../browser/fake-frigate';
+import { CLIP_FIXTURE_FILENAME, createFixtureURL } from '../../browser/fixtures';
 import type { MountedCard } from '../../browser/mounted-card';
 import { createFailingMediaURL, useTestMedia } from '../../browser/test-media';
 import {
@@ -21,6 +22,7 @@ import {
   getThumbnails,
   waitForMediaViewerMedia,
   waitForThumbnails,
+  wheelNextPreviousMedia,
 } from '../../browser/test-utils';
 
 const EVENTS = [
@@ -31,6 +33,11 @@ const EVENTS = [
 // What the status bar calls a media failure, which is where the viewer shows
 // the issue: the media it cannot show is still on screen behind the carousel.
 const MEDIA_ISSUE_TITLE = 'Media unavailable';
+
+// The URLs Home Assistant hands out the first and second time it resolves the
+// same clip.
+const RESOLVED_CLIP_URL_1 = `${createFixtureURL(CLIP_FIXTURE_FILENAME)}?resolution=1`;
+const RESOLVED_CLIP_URL_2 = `${createFixtureURL(CLIP_FIXTURE_FILENAME)}?resolution=2`;
 
 // The thumbnail carousel sits in a drawer by default, which is harder to click.
 const CONFIG_THUMBNAILS_BELOW: PartialAdvancedCameraCardConfig = {
@@ -54,7 +61,7 @@ const mountViewer = async (
   });
 
   await waitForThumbnails(card, events.length);
-  await clickThumbnail(card.card, options?.thumbnail ?? 0);
+  await clickThumbnail(card, options?.thumbnail ?? 0);
   await card.events.waitForFirst('advanced-camera-card:media:loaded');
 
   return card;
@@ -65,6 +72,10 @@ const mountViewer = async (
 useTestMedia();
 
 describe('AdvancedCameraCardViewerCarousel', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('should play the clip that was opened', async () => {
     const card = await mountViewer();
 
@@ -96,6 +107,31 @@ describe('AdvancedCameraCardViewerCarousel', () => {
     expect(getSelectedThumbnail(card.card)).toBe(getThumbnails(card.card)[1]);
   });
 
+  it('should move between media with the mouse wheel', async () => {
+    // Opened on the older event, so there is a newer one to move on to. The
+    // status bar names the selected media by its label.
+    const card = await mountViewer(
+      [
+        createTestFrigateEvent('older', EVENT_TIME_OLDER, { label: 'car' }),
+        createTestFrigateEvent('newer', EVENT_TIME_NEWER, { label: 'person' }),
+      ],
+      { thumbnail: 1, config: { status_bar: { style: 'outside' } } },
+    );
+    const waitForStatusBar = async (label: string): Promise<void> => {
+      await card.waitForRender(
+        () => getStatusBarStrings(card.card).join(' ').includes(label) || null,
+        `the status bar naming ${label}`,
+      );
+    };
+    await waitForStatusBar('Car');
+
+    wheelNextPreviousMedia(card.card, 'next');
+    await waitForStatusBar('Person');
+
+    wheelNextPreviousMedia(card.card, 'previous');
+    await waitForStatusBar('Car');
+  });
+
   it('should resolve each media item only once', async () => {
     const { card, hass } = await mountCardWithFrigate(EVENTS, {
       view: { default: 'clips' },
@@ -108,7 +144,7 @@ describe('AdvancedCameraCardViewerCarousel', () => {
         .map((message) => String(message['media_content_id']));
 
     await waitForThumbnails(card, EVENTS.length);
-    await clickThumbnail(card.card, 1);
+    await clickThumbnail(card, 1);
     await waitForMediaViewerMedia(card, 'clip.webm?event=older');
 
     expect(resolvedContentIDs()).toEqual([
@@ -127,14 +163,127 @@ describe('AdvancedCameraCardViewerCarousel', () => {
     ]);
   });
 
+  it('should resolve media afresh when it is re-opened', async () => {
+    const { card, frigate } = await mountCardWithFrigate(EVENTS, {
+      view: { default: 'clips' },
+      // The clips button is hidden by default.
+      menu: { style: 'outside', buttons: { clips: { enabled: true } } },
+    });
+
+    frigate.setMediaURL('newer', 'clips', RESOLVED_CLIP_URL_1);
+
+    await waitForThumbnails(card, EVENTS.length);
+    await clickThumbnail(card, 0);
+    await waitForMediaViewerMedia(card, RESOLVED_CLIP_URL_1);
+    await card.clickControl('Clips gallery');
+    await waitForThumbnails(card, EVENTS.length);
+
+    // Home Assistant may revoke a URL it handed out before, so media opened
+    // again must resolve a fresh URL.
+    frigate.setMediaURL('newer', 'clips', RESOLVED_CLIP_URL_2);
+    await clickThumbnail(card, 0);
+
+    await waitForMediaViewerMedia(card, RESOLVED_CLIP_URL_2);
+  });
+
   it('should show the media selected in the thumbnail carousel', async () => {
     const card = await mountViewer(EVENTS, { config: CONFIG_THUMBNAILS_BELOW });
 
     // The viewer runs oldest first (gallery is the opposite). This is the oldest.
-    await clickThumbnail(card.card, 0);
+    await clickThumbnail(card, 0);
 
     await waitForMediaViewerMedia(card, 'clip.webm?event=older');
     expect(getSelectedThumbnail(card.card)).toBe(getThumbnails(card.card)[0]);
+  });
+
+  it('should draw the carousel thumbnails at the configured aspect ratio', async () => {
+    const card = await mountViewer(EVENTS, {
+      config: {
+        media_viewer: {
+          controls: {
+            thumbnails: {
+              mode: 'below',
+              size: 160,
+              aspect_ratio: [16, 9],
+              style: 'plain',
+            },
+          },
+        },
+      },
+    });
+
+    const rect = getThumbnails(card.card)[0].getBoundingClientRect();
+
+    expect(Math.abs(rect.width - 160)).toBeLessThanOrEqual(1);
+    expect(Math.abs(rect.height - 90)).toBeLessThanOrEqual(1);
+  });
+
+  it('should show a full size details panel beside a wide thumbnail', async () => {
+    const card = await mountViewer(EVENTS, {
+      config: {
+        media_viewer: {
+          controls: {
+            thumbnails: {
+              mode: 'right',
+              size: 100,
+              aspect_ratio: [16, 9],
+              style: 'panel',
+            },
+          },
+        },
+      },
+    });
+
+    const thumbnail = getThumbnails(card.card)[0];
+    const feature = deepQuery(thumbnail, 'advanced-camera-card-thumbnail-feature');
+    const panel = deepQuery(thumbnail, 'advanced-camera-card-thumbnail-details-panel');
+    const controls = deepQuery(thumbnail, 'advanced-camera-card-thumbnail-controls');
+    assert(feature);
+    assert(panel);
+    assert(controls);
+
+    // The row is as tall as `size` and the panel fills it, whereas the
+    // controls sit on a 56px tall image.
+    const featureRect = feature.getBoundingClientRect();
+    const controlsRect = controls.getBoundingClientRect();
+    expect(Math.abs(thumbnail.getBoundingClientRect().height - 100)).toBeLessThanOrEqual(
+      1,
+    );
+    expect(Math.abs(featureRect.height - 56.25)).toBeLessThanOrEqual(1);
+    expect(panel.getBoundingClientRect().height).toBeGreaterThan(featureRect.height);
+    expect(Math.abs(controlsRect.top - featureRect.top)).toBeLessThanOrEqual(1);
+    expect(Math.abs(controlsRect.height - featureRect.height)).toBeLessThanOrEqual(1);
+    expect(panel.getAttribute('tier')).toBe('standard');
+    expect(controls.getAttribute('tier')).toBe('compact');
+  });
+
+  it('should narrow the details panel row to fit a tall thumbnail', async () => {
+    const card = await mountViewer(EVENTS, {
+      config: {
+        media_viewer: {
+          controls: {
+            thumbnails: {
+              mode: 'right',
+              size: 100,
+              aspect_ratio: [9, 16],
+              style: 'panel',
+            },
+          },
+        },
+      },
+    });
+
+    const thumbnail = getThumbnails(card.card)[0];
+    const feature = deepQuery(thumbnail, 'advanced-camera-card-thumbnail-feature');
+    assert(feature);
+
+    // The image is 56.25px wide, and the panel beside it keeps its 150px.
+    const featureRect = feature.getBoundingClientRect();
+    expect(Math.abs(featureRect.width - 56.25)).toBeLessThanOrEqual(1);
+    expect(Math.abs(featureRect.height - 100)).toBeLessThanOrEqual(1);
+    expect(
+      Math.abs(thumbnail.getBoundingClientRect().width - 206.25),
+    ).toBeLessThanOrEqual(1);
   });
 
   it('should name the media being viewed in the status bar', async () => {
@@ -148,7 +297,7 @@ describe('AdvancedCameraCardViewerCarousel', () => {
 
     expect(getStatusBarStrings(card.card).join(' ')).toContain('Person');
 
-    await clickThumbnail(card.card, 0);
+    await clickThumbnail(card, 0);
     await waitForMediaViewerMedia(card, 'clip.webm?event=older');
 
     expect(getStatusBarStrings(card.card).join(' ')).toContain('Car');
@@ -183,9 +332,6 @@ describe('AdvancedCameraCardViewerCarousel', () => {
 
   it('should report media that cannot be loaded', async () => {
     vi.useFakeTimers();
-    onTestFinished(() => {
-      vi.useRealTimers();
-    });
 
     const { card, frigate } = await mountCardWithFrigate(EVENTS, {
       view: { default: 'clips' },
@@ -194,7 +340,7 @@ describe('AdvancedCameraCardViewerCarousel', () => {
     frigate.setMediaURL('newer', 'clips', createFailingMediaURL());
 
     await waitForThumbnails(card, EVENTS.length);
-    await clickThumbnail(card.card, 0);
+    await clickThumbnail(card, 0);
 
     // The card starts its load timer when the player is rendered, so waiting for
     // the player means the timer is running and the clock can be jumped.
@@ -212,9 +358,6 @@ describe('AdvancedCameraCardViewerCarousel', () => {
 
   it('should build a new player for a failed clip when the retry control is used', async () => {
     vi.useFakeTimers();
-    onTestFinished(() => {
-      vi.useRealTimers();
-    });
 
     const { card, frigate } = await mountCardWithFrigate(EVENTS, {
       // Automatic retries switched off, so the control below is the only one.
@@ -224,7 +367,7 @@ describe('AdvancedCameraCardViewerCarousel', () => {
     frigate.setMediaURL('newer', 'clips', createFailingMediaURL());
 
     await waitForThumbnails(card, EVENTS.length);
-    await clickThumbnail(card.card, 0);
+    await clickThumbnail(card, 0);
     const failedPlayer = await card.waitForSelector('video');
     await card.advanceSeconds(MEDIA_LOADING_TIMEOUT_SECONDS);
     await card.waitForRender(
@@ -242,6 +385,34 @@ describe('AdvancedCameraCardViewerCarousel', () => {
       const player = deepQuery(card.card, 'video');
       return player && player !== failedPlayer ? player : null;
     }, 'the clip player being rebuilt');
+  });
+
+  it('should resolve a failed clip afresh when the retry control is used', async () => {
+    vi.useFakeTimers();
+
+    const { card, frigate } = await mountCardWithFrigate(EVENTS, {
+      // Automatic retries switched off, so the control below is the only one.
+      view: { default: 'clips', issues: { retry_seconds: 0 } },
+      status_bar: { style: 'outside' },
+    });
+    frigate.setMediaURL('newer', 'clips', createFailingMediaURL());
+
+    await waitForThumbnails(card, EVENTS.length);
+    await clickThumbnail(card, 0);
+    await card.waitForSelector('video');
+    await card.advanceSeconds(MEDIA_LOADING_TIMEOUT_SECONDS);
+    await card.waitForRender(
+      () => getStatusBarItem(card.card, MEDIA_ISSUE_TITLE),
+      `the ${MEDIA_ISSUE_TITLE} issue being reported`,
+    );
+
+    // Home Assistant may revoke a URL it handed out before, so media opened
+    // again must resolve a fresh URL.
+    frigate.setMediaURL('newer', 'clips', RESOLVED_CLIP_URL_2);
+    await card.clickControl(MEDIA_ISSUE_TITLE);
+    await card.clickControl('Retry');
+
+    await waitForMediaViewerMedia(card, RESOLVED_CLIP_URL_2);
   });
 
   it('should return to the gallery from the viewer', async () => {

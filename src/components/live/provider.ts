@@ -15,6 +15,7 @@ import type { Camera } from '../../camera-manager/camera.js';
 import type { CameraLifecycleState } from '../../camera-manager/lifecycle.js';
 import type { StateWatcherSubscriptionInterface } from '../../card-controller/hass/state-watcher.js';
 import { MEDIA_UNAVAILABLE_REASONS } from '../../card-controller/issues/issues/media-unavailable.js';
+import type { PreservedFrameManager } from '../../card-controller/preserved-frame-manager.js';
 import { LazyLoadController } from '../../components-lib/lazy-load-controller.js';
 import { isAudioIntendedOnLoad } from '../../components-lib/live/audio-intent.js';
 import { getLifecycleNotification } from '../../components-lib/live/lifecycle-notification.js';
@@ -24,7 +25,11 @@ import {
 } from '../../components-lib/live/liveness/stream-liveness-controller.js';
 import { MediaLoadWatchdogController } from '../../components-lib/media-load-watchdog-controller.js';
 import { MediaLoadedInfoSinkController } from '../../components-lib/media-loaded-info-sink-controller.js';
-import type { PartialZoomSettings } from '../../components-lib/zoom/types.js';
+import { PreservedFrameCaptureController } from '../../components-lib/preserved-frame-capture-controller.js';
+import type {
+  PartialZoomSettings,
+  ZoomSettingsObserved,
+} from '../../components-lib/zoom/types.js';
 import type { LiveConfig } from '../../config/schema/live.js';
 import type { CardWideConfig } from '../../config/schema/types.js';
 import type { HomeAssistant } from '../../ha/types.js';
@@ -63,7 +68,8 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
   public stateWatcher?: StateWatcherSubscriptionInterface;
 
   // The BASE camera ID (camera property may be a substream)
-  @property({ attribute: false })
+  // Note: The end-to-end tests find a camera's provider by this attribute.
+  @property({ attribute: 'target-id', reflect: true })
   public targetID?: string;
 
   @property({ attribute: false })
@@ -78,7 +84,15 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
   public cardWideConfig?: CardWideConfig;
 
   @property({ attribute: false })
+  public preservedFrameManager?: PreservedFrameManager;
+
+  @property({ attribute: false })
   public zoomSettings?: PartialZoomSettings | null;
+
+  // The zoom and pan last reported for this camera, which the zoomer starts
+  // from.
+  @property({ attribute: false })
+  public zoomStartSettings?: ZoomSettingsObserved | null;
 
   @property({ attribute: false })
   public zoom = true;
@@ -96,9 +110,9 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
   @property({ attribute: false })
   public locked?: boolean;
 
-  // When true, suppress the loading snapshot (show_image_during_load). Set on a
-  // media reload after a failure so the snapshot doesn't flash back in on every
-  // retry; a first load still shows it.
+  // When true, suppress the loading image (show_image_during_load). Set while
+  // the camera's failed media is being retried, so the loading image doesn't
+  // flash back in on every retry.
   @property({ attribute: false })
   public suppressLoadingImage = false;
 
@@ -120,6 +134,7 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
   private _loadingImageLoaded = false;
 
   private _refProvider: Ref<MediaPlayerElement> = createRef();
+  private _refLiveImage: Ref<HTMLElement> = createRef();
 
   private _lazyLoadController: LazyLoadController = new LazyLoadController(this);
 
@@ -139,7 +154,38 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
         // liveness detectors.
         !this._streamLivenessController.getFailure(),
     });
+
+    // Preserve the last frame of the media this provider plays. The constructor
+    // registers it as a controller on this host.
+    new PreservedFrameCaptureController(this, {
+      getManager: () => this.preservedFrameManager ?? null,
+      getMediaLoadedInfo: () => this._mediaLoadedInfoSinkController.get(),
+    });
   }
+
+  protected createRenderRoot(): HTMLElement | DocumentFragment {
+    const root = super.createRenderRoot();
+    root.addEventListener(
+      'advanced-camera-card:media:loaded',
+      this._stopLoadingImageLoad,
+    );
+    return root;
+  }
+
+  // This provider's shadow root stops the loading image's media loaded event as
+  // late as possible: the image is still sized and zoomed, but never counted as
+  // loaded media by this provider or anything above it.
+  private _stopLoadingImageLoad = (ev: Event): void => {
+    const liveImage = this._refLiveImage.value;
+    if (
+      // With the image provider, the live image is the stream itself.
+      getResolvedLiveProvider(this.camera?.getConfig()) !== 'image' &&
+      liveImage &&
+      ev.composedPath().includes(liveImage)
+    ) {
+      ev.stopPropagation();
+    }
+  };
 
   // A note on dynamic imports:
   //
@@ -167,11 +213,16 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
     return (
       !this.suppressLoadingImage &&
       !this._mediaLoadedInfoSinkController.has() &&
-      !!this.camera?.getConfig()?.camera_entity &&
+      // A preserved frame of the camera can be shown even without its entity.
+      (!!this.camera?.getConfig()?.camera_entity || this._hasPreservedFrame()) &&
       !!this.hass &&
       !!this.liveConfig?.show_image_during_load &&
       this._streamLivenessController.isLive()
     );
+  }
+
+  private _hasPreservedFrame(): boolean {
+    return !!this.targetID && !!this.preservedFrameManager?.has(this.targetID);
   }
 
   protected willUpdate(changedProps: PropertyValues): void {
@@ -281,7 +332,9 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
               : undefined,
           )}
           .settings=${this.zoomSettings}
+          .startSettings=${this.zoomStartSettings}
           .zoom=${this.zoom}
+          .dimensionsConfig=${config?.dimensions}
           @advanced-camera-card:zoom:zoomed=${() => (this._zoomed = true)}
           @advanced-camera-card:zoom:unzoomed=${() => (this._zoomed = false)}
         >
@@ -394,10 +447,12 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
       ${shouldShowImageDuringLoading || provider === 'image'
         ? html` <advanced-camera-card-live-image
             ${ref(this._refProvider)}
+            ${ref(this._refLiveImage)}
             .hass=${this.hass}
             .camera=${this.camera}
             .targetID=${this.targetID}
             .cameraTitle=${this.cameraTitle}
+            .preservedFrameManager=${this.preservedFrameManager}
             class=${classMap({
               ...classes,
               // The image provider is providing the temporary loading image,
@@ -407,17 +462,11 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
             @advanced-camera-card:media:loaded=${(
               ev: CustomEvent<MediaLoadedInfoEventDetail>,
             ) => {
-              // When the image is rendered as a placeholder behind another
-              // provider, suppress its load event so it doesn't reach the
-              // card-root listener and clobber the real provider's
-              // registration. The real provider's load event will arrive
-              // afterwards.
               if (provider !== 'image') {
                 this._loadingImageLoaded = true;
 
                 // Should the image unload, the provider returns to unsized.
                 onAbort(ev.detail.signal, () => (this._loadingImageLoaded = false));
-                ev.stopPropagation();
               }
             }}
           >

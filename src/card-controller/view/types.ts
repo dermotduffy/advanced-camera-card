@@ -4,6 +4,7 @@ import type { AdvancedCameraCardUserSpecifiedView } from '../../config/schema/co
 import { AdvancedCameraCardError } from '../../types.js';
 import type { ViewItem } from '../../view/item.js';
 import type { QueryResults } from '../../view/query-results.js';
+import type { QueryExtendDirection } from '../../view/types.js';
 import type { View, ViewParameters } from '../../view/view.js';
 
 export interface ViewModifier {
@@ -22,9 +23,8 @@ export interface QueryExecutorOptions {
     id?: string;
     func?: (media: ViewItem) => boolean;
   };
-  folder?: string;
   rejectResults?: (results: QueryResults) => boolean;
-  useCache?: boolean;
+  allowCached?: boolean;
 }
 
 export type ViewParametersUserSpecified = Partial<Omit<ViewParameters, 'view'>> & {
@@ -50,16 +50,20 @@ export interface ViewFactoryOptions {
   // user-facing locks (e.g. an active call ending).
   force?: boolean;
 
-  // Why this view change is being made. 'retry' marks a re-run of a previously
-  // failed query and, unlike a navigation, does not clear the existing error(s)
-  // up front: it persists until this attempt resolves. Defaults to
-  // 'navigation'.
-  intent?: 'navigation' | 'retry';
-
   // Options for the query executor that control how a query is executed and the
   // result selected.
   queryExecutorOptions?: QueryExecutorOptions;
 }
+
+export interface NewQueryViewFactoryOptions extends ViewFactoryOptions {
+  // The folder a folder view shows (default: the first folder).
+  folder?: string;
+}
+
+// The kind of query to run again after a failure.
+export type QueryRetry =
+  | { type: 'existing'; queryExecutorOptions?: QueryExecutorOptions }
+  | { type: 'extend'; direction: QueryExtendDirection };
 
 export interface ViewManagerEpoch {
   manager: ViewManagerInterface;
@@ -74,13 +78,19 @@ export interface ViewManagerInterface {
   hasView(): boolean;
   reset(): void;
 
+  getQueryChunkSize(): number;
+
   canSetViewDefault(): boolean;
   setViewDefault(options?: ViewFactoryOptions): void;
   setViewByParameters(options?: ViewFactoryOptions): void;
 
-  setViewDefaultWithNewQuery(options?: ViewFactoryOptions): Promise<void>;
-  setViewByParametersWithNewQuery(options?: ViewFactoryOptions): Promise<void>;
+  setViewDefaultWithNewQuery(options?: NewQueryViewFactoryOptions): Promise<void>;
+  setViewByParametersWithNewQuery(options?: NewQueryViewFactoryOptions): Promise<void>;
   setViewByParametersWithExistingQuery(options?: ViewFactoryOptions): Promise<void>;
+
+  setViewWithExtendedQuery(direction: QueryExtendDirection): Promise<void>;
+
+  setViewWithRetriedQuery(retry: QueryRetry): Promise<void>;
 
   setViewWithMergedContext(context: ViewContext | null): void;
   setViewWithModifiers(modifiers: ViewModifier[]): void;

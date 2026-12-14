@@ -4,34 +4,101 @@ import omit from 'lodash-es/omit.js';
 
 import { QueryType, type EventQuery, type MediaQuery } from '../camera-manager/types.js';
 import type { FolderQuery } from '../card-controller/folders/types.js';
-import { QuerySource } from '../query-source.js';
+import type { AdvancedCameraCardView } from '../config/schema/common/const.js';
+import { QuerySource, type SortKey } from '../query-source.js';
 import type { ViewMediaType } from '../types.js';
+import type { QueryExtendDirection } from './types.js';
 
 export type QueryNode = MediaQuery | FolderQuery;
 
-// Identifies who built a query.
-export type QueryOrigin = 'default';
+/**
+ * The part of its results a query returns, counted from a reference point in
+ * the sort order of `SortKey` (oldest to newest, undated results first).
+ * `UnifiedQueryRunner` turns `before` and `after` into the `limit` of requests
+ * on each side of the reference: code below the runner layer sees only limits,
+ * and code above it only spans.
+ */
+export type QuerySpan = LastQuerySpan | SortKeyQuerySpan;
 
-export interface UnifiedQueryOptions {
+interface BaseQuerySpan {
+  // The number of results before the reference.
+  before: number;
+}
+
+interface LastQuerySpan extends BaseQuerySpan {
+  // The reference is just after the query's last result: `before: 50` returns
+  // the last 50 results the query matches.
+  reference: 'last';
+}
+
+interface SortKeyQuerySpan extends BaseQuerySpan {
+  // A result with the same ID as the reference is the first result of `after`,
+  // since `UnifiedQueryRunner.execute` fetches `after` with an inclusive
+  // cursor.
+  reference: SortKey;
+
+  // The number of results after the reference (in addition to `before`).
+  after: number;
+}
+
+export const createLastSpan = (count: number): QuerySpan => ({
+  reference: 'last',
+  before: count,
+});
+
+// Returns the span widened by `count` to take in new results in `direction`.
+export const createExtendedSpan = (
+  span: QuerySpan,
+  count: number,
+  direction: QueryExtendDirection,
+): QuerySpan =>
+  direction === 'after' && span.reference !== 'last'
+    ? { ...span, after: span.after + count }
+    : // A 'last' span grows `before` regardless of which side results are added on:
+      // e.g. the newest 50 results plus 20 newer ones are the newest 70.
+      { ...span, before: span.before + count };
+
+// The view and camera the card derived a query for (camera is null for a query
+// derived for no single camera).
+export interface QueryOrigin {
+  view: AdvancedCameraCardView;
+  camera: string | null;
+}
+
+interface UnifiedQueryOptions {
   nodes?: QueryNode[];
-  origin?: QueryOrigin;
+  origin?: QueryOrigin | null;
+  span?: QuerySpan | null;
 }
 
 export class UnifiedQuery {
   private _nodes: QueryNode[];
-  private _origin?: QueryOrigin;
+  // Null for a query the card did not derive itself (e.g. one the user chose).
+  private _origin: QueryOrigin | null;
+
+  // The results the query returns, or null for all of them.
+  private _span: QuerySpan | null;
 
   constructor(options?: UnifiedQueryOptions) {
     this._nodes = options?.nodes ? [...options.nodes] : [];
-    this._origin = options?.origin;
+    this._origin = options?.origin ?? null;
+    this._span = options?.span ?? null;
   }
 
-  public getOrigin(): QueryOrigin | undefined {
+  public getOrigin(): QueryOrigin | null {
     return this._origin;
   }
 
   public setOrigin(origin: QueryOrigin): void {
     this._origin = origin;
+  }
+
+  public getSpan(): QuerySpan | null {
+    return this._span;
+  }
+
+  public mapNodes(transform: (node: QueryNode) => QueryNode): UnifiedQuery {
+    return new UnifiedQuery({ nodes: this._nodes.map(transform), span: this._span });
   }
 
   public addNode(node: QueryNode): this {
@@ -41,10 +108,6 @@ export class UnifiedQuery {
 
   public getNodes(): QueryNode[] {
     return this._nodes;
-  }
-
-  public getNodeCount(): number {
-    return this._nodes.length;
   }
 
   public hasNodes(): boolean {
@@ -78,10 +141,6 @@ export class UnifiedQuery {
 
   public hasFolderQueries(folderID?: string): boolean {
     return this.getFolderQueries(folderID).length > 0;
-  }
-
-  public getNonMediaQueries(): QueryNode[] {
-    return this._nodes.filter((node) => !this._isMediaQuery(node));
   }
 
   public hasMediaQueriesOfType(type: QueryType): boolean {
@@ -123,28 +182,35 @@ export class UnifiedQuery {
   }
 
   public clone(): UnifiedQuery {
-    return new UnifiedQuery({ nodes: cloneDeep(this._nodes), origin: this._origin });
+    return this.cloneWithSpan(this._span);
+  }
+
+  public cloneWithSpan(span: QuerySpan | null): UnifiedQuery {
+    return new UnifiedQuery({
+      nodes: cloneDeep(this._nodes),
+      origin: this._origin,
+      span,
+    });
   }
 
   public isEqual(that: UnifiedQuery): boolean {
-    return isEqual(this._nodes, that._nodes);
+    return isEqual(this._span, that._span) && isEqual(this._nodes, that._nodes);
   }
 
   /**
-   * Check if this query is a superset of another query.
-   * A query is a superset if it covers at least all the queries of the other.
-   * For media queries, this means same cameras/type and time range encompasses.
+   * Check if this query is a superset of another query: either the two are
+   * equal, or this query has no span and each node of the other is covered by
+   * one of its own (a node that is identical apart from its time range, which
+   * spans at least the other node's time range). A query with a span over a
+   * wider time range can return other results, so it covers nothing else.
    */
   public isSupersetOf(that: UnifiedQuery): boolean {
     const nodeCovers = (thisNode: QueryNode, thatNode: QueryNode): boolean => {
-      if (this._isMediaQuery(thatNode) && this._isMediaQuery(thisNode)) {
-        const stripTimeRange = (query: MediaQuery) => omit(query, ['start', 'end']);
-        return (
-          isEqual(stripTimeRange(thisNode), stripTimeRange(thatNode)) &&
-          timeRangeCovers(thisNode, thatNode)
-        );
-      }
-      return isEqual(thisNode, thatNode);
+      const stripTimeRange = (query: QueryNode) => omit(query, ['start', 'end']);
+      return (
+        isEqual(stripTimeRange(thisNode), stripTimeRange(thatNode)) &&
+        timeRangeCovers(thisNode, thatNode)
+      );
     };
 
     const timeRangeCovers = (
@@ -170,8 +236,12 @@ export class UnifiedQuery {
       );
     };
 
-    return that._nodes.every((thatNode) =>
-      this._nodes.some((thisNode) => nodeCovers(thisNode, thatNode)),
+    return (
+      this.isEqual(that) ||
+      (!this._span &&
+        that._nodes.every((thatNode) =>
+          this._nodes.some((thisNode) => nodeCovers(thisNode, thatNode)),
+        ))
     );
   }
 

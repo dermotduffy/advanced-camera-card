@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { Initializer } from '../../src/utils/initializer/initializer';
+import { createPromiseWithResolvers } from './test-utils';
 
 describe('Initializer', () => {
   it('should initialize with initializer', async () => {
@@ -108,19 +109,16 @@ describe('Initializer', () => {
   it('should discard an initialization that was uninitialized while it was running', async () => {
     const initializer = new Initializer();
 
-    let finishInitializer: () => void = () => undefined;
+    const initialization = createPromiseWithResolvers();
     const initializing = initializer.initializeIfNecessary(
       'foo',
-      () =>
-        new Promise<void>((resolve) => {
-          finishInitializer = resolve;
-        }),
+      () => initialization.promise,
     );
 
     // A uninitialize lands while the initializer is still running.
     initializer.uninitialize('foo');
 
-    finishInitializer();
+    initialization.resolve();
     expect(await initializing).toBe(false);
 
     expect(initializer.isInitialized('foo')).toBeFalsy();

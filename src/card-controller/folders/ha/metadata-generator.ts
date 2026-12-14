@@ -1,6 +1,6 @@
 import type parser from 'any-date-parser';
 import { addDays, parse, startOfDay } from 'date-fns';
-import { omit } from 'lodash-es';
+import { omit, sortBy } from 'lodash-es';
 
 import type {
   DateParser,
@@ -13,7 +13,7 @@ import type {
   BrowseMediaMetadata,
   RichBrowseMedia,
 } from '../../../ha/browse-media/types';
-import { isValidDate } from '../../../utils/basic';
+import { getEndTimeIfAfterStartTime, isValidDate } from '../../../utils/date/validity';
 import { regexpExtract } from '../../../utils/regexp-extract';
 import { REGEXP_GROUP_VALUE_KEY } from './types';
 
@@ -39,82 +39,118 @@ export class MetadataGenerator {
 
   public generate(
     media: BrowseMedia,
-    parent?: RichBrowseMedia<BrowseMediaMetadata>,
     parsers?: Parser[],
+    parent?: RichBrowseMedia<BrowseMediaMetadata>,
   ): BrowseMediaMetadata | null {
-    const metadata = this._getInheritedMetadata(parent?._metadata);
+    const metadata = this._resolveEndTime({
+      ...this._generateInherited(parent?._metadata),
+      ...this.generateUninherited(media, parsers, parent?._metadata?.startTime),
+    });
+    return Object.keys(metadata).length > 0 ? metadata : null;
+  }
 
-    for (const parser of parsers ?? []) {
-      if (!isDateValueParser(parser)) {
-        continue;
-      }
+  /**
+   * Generate metadata from what the parsers find in the media itself, or null if
+   * they find nothing. Unlike `generate`, nothing is inherited from a parent.
+   * `baseDate` supplies any parts of a date the parsers do not find.
+   */
+  public generateUninherited(
+    media: BrowseMedia,
+    parsers?: Parser[],
+    baseDate?: Date,
+  ): BrowseMediaMetadata | null {
+    const metadata: BrowseMediaMetadata = {};
 
-      const valueToParse = parser.regexp
-        ? regexpExtract(parser.regexp, media.title, {
-            groupName: REGEXP_GROUP_VALUE_KEY,
-          })
-        : media.title;
+    // An end time takes its day from the media's start time, so start times are
+    // parsed first regardless of order the parsers are listed in.
+    const dateParsers = sortBy(
+      (parsers ?? []).filter(isDateValueParser),
+      (parser) => parser.type === 'enddate',
+    );
+
+    for (const parser of dateParsers) {
+      const valueToParse = this._getValueToParse(parser, media);
       if (!valueToParse) {
         continue;
       }
 
-      const startDate = metadata.startDate ?? parent?._metadata?.startDate;
+      // A value the parser can't read leaves the dates untouched (so they
+      // either have no date, or an inherited one).
+      const startTime = metadata.startTime ?? baseDate;
       if (parser.type === 'enddate') {
-        // An end date takes only its day from the start date, so parts the
+        // An end time takes only its day from the start time, so parts the
         // title omits (e.g. seconds) are zero rather than the start's.
-        metadata.endDate = this._parseDate(
+        const parsedEndTime = this._parseDate(
           parser,
           valueToParse,
-          startDate ? startOfDay(startDate) : undefined,
+          startTime ? startOfDay(startTime) : undefined,
         );
+        if (parsedEndTime) {
+          metadata.endTime = parsedEndTime;
+        }
       } else {
-        metadata.startDate = this._parseDate(parser, valueToParse, startDate);
+        const parsedStartTime = this._parseDate(parser, valueToParse, startTime);
+        if (parsedStartTime) {
+          metadata.startTime = parsedStartTime;
+        }
       }
-    }
-
-    // An end time before the start time (e.g. `22:18:51 - 00:00:00`) crosses
-    // midnight.
-    if (
-      metadata.startDate &&
-      metadata.endDate &&
-      metadata.endDate < metadata.startDate
-    ) {
-      metadata.endDate = addDays(metadata.endDate, 1);
     }
 
     return Object.keys(metadata).length > 0 ? metadata : null;
   }
 
-  private _getInheritedMetadata(
-    parentMetadata?: BrowseMediaMetadata,
-  ): BrowseMediaMetadata {
-    // Thumbnail and end date are not passed down: a picture of a folder is not
+  private _resolveEndTime(metadata: BrowseMediaMetadata): BrowseMediaMetadata {
+    if (!metadata.startTime || !metadata.endTime) {
+      return metadata;
+    }
+    const endTime = getEndTimeIfAfterStartTime(
+      metadata.startTime,
+
+      // An end time before the start time (e.g. `22:18:51 - 00:00:00`) crosses
+      // midnight.
+      metadata.endTime < metadata.startTime
+        ? addDays(metadata.endTime, 1)
+        : metadata.endTime,
+    );
+    return { ...omit(metadata, 'endTime'), ...(endTime && { endTime }) };
+  }
+
+  private _getValueToParse(parser: DateValueParser, media: BrowseMedia): string | null {
+    return parser.regexp
+      ? regexpExtract(parser.regexp, media.title, {
+          groupName: REGEXP_GROUP_VALUE_KEY,
+        })
+      : media.title;
+  }
+
+  private _generateInherited(parentMetadata?: BrowseMediaMetadata): BrowseMediaMetadata {
+    // Thumbnail and end time are not passed down: a picture of a folder is not
     // a picture of each file within it, and a file within a folder does not end
     // when the folder ends.
-    return omit(parentMetadata, ['endDate', 'thumbnailOverride']);
+    return omit(parentMetadata, ['endTime', 'thumbnailOverride']);
   }
 
   private _parseDate(
     parser: DateValueParser,
     src: string,
-    base?: Date,
+    baseDate?: Date,
   ): Date | undefined {
     if (parser.format) {
-      return this._parseFormattedDate(parser.format, src, base);
+      return this._parseFormattedDate(parser.format, src, baseDate);
     }
-    return this._parseUnknownDate(src, base);
+    return this._parseUnknownDate(src, baseDate);
   }
 
   private _parseFormattedDate(
     format: string,
     src: string,
-    base?: Date,
+    baseDate?: Date,
   ): Date | undefined {
-    const result = parse(src, format, base ?? new Date());
+    const result = parse(src, format, baseDate ?? new Date());
     return isValidDate(result) ? result : undefined;
   }
 
-  private _parseUnknownDate(src: string, base?: Date): Date | undefined {
+  private _parseUnknownDate(src: string, baseDate?: Date): Date | undefined {
     if (!this._anyDateParser) {
       return undefined;
     }
@@ -123,14 +159,14 @@ export class MetadataGenerator {
       return undefined;
     }
     const candidate = this._anyDateParser.fromObject({
-      ...(base && {
-        year: base.getFullYear(),
-        month: base.getMonth() + 1,
-        day: base.getDate(),
-        hour: base.getHours(),
-        minute: base.getMinutes(),
-        second: base.getSeconds(),
-        millisecond: base.getMilliseconds(),
+      ...(baseDate && {
+        year: baseDate.getFullYear(),
+        month: baseDate.getMonth() + 1,
+        day: baseDate.getDate(),
+        hour: baseDate.getHours(),
+        minute: baseDate.getMinutes(),
+        second: baseDate.getSeconds(),
+        millisecond: baseDate.getMilliseconds(),
       }),
       ...result,
     });

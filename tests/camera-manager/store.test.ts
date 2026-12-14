@@ -10,7 +10,6 @@ import { Engine } from '../../src/camera-manager/types.js';
 import type { CameraConfig } from '../../src/config/schema/cameras.js';
 import type { DeviceRegistryManager } from '../../src/ha/registry/device/index.js';
 import type { EntityRegistryManager } from '../../src/ha/registry/entity/types.js';
-import type { ResolvedMediaCache } from '../../src/ha/resolved-media.js';
 import { createCameraConfig } from '../config/test-utils';
 import { createHASSManager } from '../test-utils.js';
 import { TestViewMedia } from '../view/test-utils';
@@ -32,11 +31,9 @@ describe('CameraManagerStore', async () => {
 
   const engineGeneric = await engineFactory.createEngine(Engine.Generic, {
     hassManager: createHASSManager(),
-    resolvedMediaCache: mock<ResolvedMediaCache>(),
   });
   const engineFrigate = await engineFactory.createEngine(Engine.Frigate, {
     hassManager: createHASSManager(),
-    resolvedMediaCache: mock<ResolvedMediaCache>(),
   });
 
   const createCamera = (config: CameraConfig, engine: CameraManagerEngine): Camera =>

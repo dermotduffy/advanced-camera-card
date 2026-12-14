@@ -1,36 +1,27 @@
 import type { LitElement, ReactiveController } from 'lit';
 
+import { getViewItemSortKey } from '../../card-controller/view/sort';
 import type { ViewManagerEpoch } from '../../card-controller/view/types';
-import type { AdvancedCameraCardView } from '../../config/schema/common/const';
+import type { GalleryExtendEvent } from '../../components/gallery/types';
 import {
-  THUMBNAIL_SIZE_DEFAULT,
+  thumbnailsControlBaseDefaults,
   type ThumbnailsControlBaseConfig,
 } from '../../config/schema/common/controls/thumbnails';
-import { errorToConsole } from '../../utils/basic';
+import { getItemsBeyondCursor } from '../../query-source';
 import type { ViewItem } from '../../view/item';
 import { ViewItemClassifier } from '../../view/item-classifier';
-import { QueryResults } from '../../view/query-results';
-import type { UnifiedQuery } from '../../view/unified-query';
-import type { UnifiedQueryRunner } from '../../view/unified-query-runner';
+import type { QueryExtendDirection } from '../../view/types';
 import type { View } from '../../view/view';
+import {
+  getThumbnailDimensions,
+  setThumbnailDimensionsStyle,
+} from '../thumbnail/dimensions';
 import {
   DETAILS_PANEL_WIDTH,
   resolveThumbnailStyle,
   type ResolvedThumbnailStyle,
 } from '../thumbnail/resolve-style';
 import type { GalleryColumnCountRoundMethod } from './gallery-core-controller';
-
-interface GalleryViewContext {
-  // The gallery view type the user navigated from (when in viewer). Used to
-  // determine if query/results should be preserved when returning.
-  originView?: AdvancedCameraCardView;
-}
-
-declare module 'view' {
-  interface ViewContext {
-    gallery?: GalleryViewContext;
-  }
-}
 
 // The narrowest a media column may be, regardless of the thumbnail size.
 const MEDIA_DETAILS_PANEL_COLUMN_WIDTH_MIN = 250;
@@ -42,6 +33,7 @@ const FOLDER_DETAILS_PANEL_WIDTH = 170;
 export class GalleryController implements ReactiveController {
   private _host: LitElement;
   private _items: ViewItem[] | null = null;
+  private _scrollTarget: ViewItem | null = null;
   private _foldersOnly = false;
   private _width: number | null = null;
 
@@ -69,6 +61,10 @@ export class GalleryController implements ReactiveController {
 
   public getItems(): ViewItem[] | null {
     return this._items;
+  }
+
+  public getScrollTarget(): ViewItem | null {
+    return this._scrollTarget;
   }
 
   private _setWidth(): void {
@@ -100,6 +96,7 @@ export class GalleryController implements ReactiveController {
    */
   public setItemsFromView(newView?: View | null, oldView?: View | null): void {
     const newResults = newView?.queryResults?.getResults() ?? null;
+    this._scrollTarget = newView ? this._getScrollTarget(newView) : null;
     if (newResults === null) {
       this._items = null;
       return;
@@ -114,13 +111,38 @@ export class GalleryController implements ReactiveController {
     this._foldersOnly = this._items?.every((item) => ViewItemClassifier.isFolder(item));
   }
 
+  /**
+   * Get the result the gallery scrolls to: the selected result, otherwise the
+   * result at the reference of the query's span, otherwise the next result
+   * after that reference.
+   */
+  private _getScrollTarget(view: View): ViewItem | null {
+    const selected = view.queryResults?.getSelectedResult();
+    if (selected) {
+      return selected;
+    }
+    const span = view.query?.getSpan();
+    const results = view.queryResults?.getResults();
+    if (!span || span.reference === 'last' || !results) {
+      return null;
+    }
+    return (
+      getItemsBeyondCursor(
+        results,
+        getViewItemSortKey,
+        { ...span.reference, inclusive: true },
+        'oldest-first',
+      )[0] ?? null
+    );
+  }
+
   public setThumbnailConfig(thumbnailConfig?: ThumbnailsControlBaseConfig): void {
     this._thumbnailConfig = thumbnailConfig ?? null;
     this._setResolvedStyle();
 
-    this._host.style.setProperty(
-      '--advanced-camera-card-thumbnail-size',
-      `${thumbnailConfig?.size ?? THUMBNAIL_SIZE_DEFAULT}px`,
+    setThumbnailDimensionsStyle(
+      this._host,
+      thumbnailConfig ?? thumbnailsControlBaseDefaults,
     );
   }
 
@@ -129,14 +151,16 @@ export class GalleryController implements ReactiveController {
   }
 
   public getColumnWidth(): number {
-    const size = this._thumbnailConfig?.size ?? THUMBNAIL_SIZE_DEFAULT;
+    const { width } = getThumbnailDimensions(
+      this._thumbnailConfig ?? thumbnailsControlBaseDefaults,
+    );
     if (this._resolvedStyle !== 'panel') {
-      return size;
+      return width;
     }
 
     return this._foldersOnly
-      ? size + FOLDER_DETAILS_PANEL_WIDTH
-      : Math.max(MEDIA_DETAILS_PANEL_COLUMN_WIDTH_MIN, size + DETAILS_PANEL_WIDTH);
+      ? width + FOLDER_DETAILS_PANEL_WIDTH
+      : Math.max(MEDIA_DETAILS_PANEL_COLUMN_WIDTH_MIN, width + DETAILS_PANEL_WIDTH);
   }
 
   public getColumnCountRoundMethod(): GalleryColumnCountRoundMethod {
@@ -144,43 +168,11 @@ export class GalleryController implements ReactiveController {
   }
 
   public async extend(
-    runner: UnifiedQueryRunner,
-    viewManagerEpoch: ViewManagerEpoch,
-    direction: 'earlier' | 'later',
-    useCache = true,
+    ev: CustomEvent<GalleryExtendEvent>,
+    direction: QueryExtendDirection,
+    viewManagerEpoch?: ViewManagerEpoch,
   ): Promise<void> {
-    const view = viewManagerEpoch.manager.getView();
-    if (!view?.query || !view?.queryResults) {
-      return;
-    }
-
-    const existingResults = view.queryResults.getResults();
-    if (!existingResults) {
-      return;
-    }
-
-    let extended: { query: UnifiedQuery; results: ViewItem[] } | null;
-    try {
-      extended = await runner.extend(view.query, existingResults, direction, {
-        useCache,
-      });
-    } catch (e) {
-      errorToConsole(e);
-      return;
-    }
-
-    if (extended) {
-      viewManagerEpoch.manager.setViewByParameters({
-        baseView: view,
-        params: {
-          query: extended.query,
-          queryResults: new QueryResults({
-            results: extended.results,
-          }).selectResultIfFound(
-            (item) => item === view.queryResults?.getSelectedResult(),
-          ),
-        },
-      });
-    }
+    await viewManagerEpoch?.manager.setViewWithExtendedQuery(direction);
+    ev.detail.resolve();
   }
 }

@@ -4,7 +4,7 @@
 
 TypeScript (strict), Lit v3, Zod, Vitest, Vite, Yarn.
 
-Commands: `yarn install`, `yarn run build`, `yarn run test`, `yarn run coverage`, `yarn run format`, `yarn run lint`, `yarn run prune`, `yarn run docs-check-links`.
+Commands: `yarn install`, `yarn run build`, `yarn run test`, `yarn run coverage`, `yarn run format`, `yarn run lint`, `yarn run prune`, `yarn run docs:check:links`.
 
 ## Code Style
 

@@ -1,8 +1,21 @@
-import { add, endOfDay, parse, startOfDay } from 'date-fns';
-import { orderBy } from 'lodash-es';
+import {
+  add,
+  eachDayOfInterval,
+  endOfDay,
+  endOfHour,
+  endOfMinute,
+  endOfMonth,
+  endOfSecond,
+  endOfYear,
+  max,
+  min,
+  parse,
+} from 'date-fns';
 
 import type { CameraConfig } from '../../config/schema/cameras';
 import { getViewMediaFromBrowseMediaArray } from '../../ha/browse-media/browse-media-to-view-media';
+import { getBrowseMediaSortKey } from '../../ha/browse-media/item';
+import { createOpeningOrder } from '../../ha/browse-media/opening-order';
 import {
   BROWSE_MEDIA_CACHE_SECONDS,
   BrowseMediaCache,
@@ -12,15 +25,23 @@ import {
   type BrowseMediaMetadata,
   type RichBrowseMedia,
 } from '../../ha/browse-media/types';
-import type { BrowseMediaStep, BrowseMediaTarget } from '../../ha/browse-media/walker';
+import type { BrowseMediaTargetConfig } from '../../ha/browse-media/walker';
 import { isMediaWithinDates } from '../../ha/browse-media/within-dates';
 import type { HomeAssistant } from '../../ha/types';
-import { hasUnsupportedFilters } from '../../query-source.js';
-import { allPromises, formatDate, isValidDate } from '../../utils/basic';
+import {
+  getItemsBeyondCursor,
+  getTimeRangeBeyondCursor,
+  hasUnsupportedFilters,
+  sortByKeyWithLimit,
+  type Limited,
+} from '../../query-source.js';
+import { allPromises } from '../../utils/basic';
+import { formatISODate } from '../../utils/date/iso';
+import type { PartialDateRange } from '../../utils/date/range';
+import { isValidDate } from '../../utils/date/validity';
 import type { ViewMedia } from '../../view/item';
 import { BrowseMediaCameraManagerEngine } from '../browse-media/engine-browse-media';
 import type { Camera } from '../camera';
-import { CAMERA_MANAGER_ENGINE_EVENT_LIMIT_DEFAULT } from '../engine';
 import { EntityCamera } from '../entity-camera';
 import type { CameraManagerReadOnlyConfigStore } from '../store';
 import {
@@ -50,6 +71,19 @@ class MotionEyeQueryResultsClassifier {
   }
 }
 
+interface MotionEyeMediaRoot {
+  target: string;
+  directoryPattern: string;
+}
+
+interface MotionEyeDirectoryDate {
+  // The date-fns format of the directory titles.
+  format: string;
+
+  // Returns the end of the period that starts at `startTime`.
+  getEndTime: (startTime: Date) => Date;
+}
+
 const MOTIONEYE_REPL_SUBSTITUTIONS: Record<string, string> = {
   '%Y': 'yyyy',
   '%m': 'MM',
@@ -60,9 +94,19 @@ const MOTIONEYE_REPL_SUBSTITUTIONS: Record<string, string> = {
 };
 const MOTIONEYE_REPL_REGEXP = new RegExp(/(%Y|%m|%d|%H|%M|%S)/g);
 
+// From the finest unit to the coarsest, so that a directory covers the finest
+// unit its title names.
+const MOTIONEYE_PERIOD_ENDS: [string, (date: Date) => Date][] = [
+  ['%S', endOfSecond],
+  ['%M', endOfMinute],
+  ['%H', endOfHour],
+  ['%d', endOfDay],
+  ['%m', endOfMonth],
+  ['%Y', endOfYear],
+];
+
 export class MotionEyeCameraManagerEngine extends BrowseMediaCameraManagerEngine {
-  private _directoryCache = new BrowseMediaCache<BrowseMediaMetadata>();
-  private _fileCache = new BrowseMediaCache<BrowseMediaMetadata>();
+  private _cache = new BrowseMediaCache<BrowseMediaMetadata>();
 
   public getEngineType(): Engine {
     return Engine.MotionEye;
@@ -94,66 +138,68 @@ export class MotionEyeCameraManagerEngine extends BrowseMediaCameraManagerEngine
     media: BrowseMedia,
     parent?: RichBrowseMedia<BrowseMediaMetadata>,
   ): BrowseMediaMetadata | null {
-    let startDate = parent?._metadata?.startDate ?? new Date();
+    let startTime = parent?._metadata?.startTime ?? new Date();
     /* v8 ignore next: dateFormat is always non-null for files because
        Zod requires file_pattern to contain % -- @preserve */
     if (dateFormat) {
       const extensionlessTitle = media.title.replace(/\.[^/.]+$/, '');
-      startDate = parse(extensionlessTitle, dateFormat, startDate);
-      if (!isValidDate(startDate)) {
+      startTime = parse(extensionlessTitle, dateFormat, startTime);
+      if (!isValidDate(startTime)) {
         return null;
       }
     }
+
     return {
       cameraID: cameraID,
-      startDate: startDate,
-      // MotionEye only has start times, the event is effectively a 'point'
-      endDate: startDate,
+      startTime,
     };
   }
 
-  // Get metadata for a MotionEye media directory.
+  private _getDirectoryDate(part: string): MotionEyeDirectoryDate | null {
+    const getEndTime =
+      MOTIONEYE_PERIOD_ENDS.find(([token]) => part.includes(token))?.[1] ?? null;
+    return getEndTime
+      ? { format: this._convertMotionEyeTimeFormatToDateFNS(part), getEndTime }
+      : null;
+  }
+
   private _motionEyeMetadataGeneratorDirectory(
     cameraID: string,
-    dateFormat: string | null,
+    directoryDate: MotionEyeDirectoryDate | null,
     media: BrowseMedia,
     parent?: RichBrowseMedia<BrowseMediaMetadata>,
   ): BrowseMediaMetadata | null {
-    let startDate = parent?._metadata?.startDate ?? new Date();
-    if (dateFormat) {
-      const parsedDate = parse(media.title, dateFormat, startDate);
-      if (!isValidDate(parsedDate)) {
-        return null;
-      }
-      startDate = startOfDay(parsedDate);
+    if (!directoryDate) {
+      return parent?._metadata ?? null;
     }
-    return {
-      cameraID: cameraID,
-      startDate,
-      endDate: parent?._metadata?.endDate ?? endOfDay(startDate),
-    };
-  }
 
-  // Get media directories that match a given criteria.
-  private async _getMatchingDirectories(
-    hass: HomeAssistant,
-    store: CameraManagerReadOnlyConfigStore,
-    cameraID: string,
-    matchOptions?: {
-      start?: Date;
-      end?: Date;
-      hasClip?: boolean;
-      hasSnapshot?: boolean;
-    } | null,
-    engineOptions?: EngineOptions,
-  ): Promise<RichBrowseMedia<BrowseMediaMetadata>[] | null> {
-    const camera = store.getCamera(cameraID);
-    const cameraConfig = camera?.getConfig();
+    const startTime = parse(
+      media.title,
+      directoryDate.format,
 
-    if (!(camera instanceof EntityCamera) || !cameraConfig) {
+      // Parent time used as the base for time parts missing.
+      parent?._metadata?.startTime ?? new Date(),
+    );
+
+    if (!isValidDate(startTime)) {
       return null;
     }
 
+    return {
+      cameraID: cameraID,
+      startTime,
+      endTime: directoryDate.getEndTime(startTime),
+    };
+  }
+
+  private _getMediaRoots(
+    camera: EntityCamera,
+    kinds?: {
+      hasClip?: boolean;
+      hasSnapshot?: boolean;
+    },
+  ): MotionEyeMediaRoot[] | null {
+    const cameraConfig = camera.getConfig();
     const entity = camera.getEntity();
     const configID = entity?.config_entry_id;
     const deviceID = entity?.device_id;
@@ -162,163 +208,176 @@ export class MotionEyeCameraManagerEngine extends BrowseMediaCameraManagerEngine
       return null;
     }
 
-    const generateNextStep = (
-      parts: string[],
-      media: BrowseMediaTarget<BrowseMediaMetadata>[],
-    ): BrowseMediaStep<BrowseMediaMetadata>[] => {
-      const next = parts.shift();
-      if (!next) {
-        return [];
-      }
-
-      const dateFormat = next.includes('%')
-        ? this._convertMotionEyeTimeFormatToDateFNS(next)
-        : null;
-
-      return [
-        {
-          targets: media,
-          metadataGenerator: (
-            media: BrowseMedia,
-            parent?: RichBrowseMedia<BrowseMediaMetadata>,
-          ) =>
-            this._motionEyeMetadataGeneratorDirectory(
-              cameraID,
-              dateFormat,
-              media,
-              parent,
-            ),
-          matcher: (media: RichBrowseMedia<BrowseMediaMetadata>) =>
-            media.can_expand &&
-            (!!dateFormat || media.title === next) &&
-            isMediaWithinDates(media, matchOptions?.start, matchOptions?.end),
-          advance: (media) => generateNextStep(parts, media),
-        },
-      ];
-    };
-
     // For motionEye snapshots and clips are mutually exclusive.
-    return await this._browseMediaWalker.walk(
-      hass,
-      [
-        ...(matchOptions?.hasClip !== false && !matchOptions?.hasSnapshot
-          ? generateNextStep(
-              cameraConfig.motioneye.movies.directory_pattern.split('/'),
-              [`media-source://motioneye/${configID}#${deviceID}#movies`],
-            )
-          : []),
-        ...(matchOptions?.hasSnapshot !== false && !matchOptions?.hasClip
-          ? generateNextStep(
-              cameraConfig.motioneye.images.directory_pattern.split('/'),
-              [`media-source://motioneye/${configID}#${deviceID}#images`],
-            )
-          : []),
-      ],
-      {
-        ...(engineOptions?.useCache !== false && { cache: this._directoryCache }),
-      },
-    );
+    return [
+      ...(kinds?.hasClip !== false && !kinds?.hasSnapshot
+        ? [
+            {
+              target: `media-source://motioneye/${configID}#${deviceID}#movies`,
+              directoryPattern: cameraConfig.motioneye.movies.directory_pattern,
+            },
+          ]
+        : []),
+      ...(kinds?.hasSnapshot !== false && !kinds?.hasClip
+        ? [
+            {
+              target: `media-source://motioneye/${configID}#${deviceID}#images`,
+              directoryPattern: cameraConfig.motioneye.images.directory_pattern,
+            },
+          ]
+        : []),
+    ];
+  }
+
+  // Each part of the directory pattern names one level of directories. Without
+  // a file config, the walker returns the directories of the last level.
+  private _getDirectoryConfig(
+    cameraID: string,
+    directoryPattern: string,
+    matchOptions?: PartialDateRange,
+    fileConfig?: BrowseMediaTargetConfig<BrowseMediaMetadata>,
+  ): BrowseMediaTargetConfig<BrowseMediaMetadata> {
+    const parts = directoryPattern.split('/');
+
+    const createConfig = (
+      index: number,
+    ): BrowseMediaTargetConfig<BrowseMediaMetadata> => {
+      const part = parts[index];
+      const directoryDate = this._getDirectoryDate(part);
+      const childConfig =
+        index < parts.length - 1 ? createConfig(index + 1) : fileConfig;
+
+      return {
+        metadataGenerator: (
+          media: BrowseMedia,
+          parent?: RichBrowseMedia<BrowseMediaMetadata>,
+        ) =>
+          this._motionEyeMetadataGeneratorDirectory(
+            cameraID,
+            directoryDate,
+            media,
+            parent,
+          ),
+
+        // Without a date component in the directory, match by title.
+        matcher: (media: RichBrowseMedia<BrowseMediaMetadata>) =>
+          media.can_expand &&
+          (directoryDate
+            ? isMediaWithinDates(media, matchOptions?.start, matchOptions?.end)
+            : media.title === part),
+        ...(childConfig && { next: () => childConfig }),
+      };
+    };
+    return createConfig(0);
   }
 
   public async getEvents(
     hass: HomeAssistant,
     store: CameraManagerReadOnlyConfigStore,
-    query: EventQuery,
+    query: Limited<EventQuery>,
     engineOptions?: EngineOptions,
   ): Promise<EventQueryResultsMap | null> {
-    if (hasUnsupportedFilters(query)) {
+    const range = getTimeRangeBeyondCursor(query);
+    if (hasUnsupportedFilters(query) || !range) {
       return null;
     }
+    const cursor = query.cursor;
+    const order = query.order ?? 'newest-first';
 
     const output: EventQueryResultsMap = new Map();
     const getEventsForCamera = async (cameraID: string): Promise<void> => {
       const perCameraQuery = { ...query, cameraIDs: new Set([cameraID]) };
       const cachedResult =
-        engineOptions?.useCache ?? true ? this._requestCache.get(perCameraQuery) : null;
+        engineOptions?.allowCached ?? true
+          ? this._requestCache.get(perCameraQuery)
+          : null;
       if (cachedResult) {
         output.set(perCameraQuery, cachedResult as EventQueryResults);
         return;
       }
 
-      const cameraConfig = store.getCameraConfig(cameraID);
-      if (!cameraConfig) {
+      const camera = store.getCamera(cameraID);
+      if (!(camera instanceof EntityCamera)) {
+        return;
+      }
+      const roots = this._getMediaRoots(camera, perCameraQuery);
+      if (!roots?.length) {
         return;
       }
 
-      const directories = await this._getMatchingDirectories(
-        hass,
-        store,
-        cameraID,
-        perCameraQuery,
-        engineOptions,
-      );
-      if (!directories || !directories.length) {
-        return;
-      }
-
+      const cameraConfig = camera.getConfig();
       const moviesDateFormat = this._convertMotionEyeTimeFormatToDateFNS(
         cameraConfig.motioneye.movies.file_pattern,
       );
       const imagesDateFormat = this._convertMotionEyeTimeFormatToDateFNS(
         cameraConfig.motioneye.images.file_pattern,
       );
-
-      const limit = perCameraQuery.limit ?? CAMERA_MANAGER_ENGINE_EVENT_LIMIT_DEFAULT;
-      const media = await this._browseMediaWalker.walk(
-        hass,
-        [
-          {
-            targets: directories,
-            metadataGenerator: (
-              media: BrowseMedia,
-              parent?: RichBrowseMedia<BrowseMediaMetadata>,
-            ) => {
-              if (
-                media.media_class === MEDIA_CLASS_IMAGE ||
-                media.media_class === MEDIA_CLASS_VIDEO
-              ) {
-                return this._motionEyeMetadataGeneratorFile(
-                  cameraID,
-                  media.media_class === MEDIA_CLASS_IMAGE
-                    ? imagesDateFormat
-                    : moviesDateFormat,
-                  media,
-                  parent,
-                );
-              }
-              return null;
-            },
-            earlyExit: (media) => media.length >= limit,
-            matcher: (media: RichBrowseMedia<BrowseMediaMetadata>) =>
-              !media.can_expand &&
-              isMediaWithinDates(media, perCameraQuery.start, perCameraQuery.end),
-          },
-        ],
-        {
-          ...(engineOptions?.useCache !== false && { cache: this._fileCache }),
+      const fileConfig: BrowseMediaTargetConfig<BrowseMediaMetadata> = {
+        metadataGenerator: (
+          media: BrowseMedia,
+          parent?: RichBrowseMedia<BrowseMediaMetadata>,
+        ) => {
+          if (
+            media.media_class === MEDIA_CLASS_IMAGE ||
+            media.media_class === MEDIA_CLASS_VIDEO
+          ) {
+            return this._motionEyeMetadataGeneratorFile(
+              cameraID,
+              media.media_class === MEDIA_CLASS_IMAGE
+                ? imagesDateFormat
+                : moviesDateFormat,
+              media,
+              parent,
+            );
+          }
+          return null;
         },
-      );
+        matcher: (media: RichBrowseMedia<BrowseMediaMetadata>) =>
+          !media.can_expand &&
+          isMediaWithinDates(media, perCameraQuery.start, perCameraQuery.end),
+        ...(cursor && {
+          childrenFilter: (files: RichBrowseMedia<BrowseMediaMetadata>[]) =>
+            getItemsBeyondCursor(files, getBrowseMediaSortKey, cursor, order),
+        }),
+      };
+      const openingOrder = createOpeningOrder(perCameraQuery);
 
-      // Sort by most recent then slice at the query limit.
-      const sortedMedia = orderBy(
+      const media = (
+        await allPromises(
+          roots,
+          async (root) =>
+            await this._browseMediaWalker.walk(
+              hass,
+              [root.target],
+              this._getDirectoryConfig(
+                cameraID,
+                root.directoryPattern,
+                range,
+                fileConfig,
+              ),
+              {
+                cache: this._cache,
+                allowCached: engineOptions?.allowCached,
+                ...(openingOrder && { openingOrder }),
+              },
+            ),
+        )
+      ).flat();
+
+      const sortedMedia = sortByKeyWithLimit(
         media,
-        (media: RichBrowseMedia<BrowseMediaMetadata>) => media._metadata?.startDate,
-        'desc',
-      ).slice(0, perCameraQuery.limit ?? CAMERA_MANAGER_ENGINE_EVENT_LIMIT_DEFAULT);
+        getBrowseMediaSortKey,
+        perCameraQuery,
+      );
 
       const result: MotionEyeEventQueryResults = {
         type: QueryResultsType.Event,
         engine: Engine.MotionEye,
         browseMedia: sortedMedia,
+        expiry: add(new Date(), { seconds: BROWSE_MEDIA_CACHE_SECONDS }),
       };
 
-      if (engineOptions?.useCache ?? true) {
-        this._requestCache.set(
-          perCameraQuery,
-          { ...result, cached: true },
-          result.expiry,
-        );
-      }
+      this._requestCache.set(perCameraQuery, { ...result, cached: true }, result.expiry);
       output.set(perCameraQuery, result);
     };
 
@@ -345,7 +404,7 @@ export class MotionEyeCameraManagerEngine extends BrowseMediaCameraManagerEngine
     engineOptions?: EngineOptions,
   ): Promise<MediaMetadataQueryResultsMap | null> {
     const output: MediaMetadataQueryResultsMap = new Map();
-    if ((engineOptions?.useCache ?? true) && this._requestCache.has(query)) {
+    if ((engineOptions?.allowCached ?? true) && this._requestCache.has(query)) {
       const cachedResult = <MediaMetadataQueryResults | null>(
         this._requestCache.get(query)
       );
@@ -357,16 +416,40 @@ export class MotionEyeCameraManagerEngine extends BrowseMediaCameraManagerEngine
 
     const days: Set<string> = new Set();
     const getDaysForCamera = async (cameraID: string): Promise<void> => {
-      const directories = await this._getMatchingDirectories(
-        hass,
-        store,
-        cameraID,
-        null,
-        engineOptions,
-      );
-      for (const dayDirectory of directories ?? []) {
-        if (dayDirectory._metadata?.startDate) {
-          days.add(formatDate(dayDirectory._metadata.startDate));
+      const camera = store.getCamera(cameraID);
+      if (!(camera instanceof EntityCamera)) {
+        return;
+      }
+      const directories = (
+        await allPromises(
+          this._getMediaRoots(camera) ?? [],
+          async (root) =>
+            await this._browseMediaWalker.walk(
+              hass,
+              [root.target],
+              this._getDirectoryConfig(cameraID, root.directoryPattern),
+              {
+                cache: this._cache,
+                allowCached: engineOptions?.allowCached,
+              },
+            ),
+        )
+      ).flat();
+      const now = new Date();
+      for (const directory of directories) {
+        const startTime = directory._metadata?.startTime;
+        if (!startTime) {
+          continue;
+        }
+
+        // A directory can cover many days, e.g. a year directory whose file
+        // names hold the rest of the date. Days after today hold no media yet.
+        const endTime = min([directory._metadata?.endTime ?? startTime, now]);
+        for (const day of eachDayOfInterval({
+          start: startTime,
+          end: max([startTime, endTime]),
+        })) {
+          days.add(formatISODate(day));
         }
       }
     };
@@ -383,9 +466,7 @@ export class MotionEyeCameraManagerEngine extends BrowseMediaCameraManagerEngine
       cached: false,
     };
 
-    if (engineOptions?.useCache ?? true) {
-      this._requestCache.set(query, { ...result, cached: true }, result.expiry);
-    }
+    this._requestCache.set(query, { ...result, cached: true }, result.expiry);
     output.set(query, result);
     return output;
   }

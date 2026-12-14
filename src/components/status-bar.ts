@@ -30,6 +30,9 @@ export class AdvancedCameraCardStatusBar extends LitElement {
   public items?: StatusBarItem[];
 
   @property({ attribute: false })
+  public targetID?: string;
+
+  @property({ attribute: false })
   public config?: StatusBarConfig;
 
   @property({ attribute: false, hasChanged: contentsChanged })
@@ -41,8 +44,8 @@ export class AdvancedCameraCardStatusBar extends LitElement {
       this._controller.setConfig(this.config);
     }
 
-    if (changedProperties.has('items')) {
-      this._controller.setItems(this.items ?? []);
+    if (changedProperties.has('items') || changedProperties.has('targetID')) {
+      this._controller.setItems(this.items ?? [], this.targetID);
     }
 
     if (changedProperties.has('autoHideState') && this.autoHideState) {

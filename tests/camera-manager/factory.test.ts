@@ -14,7 +14,6 @@ import { Engine } from '../../src/camera-manager/types';
 import type { HASSManagerReadonlyInterface } from '../../src/card-controller/hass/types';
 import type { CameraConfig } from '../../src/config/schema/cameras';
 import type { EntityRegistryManager } from '../../src/ha/registry/entity/types';
-import type { ResolvedMediaCache } from '../../src/ha/resolved-media';
 import { createCameraConfig } from '../config/test-utils';
 import { createHASS, createHASSManager } from '../test-utils';
 
@@ -24,7 +23,6 @@ interface FactoryTestContext {
   engine: CameraManagerEngine;
   entityRegistryManager: EntityRegistryManager;
   hassManager: HASSManagerReadonlyInterface;
-  resolvedMediaCache: ResolvedMediaCache;
 }
 
 const createFactory = (options?: {
@@ -35,7 +33,6 @@ const createFactory = (options?: {
   const engine = mock<CameraManagerEngine>();
   const entityRegistryManager = mock<EntityRegistryManager>();
   const hassManager = createHASSManager();
-  const resolvedMediaCache = mock<ResolvedMediaCache>();
 
   vi.mocked(engineFactory.getEngineForCamera).mockResolvedValue(Engine.Generic);
   vi.mocked(engineFactory.createEngine).mockResolvedValue(engine);
@@ -48,14 +45,12 @@ const createFactory = (options?: {
     factory: new CameraFactory(engineFactory, {
       hassManager,
       entityRegistryManager,
-      resolvedMediaCache,
       eventCallback: options?.eventCallback,
     }),
     engineFactory,
     engine,
     entityRegistryManager,
     hassManager,
-    resolvedMediaCache,
   };
 };
 
@@ -101,9 +96,7 @@ describe('CameraFactory', () => {
 
   it('should create one engine per engine type', async () => {
     const eventCallback = vi.fn();
-    const { factory, engineFactory, hassManager, resolvedMediaCache } = createFactory({
-      eventCallback,
-    });
+    const { factory, engineFactory, hassManager } = createFactory({ eventCallback });
 
     await factory.buildCameras(createHASS(), [
       createCameraConfig({ id: 'one', engine: 'generic' }),
@@ -114,7 +107,6 @@ describe('CameraFactory', () => {
     expect(engineFactory.createEngine).toHaveBeenCalledWith(Engine.Generic, {
       eventCallback,
       hassManager,
-      resolvedMediaCache,
     });
   });
 

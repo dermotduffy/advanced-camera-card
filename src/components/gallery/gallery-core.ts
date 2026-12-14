@@ -45,31 +45,37 @@ export class AdvancedCameraCardGalleryCore extends LitElement {
   private _refSentinelBottom: Ref<HTMLElement> = createRef();
   private _refSlot: Ref<HTMLSlotElement> = createRef();
 
+  // A spacer before the first item, which the controller shows when the number
+  // of newer items loaded does not divide evenly by the number of columns, so
+  // the thumbnails don't re-flow jarringly on gallery extension.
+  private _refSpacer: Ref<HTMLElement> = createRef();
+
   private _controller = new GalleryCoreController(
     this,
     () => this._refSlot.value ?? null,
     () => this._refSentinelBottom.value ?? null,
+    () => this._refSpacer.value ?? null,
     (show) => {
       this._showLoaderTop = show;
     },
     (show) => {
-      this._showSentinelBottom = show;
+      this._showLoaderBottom = show;
     },
   );
 
   // Top loader: A progress indicator is shown across the top of the gallery if
   // the user is _already_ at the top of the gallery and scrolls upwards. This
-  // attempts to fetch new content from "later" (more recently) than the current
-  // query. This is hidden by default.
+  // attempts to fetch content "after" the current query. This is hidden by
+  // default.
   @state()
   private _showLoaderTop = false;
 
-  // Bottom sentinel: A progress indicator shown in a "cell" (not across) at the
-  // bottom of the gallery. Once visible an attempt is optionally made to extend
-  // the gallery downwards. This is rendered by default (so intersection can be
-  // detected), and hidden during fetches.
+  // Bottom loader: A progress indicator shown across the bottom of the gallery
+  // while content "before" the current query is fetched. It is
+  // shown inside the bottom sentinel, the element after the grid whose coming
+  // into view starts the fetch.
   @state()
-  private _showSentinelBottom = true;
+  private _showLoaderBottom = false;
 
   protected willUpdate(changedProps: PropertyValues): void {
     if (
@@ -87,26 +93,28 @@ export class AdvancedCameraCardGalleryCore extends LitElement {
   }
 
   protected render(): TemplateResult | void {
-    return html` <div class="grid">
-      ${this.extendUp && this._showLoaderTop
-        ? html`${renderProgressIndicator({
-            cardWideConfig: this.cardWideConfig,
-            classes: {
-              top: true,
-            },
-            size: 'small',
-          })}`
-        : ''}
-      <slot ${ref(this._refSlot)} @slotchange=${() => this._controller.updateContents()}>
-      </slot>
-      ${this.extendDown && this._showSentinelBottom
-        ? html`${renderProgressIndicator({
-            cardWideConfig: this.cardWideConfig,
-            componentRef: this._refSentinelBottom,
-            size: 'small',
-          })}`
-        : ''}
-    </div>`;
+    return html`${this.extendUp && this._showLoaderTop ? this._renderLoader() : ''}
+      <div class="grid">
+        <slot name="up"></slot>
+        <div ${ref(this._refSpacer)} hidden></div>
+        <slot
+          ${ref(this._refSlot)}
+          @slotchange=${() => this._controller.updateContents()}
+        >
+        </slot>
+      </div>
+      ${this.extendDown
+        ? html`<div ${ref(this._refSentinelBottom)}>
+            ${this._showLoaderBottom ? this._renderLoader() : ''}
+          </div>`
+        : ''}`;
+  }
+
+  private _renderLoader(): TemplateResult {
+    return renderProgressIndicator({
+      cardWideConfig: this.cardWideConfig,
+      size: 'small',
+    });
   }
 
   static get styles(): CSSResultGroup {

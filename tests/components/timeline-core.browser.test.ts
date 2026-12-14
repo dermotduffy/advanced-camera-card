@@ -1,3 +1,4 @@
+import { format, subDays, subMinutes } from 'date-fns';
 import { assert, describe, expect, it } from 'vitest';
 
 // The card imports the timeline component lazily, and `card.waitForSelector`
@@ -7,7 +8,19 @@ import '../../src/components/timeline';
 import type { FrigateReview } from '../../src/camera-manager/frigate/types';
 import type { AdvancedCameraCardDrawer } from '../../src/components/drawer';
 import type { PartialAdvancedCameraCardConfig } from '../../src/config/types';
-import { deepQuery, deepQueryAll, getElementAtPoint } from '../browser/dom';
+import { formatDateTime } from '../../src/utils/date/localized';
+import { View } from '../../src/view/view';
+import {
+  createFrontDoorFolderMedia,
+  FRONT_DOOR_FOLDER_CONTENT_ID,
+  registerFrontDoorFolder,
+} from '../browser/browse-media';
+import {
+  deepQuery,
+  deepQueryAll,
+  getElementAtPoint,
+  hoverElement,
+} from '../browser/dom';
 import {
   createFrigateCameraDescription,
   createTestFrigateEvent,
@@ -20,6 +33,8 @@ import { MountedCardFactory, type MountedCard } from '../browser/mounted-card';
 import {
   clickThumbnail,
   createCameraHASS,
+  createGenericCameraHASS,
+  createStillImageCameraConfig,
   createStillImageCardConfig,
   RESIZE_LOOP_CONSOLE_ERROR,
   waitForThumbnails,
@@ -71,6 +86,54 @@ const mountCardWithReviews = async (
   );
 };
 
+const getClipFileName = (time: Date): string =>
+  `${format(time, 'yyyy-MM-dd HH:mm:ss')}.mp4`;
+
+// Mount a card that opens on the timeline, with a folder holding a clip that
+// starts at each of the given times. By default, one camera uses the folder as
+// its media.
+const mountCardWithFolderClips = async (
+  times: Date[],
+  cameras: PartialAdvancedCameraCardConfig['cameras'] = [
+    { ...createStillImageCameraConfig(), media: { type: 'folder' } },
+  ],
+): Promise<MountedCard> => {
+  const hass = createGenericCameraHASS({ cameras: ['camera.garden'] });
+  registerFrontDoorFolder(
+    hass,
+    times.map((time) => createFrontDoorFolderMedia(getClipFileName(time), 'video')),
+  );
+
+  return await MountedCardFactory.createFromSource(
+    createStillImageCardConfig({
+      cameras,
+      folders: [
+        {
+          type: 'ha',
+          ha: {
+            path: [
+              { id: FRONT_DOOR_FOLDER_CONTENT_ID },
+              {
+                parsers: [
+                  {
+                    type: 'startdate',
+                    regexp: '^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}',
+                    format: 'yyyy-MM-dd HH:mm:ss',
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+      view: { default: 'timeline' },
+      debug: { logging: true },
+    }),
+    hass,
+    { toleratedConsoleErrors: [RESIZE_LOOP_CONSOLE_ERROR] },
+  );
+};
+
 describe('AdvancedCameraCardTimelineCore', () => {
   it('should draw the timeline tools on a background of their own', async () => {
     const card = await mountCardWithTimeline({ view: { default: 'timeline' } });
@@ -115,7 +178,7 @@ describe('AdvancedCameraCardTimelineCore', () => {
     });
 
     await waitForThumbnails(card, 1);
-    await clickThumbnail(card.card, 0);
+    await clickThumbnail(card, 0);
 
     await card.events.waitForFirst('advanced-camera-card:media:loaded');
 
@@ -239,7 +302,7 @@ describe('AdvancedCameraCardTimelineCore', () => {
 
       // Frigate hands back its newest review first, which is the alert one.
       await waitForThumbnails(card, 2);
-      await clickThumbnail(card.card, 0);
+      await clickThumbnail(card, 0);
 
       const item = await card.waitForRender(
         () => deepQuery<HTMLElement>(card.card, `${HIGH_SEVERITY_ITEM}.vis-selected`),
@@ -293,6 +356,159 @@ describe('AdvancedCameraCardTimelineCore', () => {
 
       expect(drawn.clusters).toBeGreaterThan(0);
       expect(drawn.items).toBeLessThan(10);
+    });
+  });
+
+  describe('thumbnail popup', () => {
+    it('should show a full size details panel beside a wide thumbnail', async () => {
+      const card = await mountCardWithReviews(
+        [createTestFrigateReview('review', getRecentTime(600))],
+        {
+          timeline: {
+            // A clustering timeline replaces its items each time it redraws,
+            // which can detach the item before the pointer reaches it.
+            clustering_threshold: 0,
+            controls: { thumbnails: { size: 100, aspect_ratio: [16, 9] } },
+          },
+        },
+      );
+
+      await hoverElement(
+        await card.waitForSelector('.vis-item:not(.vis-background):not(.vis-cluster)'),
+      );
+      const popup = await card.waitForSelector(
+        'advanced-camera-card-timeline-thumbnail',
+      );
+      const thumbnail = await card.waitForRender(
+        () => deepQuery<HTMLElement>(popup, 'advanced-camera-card-thumbnail'),
+        'the popup thumbnail',
+      );
+      const feature = deepQuery(thumbnail, 'advanced-camera-card-thumbnail-feature');
+      const panel = deepQuery(thumbnail, 'advanced-camera-card-thumbnail-details-panel');
+      const controls = deepQuery(thumbnail, 'advanced-camera-card-thumbnail-controls');
+      assert(feature);
+      assert(panel);
+      assert(controls);
+
+      // The popup is as tall as `size`, beside a 56px tall image.
+      const thumbnailRect = thumbnail.getBoundingClientRect();
+      expect(Math.abs(thumbnailRect.height - 100)).toBeLessThanOrEqual(1);
+      expect(Math.abs(thumbnailRect.width - 250)).toBeLessThanOrEqual(1);
+      expect(
+        Math.abs(feature.getBoundingClientRect().height - 56.25),
+      ).toBeLessThanOrEqual(1);
+      expect(panel.getAttribute('tier')).toBe('standard');
+      expect(controls.getAttribute('tier')).toBe('compact');
+    });
+
+    it('should show the thumbnail of a folder clip', async () => {
+      const card = await mountCardWithFolderClips([subMinutes(new Date(), 20)], []);
+
+      await hoverElement(await card.waitForSelector('.vis-item:not(.vis-background)'));
+      const popup = await card.waitForSelector(
+        'advanced-camera-card-timeline-thumbnail',
+      );
+      await card.waitForRender(
+        () => deepQuery(popup, 'advanced-camera-card-thumbnail'),
+        'the popup thumbnail',
+      );
+    });
+  });
+
+  describe('opening the timeline view', () => {
+    it('should not run a second query', async () => {
+      const card = await mountCardWithReviews(
+        [createTestFrigateReview('review', getRecentTime(600))],
+        { debug: { logging: true } },
+      );
+
+      // The timeline selects the newest media only after deciding whether it
+      // needs a query of its own.
+      await card.waitForSelector('.vis-item.vis-selected');
+
+      // The card logs every view it sets.
+      const views = card.console
+        .getEntries('debug')
+        .map(({ args }) => args[1])
+        .filter((view): view is View => view instanceof View);
+      const openedIndex = views.findIndex(
+        (view) => !view.context?.loading?.query && !!view.queryResults,
+      );
+      expect(openedIndex).toBeGreaterThanOrEqual(0);
+      expect(
+        views.slice(openedIndex).some((view) => !!view.context?.loading?.query),
+      ).toBe(false);
+    });
+  });
+
+  describe('with folders', () => {
+    it('should draw the timeline when two cameras show the same folder', async () => {
+      const card = await mountCardWithFolderClips(
+        [subMinutes(new Date(), 20)],
+        [
+          { ...createStillImageCameraConfig(), media: { type: 'folder' } },
+          {
+            ...createStillImageCameraConfig('camera.garden'),
+            media: { type: 'folder' },
+          },
+        ],
+      );
+
+      await card.waitForSelector('.vis-item');
+      expect(deepQueryAll(card.card, '.vis-label')).toHaveLength(1);
+    });
+
+    it('should show folder media on a card without cameras', async () => {
+      const card = await mountCardWithFolderClips([subMinutes(new Date(), 20)], []);
+
+      await card.waitForSelector('.vis-item');
+    });
+  });
+
+  describe('moving to another time', () => {
+    const waitForClipThumbnail = async (
+      card: MountedCard,
+      time: Date,
+    ): Promise<void> => {
+      await card.waitForRender(
+        () =>
+          deepQuery(
+            card.card,
+            `advanced-camera-card-thumbnail[aria-label="${formatDateTime(time)}"]`,
+          ),
+        `the thumbnail of the clip at ${formatDateTime(time)}`,
+      );
+    };
+
+    it('should pan to a chosen time on open without redrawing the timeline', async () => {
+      const now = new Date();
+      const recentTime = subMinutes(now, 20);
+      const olderTime = subDays(now, 3);
+
+      // The timeline queries the folder only for the time it shows, so moving
+      // days away makes it query again.
+      const card = await mountCardWithFolderClips([recentTime, olderTime]);
+
+      await waitForClipThumbnail(card, recentTime);
+
+      // The timeline has opened once it selects the newest media.
+      await card.waitForSelector('.vis-item.vis-selected');
+      const timeline = deepQuery(card.card, '.vis-timeline');
+      assert(timeline);
+
+      const datePicker = deepQuery<HTMLInputElement>(
+        card.card,
+        'input[type="datetime-local"]',
+      );
+      assert(datePicker);
+
+      // The date input is hidden behind the calendar icon, which opens the
+      // browser's own picker that a test cannot use, so set the value directly.
+      datePicker.value = format(olderTime, "yyyy-MM-dd'T'HH:mm");
+      datePicker.dispatchEvent(new Event('change'));
+
+      await waitForClipThumbnail(card, olderTime);
+      expect(deepQuery(card.card, '.vis-timeline')).toBe(timeline);
     });
   });
 });

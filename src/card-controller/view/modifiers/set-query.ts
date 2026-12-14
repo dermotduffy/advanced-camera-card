@@ -5,7 +5,7 @@ import type { ViewModifier } from '../types';
 
 export class SetQueryViewModifier implements ViewModifier {
   private _query?: UnifiedQuery | null;
-  private _queryResults?: QueryResults | null;
+  protected _queryResults?: QueryResults | null;
 
   constructor(options?: {
     query?: UnifiedQuery | null;

@@ -23,7 +23,11 @@ import { VideoMediaPlayerController } from '../components-lib/media-player/video
 import { renderMediaNotification } from '../components/notification/media.js';
 import { localize } from '../localize/localize.js';
 import liveHAComponentsStyle from '../scss/live-ha-components.scss?inline';
-import type { MediaPlayer, MediaPlayerController } from '../types.js';
+import type {
+  MediaPlayer,
+  MediaPlayerController,
+  UnsubscribeCallback,
+} from '../types.js';
 import { mayHaveAudio } from '../utils/audio.js';
 import { errorToConsole } from '../utils/basic.js';
 import {
@@ -37,6 +41,7 @@ import {
   dispatchMediaPlayEvent,
   dispatchMediaVolumeChangeEvent,
 } from '../utils/media-info.js';
+import { subscribeToDocumentVisibility } from './ha-player-visibility.js';
 import type {
   AdvancedCameraCardHaHlsPlayerElement,
   ConstructableHaHlsPlayer,
@@ -74,6 +79,21 @@ void customElements.whenDefined('ha-hls-player').then(() => {
     );
 
     private _lastErrored = false;
+
+    private _unsubscribeVisibility: UnsubscribeCallback | null = null;
+
+    public connectedCallback(): void {
+      super.connectedCallback();
+      this._unsubscribeVisibility = subscribeToDocumentVisibility(
+        this._handleVisibilityChange,
+      );
+    }
+
+    public disconnectedCallback(): void {
+      this._unsubscribeVisibility?.();
+      this._unsubscribeVisibility = null;
+      super.disconnectedCallback();
+    }
 
     public async getMediaPlayerController(): Promise<MediaPlayerController | null> {
       return this._mediaPlayerController;
@@ -130,10 +150,10 @@ void customElements.whenDefined('ha-hls-player').then(() => {
 
       super.updated(changedProps);
 
-      // Announce each transition into fatal failure. The error is cleared
-      // whenever the stream is restarted, so a player can fail more than once
-      // and every failure must be reported. Non-fatal errors are recoverable
-      // and are only logged (see render()).
+      // Dispatch a live error on each transition into fatal failure. The error
+      // is cleared whenever the stream is restarted, so a player can fail more
+      // than once and every failure must be reported. Non-fatal errors are
+      // recoverable and are only logged (see render()).
       const errored = !!this._error && this._errorIsFatal;
       if (errored && !this._lastErrored) {
         dispatchLiveErrorEvent(this, { description: this._error });
@@ -174,6 +194,14 @@ void customElements.whenDefined('ha-hls-player').then(() => {
       if (info) {
         this._mediaLoadedInfoSourceController.set(info);
       }
+    }
+
+    protected _cleanUp(): void {
+      // Home Assistant also calls this to restart a stream on the same <video>:
+      // clearing first lets the last frame still be read, and lets the new
+      // stream be reported as loaded.
+      this._mediaLoadedInfoSourceController.clear();
+      super._cleanUp();
     }
 
     static get styles(): CSSResultGroup {

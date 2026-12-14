@@ -133,10 +133,10 @@ export class AdvancedCameraCardGo2RTC extends LitElement implements MediaPlayer 
     }
   }
 
-  // The signed URL controller announces only the URLs it resolves
-  // asynchronously, so the player is built from whatever URL it currently
-  // holds. Lit runs that controller's own update between `willUpdate` and
-  // `update`, so this overrides the latter.
+  // The signed URL controller requests a host update only for the URLs it
+  // resolves asynchronously, so the player is built from whatever URL it
+  // currently holds. Lit runs that controller's own update between `willUpdate`
+  // and `update`, so this overrides the latter.
   protected update(changedProps: PropertyValues): void {
     const src = this._signedURLController.getValue();
     if (src !== this._playerSource) {

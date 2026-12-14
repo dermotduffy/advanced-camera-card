@@ -2,5 +2,5 @@
   "name": "Advanced Camera Card",
   "render_readme": true,
   "filename": "advanced-camera-card.js",
-  "homeassistant": "2022.3.0"
+  "homeassistant": "2025.6.0"
 }

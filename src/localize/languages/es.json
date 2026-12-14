@@ -1,0 +1,1019 @@
+{
+  "actions": {
+    "abort": "Acción cancelada",
+    "confirmation": "Confirma esta acción"
+  },
+  "common": {
+    "advanced_camera_card": "Advanced Camera Card",
+    "advanced_camera_card_description": "Una Advanced Camera Card",
+    "close": "Cerrar",
+    "event": "Evento",
+    "folder": "Carpeta",
+    "in_progress": "En curso",
+    "no_media": "No hay contenido multimedia que mostrar",
+    "notification": "Notificación",
+    "retry": "Reintentar",
+    "set_reviews": {
+      "reviewed": "Marcar como revisada",
+      "unreviewed": "Marcar como sin revisar"
+    },
+    "severities": {
+      "high": "Alta",
+      "low": "Baja",
+      "medium": "Media"
+    },
+    "severity": "Gravedad",
+    "today": "Hoy",
+    "up": "Carpeta superior",
+    "yesterday": "Ayer"
+  },
+  "config": {
+    "cameras": {
+      "always_error_if_entity_unavailable": "Tratar siempre como error que la entidad no esté disponible",
+      "camera_entity": "Entidad de cámara",
+      "capabilities": {
+        "capabilities": {
+          "2-way-audio": "Audio bidireccional",
+          "clips": "Clips",
+          "favorite-events": "Eventos favoritos",
+          "favorite-recordings": "Grabaciones favoritas",
+          "live": "En directo",
+          "menu": "Menú",
+          "ptz": "PTZ",
+          "recordings": "Grabaciones",
+          "remote-control-entity": "Entidad de control remoto",
+          "reviews": "Revisiones",
+          "seek": "Búsqueda temporal",
+          "snapshots": "Instantáneas",
+          "substream": "Subflujo",
+          "trigger": "Activación"
+        },
+        "disable": "Desactivar",
+        "disable_except": "Desactivar excepto",
+        "editor_label": "Capacidades",
+        "force": "Forzar"
+      },
+      "cast": {
+        "dashboard": {
+          "dashboard_path": "Ruta del panel",
+          "editor_label": "Panel",
+          "view_path": "Ruta de la vista"
+        },
+        "editor_label": "Transmisión",
+        "method": "Método de transmisión",
+        "methods": {
+          "dashboard": "Panel",
+          "standard": "Estándar"
+        }
+      },
+      "dependencies": {
+        "all_cameras": "Mostrar los eventos de todas las cámaras con esta cámara",
+        "cameras": "Mostrar los eventos de cámaras concretas con esta cámara",
+        "editor_label": "Dependencias"
+      },
+      "dimensions": {
+        "aspect_ratio": "Relación de aspecto fija",
+        "editor_label": "Dimensiones",
+        "layout": {
+          "editor_label": "Disposición de la cámara",
+          "fit": "Ajuste de la disposición",
+          "fits": {
+            "contain": "El contenido se ajusta dentro (con bandas)",
+            "cover": "El contenido se amplía proporcionalmente para cubrir la tarjeta",
+            "fill": "El contenido se estira para llenar la tarjeta"
+          },
+          "pan": {
+            "editor_label": "Desplazamiento de la disposición",
+            "x": "% horizontal",
+            "y": "% vertical"
+          },
+          "position": {
+            "editor_label": "Posición de cobertura de la disposición",
+            "x": "% horizontal",
+            "y": "% vertical"
+          },
+          "view_box": {
+            "bottom": "% de recorte inferior",
+            "editor_label": "Área visible de la disposición",
+            "left": "% de recorte izquierdo",
+            "right": "% de recorte derecho",
+            "top": "% de recorte superior"
+          },
+          "zoom": "Factor de zoom"
+        },
+        "rotation": "Rotación",
+        "rotations": {
+          "0": "Ninguna",
+          "90": "90° en sentido horario",
+          "180": "180° en sentido horario",
+          "270": "270° en sentido horario"
+        }
+      },
+      "engine": "Motor de la cámara",
+      "engines": {
+        "auto": "Automático",
+        "editor_label": "Motor",
+        "frigate": "Frigate",
+        "generic": "Genérico",
+        "motioneye": "MotionEye",
+        "reolink": "Reolink",
+        "tplink": "TP-Link"
+      },
+      "frigate": {
+        "camera_name": "Nombre de la cámara en Frigate (detectado a partir de la entidad)",
+        "client_id": "ID de cliente de Frigate (si hay más de un servidor Frigate)",
+        "editor_label": "Frigate",
+        "labels": "Etiquetas/filtros de objetos de Frigate",
+        "url": "URL del servidor Frigate",
+        "zones": "Zonas de Frigate"
+      },
+      "go2rtc": {
+        "editor_label": "go2rtc",
+        "metadata_fetch_timeout_seconds": "Tiempo máximo de obtención de metadatos en segundos",
+        "modes": {
+          "editor_label": "Modos de go2rtc",
+          "mjpeg": "Motion JPEG (MJPEG)",
+          "mp4": "MPEG-4 (MP4)",
+          "mse": "Media Source Extensions (MSE)",
+          "webrtc": "Web Real-Time Communication (WebRTC)"
+        },
+        "stream": "Nombre del flujo",
+        "url": "URL"
+      },
+      "icon": "Icono (detectado automáticamente)",
+      "id": "ID único de esta cámara en esta tarjeta",
+      "image": {
+        "editor_label": "Imagen",
+        "preserve_frame_seconds": "Segundos que un fotograma conservado de la cámara puede hacer de imagen en directo (0=nunca)",
+        "refresh_seconds": "Segundos entre actualizaciones de la imagen en directo (0=nunca)",
+        "url": "URL de imagen que usar en lugar de la instantánea de la entidad de cámara"
+      },
+      "live_provider": "Proveedor de la vista en directo de esta cámara",
+      "live_provider_options": {
+        "editor_label": "Proveedor en directo"
+      },
+      "live_providers": {
+        "auto": "Automático",
+        "go2rtc": "go2rtc",
+        "go2rtc-experimental": "go2rtc (implementación experimental)",
+        "ha": "Flujo de vídeo de Home Assistant (p. ej., HLS, LL-HLS, WebRTC a través de HA)",
+        "image": "Imagen",
+        "jsmpeg": "JSMpeg",
+        "webrtc-card": "WebRTC Card (p. ej., la WebRTC Card de AlexxIT)"
+      },
+      "media": {
+        "editor_label": "Contenido multimedia",
+        "events_type": "Subtipo de eventos",
+        "folders": "ID de carpetas",
+        "reviewed": "Filtro de estado de revisión",
+        "revieweds": {
+          "all": "Todas (revisadas y sin revisar)",
+          "reviewed": "Solo revisadas",
+          "unreviewed": "Solo sin revisar"
+        },
+        "type": "Tipo predeterminado"
+      },
+      "motioneye": {
+        "editor_label": "MotionEye",
+        "images": {
+          "directory_pattern": "Patrón de directorio",
+          "editor_label": "Imágenes",
+          "file_pattern": "Patrón de fichero"
+        },
+        "movies": {
+          "directory_pattern": "Patrón de directorio",
+          "editor_label": "Películas",
+          "file_pattern": "Patrón de fichero"
+        },
+        "url": "URL de la interfaz de MotionEye"
+      },
+      "proxy": {
+        "editor_label": "Proxy",
+        "live": "En directo",
+        "media": "Contenido multimedia"
+      },
+      "reolink": {
+        "editor_label": "Reolink",
+        "media_resolution": {
+          "editor_label": "Resolución del contenido",
+          "high": "Alta resolución",
+          "low": "Baja resolución"
+        },
+        "url": "URL de la interfaz de Reolink"
+      },
+      "title": "Título (detectado automáticamente)",
+      "triggers": {
+        "doorbell": "Activar con las entidades de evento de timbre detectadas automáticamente",
+        "editor_label": "Activaciones",
+        "entities": "Activar desde otras entidades",
+        "events": {
+          "add_new_event": "Añadir activación por evento",
+          "editor_label": "Eventos de Home Assistant",
+          "event_data": "Filtro de datos del evento",
+          "event_type": "Tipo de evento"
+        },
+        "media_events": {
+          "clips": "Eventos con clips nuevos",
+          "editor_label": "Activar por eventos multimedia",
+          "events": "Todos los eventos",
+          "snapshots": "Eventos con instantáneas nuevas"
+        },
+        "motion": "Activar con el sensor de movimiento detectado automáticamente",
+        "occupancy": "Activar con el sensor de ocupación detectado automáticamente",
+        "reviews": {
+          "description": "Activar al actualizarse la descripción",
+          "editor_label": "Activaciones por revisiones"
+        }
+      },
+      "webrtc_card": {
+        "editor_label": "WebRTC Card",
+        "entity": "Entidad de cámara de la WebRTC Card",
+        "url": "URL de cámara de la WebRTC Card"
+      }
+    },
+    "common": {
+      "auto_hide_conditions": {
+        "call": "Durante una llamada de audio bidireccional",
+        "casting": "Mientras se transmite"
+      },
+      "controls": {
+        "builtin": "Controles de vídeo integrados",
+        "filter": {
+          "editor_label": "Filtro de contenido",
+          "mode": "Modo del filtro",
+          "modes": {
+            "left": "Filtro de contenido en un panel lateral a la izquierda",
+            "none": "Sin filtro de contenido",
+            "right": "Filtro de contenido en un panel lateral a la derecha"
+          }
+        },
+        "next_previous": {
+          "auto_hide": "Ocultar automáticamente",
+          "editor_label": "Siguiente y anterior",
+          "size": "Tamaño en píxeles",
+          "style": "Estilo",
+          "styles": {
+            "chevrons": "Flechas",
+            "icons": "Iconos",
+            "none": "Ninguno",
+            "thumbnails": "Miniaturas"
+          }
+        },
+        "ptz": {
+          "editor_label": "PTZ",
+          "hide_home": "Ocultar inicio y posiciones predefinidas",
+          "hide_pan_tilt": "Ocultar giro e inclinación",
+          "hide_type": "Ocultar el selector de tipo",
+          "hide_zoom": "Ocultar zoom",
+          "mode": "Modo",
+          "modes": {
+            "auto": "Automático",
+            "off": "Desactivado",
+            "on": "Activado"
+          },
+          "orientation": "Orientación",
+          "orientations": {
+            "horizontal": "Horizontal",
+            "vertical": "Vertical"
+          },
+          "position": "Posición",
+          "positions": {
+            "bottom-left": "Abajo a la izquierda",
+            "bottom-right": "Abajo a la derecha",
+            "top-left": "Arriba a la izquierda",
+            "top-right": "Arriba a la derecha"
+          },
+          "type": "Tipo predeterminado",
+          "types": {
+            "buttons": "Botones",
+            "gestures": "Gestos"
+          }
+        },
+        "thumbnails": {
+          "aspect_ratio": "Relación de aspecto (p. ej., '16:9')",
+          "editor_label": "Miniaturas",
+          "mode": "Modo",
+          "modes": {
+            "above": "Encima",
+            "below": "Debajo",
+            "left": "Panel lateral izquierdo",
+            "none": "Ninguno",
+            "right": "Panel lateral derecho"
+          },
+          "show_download_control": "Mostrar el control de descarga",
+          "show_favorite_control": "Mostrar el control de favorito",
+          "show_info_control": "Mostrar el control de información",
+          "show_review_control": "Mostrar el control de revisión",
+          "show_timeline_control": "Mostrar el control de línea de tiempo",
+          "size": "Tamaño en píxeles",
+          "style": "Estilo",
+          "styles": {
+            "auto": "Automático",
+            "hover": "Miniatura con detalles al pasar el ratón",
+            "overlay": "Miniatura con detalles superpuestos",
+            "panel": "Miniatura con panel de detalles",
+            "plain": "Miniatura sin detalles"
+          }
+        },
+        "timeline": {
+          "editor_label": "Minilínea de tiempo",
+          "mode": "Modo",
+          "modes": {
+            "above": "Encima",
+            "below": "Debajo",
+            "none": "Ninguno"
+          },
+          "pan_mode": "Modo de desplazamiento predeterminado",
+          "pan_modes": {
+            "pan": "Desplazar",
+            "seek": "Al desplazar se busca en todo el contenido",
+            "seek-in-camera": "Al desplazar se busca solo en la cámara seleccionada",
+            "seek-in-media": "Al desplazar se busca solo en el elemento seleccionado"
+          }
+        },
+        "wheel": "La rueda del ratón desplaza el carrusel de contenido"
+      },
+      "display": {
+        "editor_label": "Visualización",
+        "grid_columns": "Columnas exactas de la cuadrícula",
+        "grid_max_columns": "Máximo de columnas de la cuadrícula",
+        "grid_selected_position": "Posición del contenido seleccionado en la cuadrícula",
+        "grid_selected_positions": {
+          "default": "Elemento seleccionado en su posición predeterminada",
+          "first": "Elemento seleccionado el primero de la cuadrícula",
+          "last": "Elemento seleccionado el último de la cuadrícula"
+        },
+        "grid_selected_width_factor": "Multiplicar por este factor el ancho del contenido seleccionado",
+        "mode": "Modo"
+      },
+      "events_media_types": {
+        "all": "Todos",
+        "clips": "Clips",
+        "snapshots": "Instantáneas"
+      },
+      "image": {
+        "entity": "Entidad para el modo entidad",
+        "entity_parameters": "Parámetros de consulta añadidos a las URL de imagen basadas en la entidad (p. ej., width=1920&height=1080)",
+        "mode": "Modo de imagen",
+        "modes": {
+          "auto": "Elegido automáticamente según la configuración",
+          "camera": "Instantánea de Home Assistant de la entidad de cámara",
+          "default": "Imagen integrada predeterminada",
+          "entity": "Entidad con atributo entity_picture",
+          "screensaver": "Imagen aleatoria",
+          "url": "Cualquier imagen indicada por URL"
+        },
+        "proxy": {
+          "editor_label": "Proxy de imágenes"
+        },
+        "refresh_seconds": "Segundos entre actualizaciones (0=nunca)",
+        "url": "URL de imagen estática"
+      },
+      "interaction_modes": {
+        "active": "Solo mientras se interactúa",
+        "all": "Siempre, haya o no interacción",
+        "inactive": "Solo cuando no se interactúa"
+      },
+      "media_action_conditions": {
+        "call_mute": "Al terminar la llamada",
+        "call_unmute": "Al contestar la llamada",
+        "hidden": "Al ocultarse el navegador o la pestaña",
+        "microphone_mute": "Al silenciar el micrófono",
+        "microphone_unmute": "Al activar el micrófono",
+        "selected": "Al seleccionar",
+        "unselected": "Al deseleccionar",
+        "visible": "Al mostrarse el navegador o la pestaña"
+      },
+      "media_types": {
+        "auto": "Automático",
+        "events": "Eventos",
+        "folder": "Carpeta",
+        "recordings": "Grabaciones",
+        "reviews": "Revisiones"
+      },
+      "proxy": {
+        "dynamic": "Dinámico",
+        "modes": {
+          "auto": "Automático",
+          "false": "Desactivado",
+          "true": "Activado"
+        },
+        "ssl_ciphers": {
+          "auto": "Automático",
+          "default": "Predeterminado",
+          "editor_label": "Cifrados SSL",
+          "insecure": "Inseguro",
+          "intermediate": "Intermedio",
+          "modern": "Moderno"
+        },
+        "ssl_verification": {
+          "auto": "Automática",
+          "editor_label": "Verificación SSL",
+          "false": "Desactivada",
+          "true": "Activada"
+        }
+      },
+      "timeline": {
+        "clustering_threshold": "Número de eventos antes de agruparlos (0=sin agrupar)",
+        "show_recordings": "Mostrar grabaciones",
+        "style": "Estilo de la línea de tiempo",
+        "styles": {
+          "ribbon": "Eventos en una sola franja",
+          "stack": "Eventos apilados y agrupados"
+        },
+        "window_seconds": "Duración predeterminada de la ventana de la línea de tiempo en segundos"
+      },
+      "transition_effects": {
+        "none": "Sin transición",
+        "slide": "Transición deslizante"
+      }
+    },
+    "dimensions": {
+      "aspect_ratio": "Relación (p. ej., '16:9')",
+      "aspect_ratio_mode": "Modo de relación de aspecto",
+      "aspect_ratio_modes": {
+        "dynamic": "Dinámica",
+        "static": "Fija",
+        "unconstrained": "Libre"
+      },
+      "height": "Altura de la tarjeta en unidades CSS (p. ej., '500px')"
+    },
+    "editor": {
+      "mode": "Editor completo"
+    },
+    "folders": {
+      "ha": {
+        "editor_label": "Opciones de carpeta multimedia de Home Assistant",
+        "path_info": "En el editor de texto hay más opciones para buscar coincidencias de ruta",
+        "url": "URL de la carpeta multimedia"
+      },
+      "icon": "Icono",
+      "id": "ID único",
+      "navigation": "Navegación",
+      "navigations": {
+        "restricted": "Limitada a esta carpeta o inferiores",
+        "unrestricted": "Permitida por encima de esta carpeta"
+      },
+      "title": "Título",
+      "type": "Tipo",
+      "types": {
+        "ha": "Carpeta multimedia de Home Assistant"
+      }
+    },
+    "image": {
+      "zoomable": "Con zoom y desplazamiento"
+    },
+    "live": {
+      "auto_mute": "Silenciar automáticamente las cámaras en directo",
+      "auto_pause": "Pausar automáticamente las cámaras en directo",
+      "auto_play": "Reproducir automáticamente las cámaras en directo",
+      "auto_unmute": "Activar automáticamente el sonido de las cámaras en directo",
+      "controls": {
+        "call": {
+          "answer": "Contestar llamada",
+          "button_size": "Tamaño de los botones de llamada",
+          "buttons": {
+            "answer": "Botón de contestar",
+            "editor_label": "Botones",
+            "end": "Botón de colgar",
+            "microphone": "Botón de silenciar el micrófono",
+            "mute": "Botón de silenciar / activar sonido",
+            "reject": "Botón de rechazar"
+          },
+          "editor_label": "Llamada de audio bidireccional",
+          "enabled": "Mostrar los controles de llamada en pantalla",
+          "end": "Terminar llamada de audio bidireccional",
+          "lock": "Bloquear la interfaz durante una llamada activa",
+          "mute_audio": "Silenciar audio",
+          "mute_microphone": "Silenciar micrófono",
+          "reject": "Rechazar llamada",
+          "ringtone": {
+            "editor_label": "Tono de llamada",
+            "repeat": "Repeticiones del tono por llamada entrante (0=indefinidamente)",
+            "type": "Tipo",
+            "types": {
+              "arpeggio": "Arpegio",
+              "chime": "Carillón",
+              "custom": "URL de audio personalizada",
+              "melody": "Melodía",
+              "none": "Ninguno",
+              "westminster": "Westminster"
+            },
+            "url": "URL personalizada"
+          },
+          "start": "Iniciar llamada de audio bidireccional",
+          "unanswered_timeout_seconds": "Segundos antes de terminar las llamadas entrantes sin contestar (0=nunca)",
+          "unmute_audio": "Activar audio",
+          "unmute_microphone": "Activar micrófono"
+        },
+        "editor_label": "Controles en directo"
+      },
+      "draggable": "Arrastrable",
+      "lazy_load": "Las cámaras en directo se cargan bajo demanda",
+      "lazy_unload": "Las cámaras en directo se cierran cuando dejan de verse",
+      "microphone": {
+        "always_connected": "Mantener siempre el micrófono conectado",
+        "audio_processing": {
+          "auto_gain_control": "Control automático de ganancia",
+          "channel_count": "Número de canales (1=mono)",
+          "echo_cancellation": "Cancelación de eco",
+          "editor_label": "Procesamiento de audio",
+          "modes": {
+            "auto": "Automático",
+            "false": "Desactivado",
+            "true": "Activado"
+          },
+          "noise_suppression": "Supresión de ruido"
+        },
+        "auto_mute": "Silenciar automáticamente el micrófono",
+        "auto_unmute": "Activar automáticamente el micrófono",
+        "editor_label": "Micrófono",
+        "mute_after_microphone_mute_seconds": "Segundos tras silenciar el micrófono antes de silenciar el audio entrante"
+      },
+      "preload": "Precargar la vista en directo en segundo plano",
+      "show_image_during_load": "Mostrar una imagen fija mientras carga el flujo en directo",
+      "transition_effect": "Efecto de transición de las cámaras en directo",
+      "zoomable": "Con zoom y desplazamiento"
+    },
+    "media_viewer": {
+      "auto_mute": "Silenciar automáticamente el contenido",
+      "auto_pause": "Pausar automáticamente el contenido",
+      "auto_play": "Reproducir automáticamente el contenido",
+      "auto_unmute": "Activar automáticamente el sonido del contenido",
+      "controls": {
+        "editor_label": "Controles del visor de contenido"
+      },
+      "draggable": "Arrastrable",
+      "lazy_load": "El contenido del visor se carga bajo demanda en el carrusel",
+      "snapshot_click_plays_clip": "Al pulsar una instantánea se reproduce su clip",
+      "transition_effect": "Efecto de transición del visor de contenido",
+      "zoomable": "Con zoom y desplazamiento"
+    },
+    "menu": {
+      "alignment": "Alineación",
+      "alignments": {
+        "bottom": "Abajo",
+        "left": "Izquierda",
+        "right": "Derecha",
+        "top": "Arriba"
+      },
+      "auto_hide": "Condiciones de ocultación automática",
+      "button_size": "Tamaño de los botones en píxeles",
+      "buttons": {
+        "alignment": "Alineación",
+        "alignments": {
+          "matching": "Igual",
+          "opposing": "Opuesta"
+        },
+        "call": "Llamada / audio bidireccional",
+        "camera_ui": "Interfaz de la cámara",
+        "cameras": "Cámaras",
+        "clips": "Clips",
+        "display_mode": "Modo de visualización",
+        "download": "Descargar",
+        "editor_label": "Botones del menú",
+        "enabled": "Activado",
+        "expand": "Ampliar",
+        "folders": "Carpetas",
+        "fullscreen": "Pantalla completa",
+        "gallery": "Galería",
+        "icon": "Icono",
+        "image": "Imagen",
+        "inert": "No interactivo",
+        "info": "Información",
+        "iris": "Iris / vista predeterminada / mostrar menú",
+        "live": "En directo",
+        "media": "Contenido",
+        "media_player": "Enviar al reproductor multimedia",
+        "microphone": "Micrófono",
+        "mute": "Silenciar / activar sonido",
+        "permanent": "Mostrar con el menú oculto",
+        "pip": "Imagen en imagen",
+        "play": "Reproducir / pausar",
+        "priority": "Prioridad",
+        "ptz_controls": "Mostrar controles PTZ",
+        "ptz_home": "Inicio PTZ",
+        "recordings": "Grabaciones",
+        "reviews": "Revisiones",
+        "screenshot": "Captura de pantalla",
+        "set_review": "Cambiar estado de revisión",
+        "snapshots": "Instantáneas",
+        "state_color": "Color según el estado de la entidad",
+        "style": "Estilo CSS",
+        "substreams": "Subflujo(s)",
+        "timeline": "Línea de tiempo",
+        "type": "Tipo de botón",
+        "types": {
+          "momentary": "Momentáneo",
+          "toggle": "Conmutador"
+        },
+        "unavailable": "Comportamiento si no está disponible",
+        "unavailables": {
+          "hidden": "Oculto",
+          "inert": "No interactivo"
+        }
+      },
+      "position": "Posición",
+      "positions": {
+        "bottom": "Abajo",
+        "left": "Izquierda",
+        "right": "Derecha",
+        "top": "Arriba"
+      },
+      "style": "Estilo",
+      "styles": {
+        "hidden": "Oculto",
+        "hover": "Al pasar el ratón",
+        "hover-card": "Al pasar el ratón (toda la tarjeta)",
+        "none": "Ninguno",
+        "outside": "Fuera",
+        "overlay": "Superpuesto"
+      }
+    },
+    "overrides": {
+      "info": "Hay anulaciones condicionales activas que pueden sustituir los valores mostrados aquí. Edítalas en el editor de código"
+    },
+    "performance": {
+      "features": {
+        "animated_progress_indicator": "Progreso animado",
+        "card_loading_effects": "Efectos de carga",
+        "card_loading_indicator": "Indicador de carga",
+        "editor_label": "Opciones de funciones",
+        "max_simultaneous_engine_requests": "Peticiones simultáneas al motor",
+        "media_chunk_size": "Tamaño de bloque del contenido"
+      },
+      "style": {
+        "backdrop_filter": "Efectos de desenfoque",
+        "border_radius": "Curvas",
+        "box_shadow": "Sombras",
+        "editor_label": "Opciones de estilo"
+      },
+      "warning": "El perfil de bajo rendimiento está activo: los valores predeterminados están optimizados para reducir la carga"
+    },
+    "profiles": {
+      "casting": "Transmisión",
+      "doorbell": "Timbre",
+      "editor_label": "Perfiles de configuración",
+      "low-performance": "Bajo rendimiento",
+      "scrubbing": "Arrastre por el vídeo"
+    },
+    "remote_control": {
+      "entities": {
+        "camera": "Entidad de selección (input_select) para controlar la cámara",
+        "camera_priorities": {
+          "card": "Tarjeta",
+          "entity": "Entidad"
+        },
+        "camera_priority": "Qué selección de cámara tiene prioridad",
+        "editor_label": "Entidades de control remoto"
+      }
+    },
+    "status_bar": {
+      "auto_hide": "Condiciones de ocultación automática",
+      "height": "Altura en píxeles",
+      "items": {
+        "enabled": "Activado",
+        "engine": "Motor de la cámara",
+        "issues": "Problemas",
+        "permanent": "Mantiene la barra visible",
+        "preserved_frame": "Fotograma conservado",
+        "priority": "Prioridad",
+        "resolution": "Resolución",
+        "severity": "Gravedad",
+        "technology": "Tecnología",
+        "title": "Título"
+      },
+      "popup_seconds": "Segundos de la ventana emergente",
+      "position": "Posición",
+      "positions": {
+        "bottom": "Abajo",
+        "top": "Arriba"
+      },
+      "style": "Estilo",
+      "styles": {
+        "hover": "Al pasar el ratón",
+        "hover-card": "Al pasar el ratón (toda la tarjeta)",
+        "none": "Ninguno",
+        "outside": "Fuera",
+        "overlay": "Superpuesto",
+        "popup": "Emergente"
+      }
+    },
+    "view": {
+      "camera_select": "Vista al seleccionar cámara",
+      "default": "Vista predeterminada",
+      "default_cycle_camera": "Ir rotando entre cámaras cuando se actualiza la vista predeterminada",
+      "default_reset": {
+        "after_interaction": "Volver a la vista predeterminada cuando termina la interacción del usuario",
+        "editor_label": "Comportamiento de vuelta a la vista predeterminada",
+        "entities": "Volver a la vista predeterminada al cambiar el estado de una entidad",
+        "every_seconds": "Volver a la vista predeterminada cada X segundos (0=nunca)",
+        "interaction_mode": "Cómo se comporta la vuelta a la vista predeterminada si hay interacción humana con la tarjeta"
+      },
+      "dim": "Atenuar si no hay interacción",
+      "interaction_seconds": "Segundos de inactividad antes de dar por terminada la interacción (0=nunca)",
+      "issues": {
+        "editor_label": "Problemas/errores",
+        "interaction_mode": "Cómo se comportan los reintentos automáticos si hay interacción humana con la tarjeta",
+        "retry_seconds": "Segundos entre reintentos automáticos [predeterminado=adaptativo, 0=desactivado]"
+      },
+      "keyboard_shortcuts": {
+        "editor_label": "Atajos de teclado",
+        "enabled": "Atajos de teclado activados",
+        "ptz_down": "PTZ abajo",
+        "ptz_home": "PTZ inicio",
+        "ptz_left": "PTZ izquierda",
+        "ptz_right": "PTZ derecha",
+        "ptz_up": "PTZ arriba",
+        "ptz_zoom_in": "PTZ acercar",
+        "ptz_zoom_out": "PTZ alejar"
+      },
+      "theme": {
+        "themes": {
+          "dark": "Oscuro",
+          "editor_label": "Temas",
+          "ha": "Home Assistant",
+          "light": "Claro",
+          "traditional": "Tradicional"
+        }
+      },
+      "triggers": {
+        "actions": {
+          "editor_label": "Acciones de activación",
+          "interaction_mode": "Cómo gestionar las acciones si hay interacción humana con la tarjeta",
+          "trigger": "Al activarse",
+          "triggers": {
+            "call": "Iniciar llamada",
+            "default": "Vista predeterminada",
+            "live": "Vista en directo",
+            "media": "Vista de contenido",
+            "none": "Ninguna",
+            "update": "Actualizar vista"
+          },
+          "untrigger": "Al desactivarse",
+          "untriggers": {
+            "call": "Terminar llamada",
+            "default": "Vista predeterminada",
+            "none": "Ninguna"
+          }
+        },
+        "editor_label": "Comportamiento de activación",
+        "event_hold_seconds": "Segundos que se mantiene visible una activación momentánea (p. ej., una pulsación del timbre o un evento del bus de HA) antes del retardo de desactivación posterior",
+        "filter_selected_camera": "Activar solo con la cámara seleccionada",
+        "show_trigger_status": "Mostrar un borde pulsante al activarse",
+        "untrigger_delay_seconds": "Segundos de retardo tras el cambio de estado de activación antes de desactivar",
+        "untrigger_force_seconds": "Segundos antes de forzar la desactivación"
+      },
+      "views": {
+        "auto": "Automática",
+        "clip": "Clip más reciente",
+        "clips": "Galería de clips",
+        "current": "Vista actual",
+        "diagnostics": "Diagnóstico",
+        "folder": "Contenido de la carpeta",
+        "folders": "Galería de carpetas",
+        "gallery": "Galería de contenido predeterminada",
+        "image": "Imagen estática",
+        "live": "Vista en directo",
+        "media": "Elemento de contenido predeterminado más reciente",
+        "recording": "Grabación más reciente",
+        "recordings": "Galería de grabaciones",
+        "review": "Contenido más reciente por revisar",
+        "reviews": "Galería de revisiones",
+        "snapshot": "Instantánea más reciente",
+        "snapshots": "Galería de instantáneas",
+        "timeline": "Vista de línea de tiempo"
+      }
+    }
+  },
+  "display_modes": {
+    "grid": "Mostrar un visor de contenido por cámara en cuadrícula",
+    "single": "Mostrar un único visor de contenido"
+  },
+  "editor": {
+    "add_new_camera": "Añadir cámara",
+    "add_new_folder": "Añadir carpeta",
+    "back": "Atrás",
+    "camera": "Cámara",
+    "cameras": "Cámaras",
+    "cameras_secondary": "Qué cámaras mostrar en esta tarjeta",
+    "delete": "Eliminar",
+    "dimensions": "Dimensiones",
+    "dimensions_secondary": "Opciones de dimensiones y forma de la tarjeta",
+    "docs": "Documentación",
+    "edit": "Editar",
+    "folders": "Carpetas",
+    "folders_secondary": "Qué carpetas mostrar en esta tarjeta",
+    "image": "Imagen",
+    "image_secondary": "Opciones de la vista de imagen estática",
+    "live": "En directo",
+    "live_secondary": "Opciones de la vista de cámara en directo",
+    "media_gallery": "Galería de contenido",
+    "media_gallery_secondary": "Opciones de la galería de contenido",
+    "media_viewer": "Visor de contenido",
+    "media_viewer_secondary": "Visor para contenido grabado",
+    "menu": "Menú",
+    "menu_secondary": "Opciones de aspecto y comportamiento del menú",
+    "performance": "Rendimiento",
+    "performance_secondary": "Opciones de rendimiento de la tarjeta",
+    "profiles": "Perfiles",
+    "profiles_secondary": "Elige conjuntos de valores predeterminados ya configurados",
+    "remote_control": "Control remoto",
+    "remote_control_secondary": "Opciones para controlar la tarjeta a distancia",
+    "simple_coverage": "Esta tarjeta tiene ajustes que el editor simple no muestra. Activa el editor completo para verlos",
+    "status_bar": "Barra de estado",
+    "status_bar_secondary": "Opciones de aspecto y comportamiento de la barra de estado",
+    "timeline": "Línea de tiempo",
+    "timeline_secondary": "Opciones de la línea de tiempo de eventos",
+    "toggle_diagnostics": "Mostrar/ocultar diagnóstico",
+    "upgrade": "Actualizar",
+    "upgrade_available": "Hay disponible una actualización automática de la configuración de la tarjeta",
+    "view": "Vista",
+    "view_secondary": "Qué debe mostrar la tarjeta y cómo mostrarlo"
+  },
+  "elements": {
+    "ptz": {
+      "down": "Abajo",
+      "home": "Inicio",
+      "left": "Izquierda",
+      "presets": "Posiciones predefinidas",
+      "right": "Derecha",
+      "type": "Tipo de PTZ",
+      "up": "Arriba",
+      "zoom_in": "Acercar",
+      "zoom_out": "Alejar"
+    }
+  },
+  "error": {
+    "awaiting_live": "Esperando a que cargue el flujo en directo",
+    "awaiting_media": "Esperando a que cargue el contenido",
+    "call_camera_unreachable": "No se ha podido contactar con la cámara para el audio bidireccional.",
+    "call_connection_lost": "Se ha perdido la conexión con Home Assistant.",
+    "call_invalid_target": "La cámara o el flujo solicitado no está disponible para llamadas.",
+    "call_microphone_failed": "No se ha podido conectar tu micrófono.",
+    "call_microphone_forbidden": "Se ha denegado el acceso al micrófono en esta página. Cambia los permisos del navegador y vuelve a intentarlo.",
+    "call_microphone_unsupported": "El acceso al micrófono no está disponible en este navegador (p. ej., requiere HTTPS).",
+    "call_no_two_way_audio": "Esta cámara no admite audio bidireccional.",
+    "call_unavailable_heading": "Audio bidireccional no disponible",
+    "camera_initialization": "Error al inicializar la cámara",
+    "camera_initialization_reolink": "No se ha podido inicializar la cámara Reolink",
+    "configuration_error": "Error de configuración",
+    "could_not_create_elements": "No se han podido crear los elementos de imagen",
+    "diagnostics": "Diagnóstico de la tarjeta. Revísalo por si contiene información confidencial antes de compartirlo",
+    "download_failed": "Error en la descarga",
+    "download_no_media": "No hay contenido que descargar",
+    "download_sign_failed": "No se ha podido firmar la URL del contenido para descargarlo",
+    "duplicate_camera_id": "ID de cámara duplicado en la siguiente cámara; usa el parámetro 'id' para identificar cada cámara de forma única",
+    "duplicate_folder_id": "ID de carpeta duplicado en la siguiente carpeta; usa el parámetro 'id' para identificar cada carpeta de forma única",
+    "empty_response": "Respuesta vacía de Home Assistant a la petición",
+    "failed_fetch": "No se ha podido obtener la URL",
+    "failed_proxy": "No se ha podido usar Home Assistant como proxy",
+    "failed_response": "No se ha recibido respuesta de Home Assistant a la petición",
+    "failed_retain": "No se ha podido conservar el evento",
+    "failed_sign": "No se ha podido firmar la URL de Home Assistant",
+    "fetching_diagnostics": "Obteniendo diagnóstico",
+    "home_assistant_elements_load_failed": "No se han podido cargar los elementos necesarios de Home Assistant",
+    "image_load_error": "No se ha podido cargar la imagen",
+    "invalid_configuration": "Configuración no válida",
+    "invalid_configuration_no_hint": "No hay pista de ubicación disponible (¿tipo incorrecto o ausente?)",
+    "invalid_configuration_override": "Configuración de anulación no válida",
+    "invalid_elements_config": "Configuración de elementos de imagen no válida",
+    "invalid_response": "Respuesta no válida de Home Assistant a la petición",
+    "jsmpeg_no_player": "No se ha podido iniciar el reproductor JSMPEG",
+    "live_camera_no_endpoint": "No se ha podido obtener el punto de acceso de la cámara para este proveedor en directo (¿configuración incompleta?)",
+    "live_camera_not_found": "No se ha encontrado la camera_entity configurada",
+    "microphone_not_supported": "Este navegador no admite el micrófono",
+    "no_camera_engine": "No se ha podido determinar un motor adecuado para la cámara",
+    "no_camera_entity": "No se ha encontrado la entidad de cámara",
+    "no_camera_for_image": "No hay ninguna cámara configurada para el modo de imagen de cámara",
+    "no_camera_id": "No se ha podido determinar el ID de la siguiente cámara; puede que tengas que definir el parámetro 'id' a mano",
+    "no_camera_or_media_for_timeline": "No hay cámara ni contenido disponible para la línea de tiempo",
+    "no_live_camera": "El parámetro camera_entity debe estar definido y ser válido para este proveedor en directo",
+    "timeout_response": "Se ha agotado el tiempo de espera de la respuesta de Home Assistant a la petición",
+    "too_many_automations": "Demasiadas llamadas de automatización anidadas; revisa si hay bucles en tu configuración",
+    "troubleshooting": "Consulta la guía de solución de problemas",
+    "upgrade_available": "Hay disponible una actualización automática de la configuración de la tarjeta; abre el editor visual de la tarjeta",
+    "webrtc_card_reported_error": "La WebRTC Card ha notificado un error",
+    "webrtc_card_waiting": "Esperando a que cargue la WebRTC Card..."
+  },
+  "issues": {
+    "config_error": {
+      "heading": "Error de configuración"
+    },
+    "config_upgrade": {
+      "heading": "Actualización de configuración disponible",
+      "text": "Hay disponible una actualización de la configuración. Para aplicarla, edita esta tarjeta (icono del lápiz del panel → menú de tres puntos → Editar) y pulsa el botón «Actualizar» en el editor de la tarjeta"
+    },
+    "config_upgrade_failure": {
+      "heading": "No se ha podido actualizar toda la configuración",
+      "text": "Una actualización automática de la configuración no ha terminado correctamente. La configuración no actualizada se ha apartado en '__UPGRADE_FAILURE__' dentro de tu configuración. Revisa, actualiza y elimina esas entradas a mano."
+    },
+    "connection": {
+      "lost": {
+        "heading": "Conexión perdida",
+        "text": "Se ha perdido la conexión con Home Assistant"
+      },
+      "starting": {
+        "heading": "Home Assistant se está iniciando",
+        "text": "Esperando a que Home Assistant termine de iniciarse"
+      }
+    },
+    "event_subscription": {
+      "heading": "Suscripciones a eventos de Home Assistant",
+      "text": "La tarjeta no ha podido suscribirse a uno o más tipos de evento de Home Assistant y seguirá reintentándolo"
+    },
+    "initialization": {
+      "heading": "Error de inicialización"
+    },
+    "legacy_resource": {
+      "heading": "Recurso antiguo detectado en el panel",
+      "remove": "Eliminar el recurso antiguo",
+      "text_both": "El recurso antiguo 'frigate-hass-card.js' sigue registrado; elimínalo a mano o pulsa el icono de eliminar para quitarlo automáticamente. Se eliminará en una versión futura",
+      "text_only_legacy": "El recurso antiguo 'frigate-hass-card.js' debe sustituirse por 'advanced-camera-card.js'. Se eliminará en una versión futura"
+    },
+    "media_query": {
+      "heading": "Error al consultar el contenido"
+    },
+    "media_unavailable": {
+      "heading": "Contenido no disponible",
+      "reasons": {
+        "entity_unavailable": "Entidad de cámara no disponible",
+        "not_loading": "El contenido no carga",
+        "playback_error": "Error de reproducción",
+        "server_error": "Error del servidor de contenido",
+        "stalled": "Flujo detenido",
+        "unsupported": "Flujo no compatible"
+      },
+      "text": "El contenido no está disponible en este momento. Puede deberse a varios motivos; por ejemplo, que una cámara deje de estar disponible, que un flujo se detenga o falle, o que el contenido no haya terminado de cargar. La tarjeta lo sigue reintentando automáticamente. En las vistas en directo puede mostrarse una imagen fija mientras carga el flujo (si está configurado, y de forma predeterminada)"
+    },
+    "troubleshooting_guide": "Guía de solución de problemas",
+    "view_incompatible": {
+      "heading": "Vista no compatible",
+      "text": "La cámara o el contenido seleccionado no admite esta vista"
+    }
+  },
+  "key_assigner": {
+    "assign": "Asignar",
+    "modifiers": {
+      "alt": "Alt",
+      "ctrl": "Ctrl",
+      "meta": "Meta",
+      "shift": "Mayús"
+    },
+    "unassign": "Quitar asignación"
+  },
+  "media_filter": {
+    "camera": "Cámara",
+    "favorite": "Favorito",
+    "media_type": "Tipo de contenido",
+    "media_types": {
+      "clips": "Clips",
+      "recordings": "Grabaciones",
+      "reviews": "Revisiones",
+      "snapshots": "Instantáneas"
+    },
+    "not_favorite": "No favorito",
+    "not_reviewed": "Sin revisar",
+    "reviewed": "Revisada",
+    "select_camera": "Selecciona cámara...",
+    "select_favorite": "Selecciona favorito...",
+    "select_media_type": "Selecciona tipo de contenido...",
+    "select_reviewed": "Selecciona revisión...",
+    "select_severity": "Selecciona gravedad...",
+    "select_tag": "Selecciona etiqueta...",
+    "select_what": "Selecciona qué...",
+    "select_when": "Selecciona cuándo...",
+    "select_where": "Selecciona dónde...",
+    "tag": "Etiqueta",
+    "what": "Qué",
+    "when": "Cuándo",
+    "whens": {
+      "custom": "Personalizado",
+      "past_month": "Último mes",
+      "past_week": "Última semana",
+      "today": "Hoy",
+      "yesterday": "Ayer"
+    },
+    "where": "Dónde"
+  },
+  "media_viewer": {
+    "unseekable": "El instante buscado no está en el contenido"
+  },
+  "thumbnail": {
+    "camera": "Cámara",
+    "download": "Descargar contenido",
+    "duration": "Duración",
+    "in_progress": "REC",
+    "more_details": "+{count} detalles",
+    "no_thumbnail": "No hay miniatura disponible",
+    "retain_indefinitely": "Conservar el contenido indefinidamente",
+    "seek": "Posición",
+    "start": "Inicio",
+    "tag": "Etiqueta",
+    "timeline": "Ver el contenido en la línea de tiempo",
+    "where": "Dónde"
+  },
+  "timeline": {
+    "select_date": "Elige una fecha"
+  }
+}

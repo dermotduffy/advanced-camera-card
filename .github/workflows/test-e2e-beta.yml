@@ -1,0 +1,33 @@
+---
+name: 'Home Assistant beta'
+
+on:
+  schedule:
+    # Home Assistant publishes its beta on a Wednesday, a week before the
+    # release, so run on a Thursday.
+    - cron: '23 6 * * 4'
+  workflow_dispatch:
+
+jobs:
+  test-e2e:
+    name: Test / End-to-end / Home Assistant beta
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: End-to-end test
+        uses: ./.github/actions/e2e-test
+        with:
+          home-assistant-image: homeassistant/home-assistant:beta
+
+      # GitHub opens an unarchived artifact in the browser, so one click shows
+      # the report.
+      - name: Upload end-to-end test report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          path: .playwright/e2e-test-report.html
+          archive: false
+          if-no-files-found: ignore
+          retention-days: 7

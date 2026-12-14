@@ -3,7 +3,6 @@ import {
   endOfMonth,
   endOfToday,
   endOfYesterday,
-  format,
   parse,
   startOfDay,
   startOfToday,
@@ -14,7 +13,6 @@ import type { LitElement } from 'lit';
 import { orderBy } from 'lodash-es';
 
 import { CameraQueryClassifier, type CameraManager } from '../camera-manager/manager';
-import type { DateRange, PartialDateRange } from '../camera-manager/range';
 import {
   QueryType,
   type EventQuery,
@@ -24,16 +22,14 @@ import {
 import type { FoldersManager } from '../card-controller/folders/manager';
 import type { ViewManagerInterface } from '../card-controller/view/types';
 import type { SelectOption, SelectValues } from '../components/select';
-import type { CardWideConfig } from '../config/schema/types';
 import { localize } from '../localize/localize';
 import { SEVERITIES, type Severity } from '../severity';
 import type { ViewMediaType } from '../types';
-import {
-  errorToConsole,
-  formatDate,
-  getUnanimousValue,
-  prettifyTitle,
-} from '../utils/basic';
+import { errorToConsole, getUnanimousValue, prettifyTitle } from '../utils/basic';
+import { formatISODate } from '../utils/date/iso';
+import { formatMonth } from '../utils/date/localized';
+import type { DateRange, PartialDateRange } from '../utils/date/range';
+import { createLastSpan } from '../view/unified-query';
 import { UnifiedQueryBuilder } from '../view/unified-query-builder';
 
 export interface MediaFilterCoreDefaults {
@@ -200,7 +196,6 @@ export class MediaFilterController {
   public async valueChangeHandler(
     cameraManager: CameraManager,
     foldersManager: FoldersManager,
-    cardWideConfig: CardWideConfig,
     values: {
       camera?: SelectValues;
       mediaTypes?: SelectValues;
@@ -239,7 +234,6 @@ export class MediaFilterController {
     const what = getArrayValueAsSet(values.what);
     const tags = getArrayValueAsSet(values.tags);
     const severity = getArrayValueAsSet<Severity>(values.severity);
-    const limit = cardWideConfig.performance?.features.media_chunk_size;
 
     const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
     const query = builder.buildFilterQuery(
@@ -248,7 +242,9 @@ export class MediaFilterController {
       {
         ...(when?.start && { start: when.start }),
         ...(when?.end && { end: when.end }),
-        ...(limit && { limit }),
+        ...(this._viewManager && {
+          span: createLastSpan(this._viewManager.getQueryChunkSize()),
+        }),
         ...(favorite !== null && { favorite }),
         ...(reviewed !== null && { reviewed }),
         ...(tags && { tags }),
@@ -438,7 +434,7 @@ export class MediaFilterController {
         (date) => date.getTime(),
         'desc',
       ).map((monthStart) => ({
-        label: format(monthStart, 'MMMM yyyy'),
+        label: formatMonth(monthStart),
         value: this._dateRangeToString({
           start: monthStart,
           end: endOfMonth(monthStart),
@@ -455,7 +451,7 @@ export class MediaFilterController {
   }
 
   private _dateRangeToString(when: DateRange): string {
-    return `${formatDate(when.start)},${formatDate(when.end)}`;
+    return `${formatISODate(when.start)},${formatISODate(when.end)}`;
   }
 
   private _stringToDateRange(input: string): DateRange {

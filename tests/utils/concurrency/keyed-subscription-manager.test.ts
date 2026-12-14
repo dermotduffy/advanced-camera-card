@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { KeyedSubscriptionManager } from '../../../src/utils/concurrency/keyed-subscription-manager';
+import { createPromiseWithResolvers } from '../test-utils';
 
 interface TestRequest {
   key: string;
@@ -52,17 +53,14 @@ describe('KeyedSubscriptionManager', () => {
     const manager = create();
     const unsub = vi.fn();
 
-    let resolveOpen: ((cb: () => Promise<void>) => void) | undefined;
-    const openPromise = new Promise<() => Promise<void>>((resolve) => {
-      resolveOpen = resolve;
-    });
-    const subscribeFn = vi.fn().mockReturnValue(openPromise);
+    const open = createPromiseWithResolvers<() => Promise<void>>();
+    const subscribeFn = vi.fn().mockReturnValue(open.promise);
 
     const req = { key: 'a', callback: vi.fn() };
     const subscribePromise = manager.subscribe(req, subscribeFn);
     const unsubscribePromise = manager.unsubscribe(req);
 
-    resolveOpen?.(unsub);
+    open.resolve(unsub);
     await subscribePromise;
     await unsubscribePromise;
 

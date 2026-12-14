@@ -188,7 +188,55 @@ automations:
         advanced_camera_card_action: clips
 ```
 
+## Battery-powered cameras
+
+This example limits how often a battery-powered camera is woken up. The live stream still plays as normal: only what the card shows while it starts changes.
+
+- `lazy_unload` stops the stream whenever the camera is out of sight, and the card saves the last frame just before it stops.
+- When the camera is shown again, that preserved frame is shown while the stream loads, instead of waking the camera to retrieve a fresh snapshot. The [status bar](configuration/status-bar.md?id=available-items) shows when the preserved frame was captured.
+- `refresh_seconds: 0` keeps that frame up until the stream plays, instead of replacing it with a snapshot every second. A snapshot is fetched only when there is no frame younger than `preserve_frame_seconds` (e.g. after the page is reloaded).
+
+```yaml
+type: custom:advanced-camera-card
+cameras:
+  - camera_entity: camera.front_door
+    live_provider: ha
+
+    # The placeholder image shown while the live view loads.
+    image:
+      # Show a frame up to 10 mins old.
+      preserve_frame_seconds: 600
+
+      # Don't refresh the placeholder image.
+      refresh_seconds: 0
+live:
+  lazy_unload:
+    - unselected
+    - hidden
+```
+
+See [`preserve_frame_seconds`](configuration/cameras/live-provider.md?id=image) for more details.
+
 ## Cameras
+
+### Multiple cameras
+
+In this example, the card shows two cameras. Scroll between them with the arrow
+at the side of the card, or open the camera menu.
+
+```yaml
+type: custom:advanced-camera-card
+cameras:
+  - camera_entity: camera.parking_lot
+  - camera_entity: camera.stairwell
+```
+
+<details>
+  <summary>Screenshot</summary>
+
+![Scrolling to the next camera, then choosing a camera from the menu](https://media.card.camera/examples/cameras/multiple-cameras.avif)
+
+</details>
 
 ### Frigate camera without a `camera_entity`
 
@@ -376,6 +424,11 @@ elements:
 
 The [`doorbell` profile](configuration/profiles.md?id=doorbell) turns a dashboard into a phone-like ringer when somebody presses the doorbell, by setting [`view.triggers.actions.trigger: call`](configuration/view.md?id=triggers) and auto-discovering [HA `event.*` entities](https://www.home-assistant.io/integrations/event/#device-class) with `device_class: doorbell` on the camera's device (Ring, UniFi Protect, Nest, DoorBird, Reolink, etc.). The intended deployment is a wall-mounted tablet sitting on the dashboard.
 
+The example below uses a Frigate camera
+[triggered](configuration/cameras/README.md?id=triggers) by an event from a
+doorbell's integration (the card may autodetect the trigger entity on
+non-Frigate cameras, depending on the integration).
+
 A doorbell press is instantaneous, so the card synthesizes a ring window from [`view.triggers.event_hold_seconds`](configuration/view.md?id=triggers) (default `30`s) -- long enough for a typical phone-style answer window. `untrigger_delay_seconds` then lingers past that, same as for any stateful trigger.
 
 `triggers.motion`, `triggers.occupancy`, and `triggers.media_events` are off by default -- only the explicit doorbell press triggers the call, so casual motion won't make the card ring.
@@ -390,9 +443,19 @@ cameras:
     go2rtc:
       modes:
         - webrtc
+    triggers:
+      entities:
+        - event.front_door_doorbell
 profiles:
   - doorbell
 ```
+
+<details>
+  <summary>Screenshot</summary>
+
+![Ringing when the doorbell is pressed, then answering, unmuting and ending the call](https://media.card.camera/examples/doorbell/inbound-call-on-doorbell-press.avif)
+
+</details>
 
 > [!TIP]
 > If your doorbell exposes a `binary_sensor.*` or `switch.*` instead of an `event.*` entity, list it under [`triggers.entities`](configuration/cameras/README.md?id=triggers) on the camera manually. Auto-discovery only covers `event.*` based doorbell entities.
@@ -952,6 +1015,33 @@ folders:
                 regex_replace('\.[^.]+$', '.jpg') }}
 ```
 
+#### Thumbnails in a subfolder of the media
+
+Thumbnails kept in a `thumbnails` folder inside the media folder, e.g.
+`front-door/clip.mp4` and `front-door/thumbnails/clip.jpg`. The card browses
+`front-door`, so it would also show the `thumbnails` folder. A matcher excludes
+the thumbnail folder, and the card still uses the images within it as
+thumbnails.
+
+```yaml
+type: custom:advanced-camera-card
+cameras:
+  - camera_entity: camera.office
+folders:
+  - type: ha
+    ha:
+      url: https://my-ha-instance.local/media-browser/browser/app%2Cmedia-source%3A%2F%2Fmedia_source/directory%2Cmedia-source%3A%2F%2Fmedia_source%2Flocal%2Ffront-door
+      path:
+        - matchers:
+            - type: template
+              value_template: "{{ acc.media.title != 'thumbnails' }}"
+          parsers:
+            - type: thumbnail
+              value_template: >-
+                media-source://media_source/local/front-door/thumbnails/{{
+                acc.media.title | regex_replace('\.[^.]+$', '.jpg') }}
+```
+
 #### Thumbnails served by a webserver
 
 A template may render an ordinary URL instead of a media source ID.
@@ -1407,6 +1497,56 @@ overrides:
       - 'cameras[1]'
 ```
 
+### Show a call button as in progress
+
+This example shows a spinning ring around the call microphone button while the
+office camera's talk session connects, as reported by an entity that is `ready`
+once the camera can hear the caller.
+
+```yaml
+type: custom:advanced-camera-card
+cameras:
+  - camera_entity: camera.office
+  - camera_entity: camera.kitchen
+overrides:
+  - conditions:
+      - condition: camera
+        cameras: [camera.office]
+      - condition: microphone
+        muted: false
+      - condition: state
+        entity: sensor.office_talk
+        state_not: ready
+    merge:
+      live.controls.call.buttons.microphone:
+        in_progress: true
+```
+
+### Show a menu button as in progress
+
+This example shows a spinning ring around a gate button in the menu while the
+gate opens or closes.
+
+```yaml
+type: custom:advanced-camera-card
+cameras:
+  - camera_entity: camera.driveway
+elements:
+  - type: custom:advanced-camera-card-menu-state-icon
+    entity: cover.gate
+    icon: mdi:gate
+    tap_action:
+      action: toggle
+overrides:
+  - conditions:
+      - condition: state
+        entity: cover.gate
+        state: [opening, closing]
+    merge:
+      'elements[0]':
+        in_progress: true
+```
+
 ### Disable PTZ controls in the Home Assistant Companion App
 
 This example disables the PTZ controls when the card is viewed on the Companion app:
@@ -1596,14 +1736,14 @@ You can add submenus to the menu -- buttons that when pressed reveal a dropdown 
 ```yaml
 type: custom:advanced-camera-card
 cameras:
-  - camera_entity: camera.office
+  - camera_entity: camera.parking_lot
 elements:
   - type: custom:advanced-camera-card-menu-submenu
     icon: mdi:menu
     items:
       - title: Lights
         icon: mdi:lightbulb
-        entity: light.office_main_lights
+        entity: light.parking_lot_lights
         tap_action:
           action: toggle
       - title: Google
@@ -1618,49 +1758,78 @@ elements:
           advanced_camera_card_action: fullscreen
 ```
 
+<details>
+  <summary>Screenshot</summary>
+
+![Toggling the lights from the submenu, then entering and leaving fullscreen](https://media.card.camera/examples/submenus/basic-submenu.avif)
+
+</details>
+
 ### Conditional submenu
 
-This example shows submenus conditional on the camera selected.
+This example shows a submenu for each camera, which toggles that camera's
+lights, and a state icon for each light that is yellow while it is on. Only the
+selected camera's submenu and icons are shown. `permanent: true` keeps them in
+view while the menu is closed.
 
 ```yaml
 type: custom:advanced-camera-card
 cameras:
-  - camera_entity: camera.office
+  - camera_entity: camera.parking_lot
+  - camera_entity: camera.stairwell
 elements:
   - type: custom:advanced-camera-card-conditional
     conditions:
       - condition: camera
         cameras:
-          - camera.office
+          - camera.parking_lot
     elements:
       - type: custom:advanced-camera-card-menu-submenu
-        icon: mdi:door
+        icon: mdi:car
+        permanent: true
         items:
-          - title: Office Lights
+          - title: Parking Lot Lights
             icon: mdi:lightbulb
-            entity: light.office_main_lights
+            entity: light.parking_lot_lights
             tap_action:
               action: toggle
+      - type: custom:advanced-camera-card-menu-state-icon
+        entity: light.parking_lot_lights
+        permanent: true
   - type: custom:advanced-camera-card-conditional
     conditions:
       - condition: camera
         cameras:
-          - camera.kitchen
+          - camera.stairwell
     elements:
       - type: custom:advanced-camera-card-menu-submenu
-        icon: mdi:sofa
+        icon: mdi:stairs
+        permanent: true
         items:
-          - title: Kitchen Lights
+          - title: Stairwell Lights
             icon: mdi:lightbulb
-            entity: light.kitchen_lights
+            entity: light.stairwell_lights
             tap_action:
               action: toggle
-          - title: Kitchen Lamp
+          - title: Stairwell Lamp
             icon: mdi:lightbulb
-            entity: light.kitchen_lamp
+            entity: light.stairwell_lamp
             tap_action:
               action: toggle
+      - type: custom:advanced-camera-card-menu-state-icon
+        entity: light.stairwell_lights
+        permanent: true
+      - type: custom:advanced-camera-card-menu-state-icon
+        entity: light.stairwell_lamp
+        permanent: true
 ```
+
+<details>
+  <summary>Screenshot</summary>
+
+![A submenu of lights for each camera](https://media.card.camera/examples/submenus/conditional-submenu.avif)
+
+</details>
 
 ### `select` submenu
 
@@ -1806,10 +1975,10 @@ view:
   theme:
     overrides:
       # Set a custom border radius for the card
-      '--advanced-camera-card-border-radius': '12px'
+      '--advanced-camera-card-border-radius': '4px'
 
       # Match the button border radius to complement the card
-      '--advanced-camera-card-button-border-radius': '12px'
+      '--advanced-camera-card-button-border-radius': '4px'
 ```
 
 ## Trigger actions

@@ -8,7 +8,7 @@ import {
   createInitializedAutomation,
   createStillImageCameraConfig,
   createStillImageCardConfig,
-  isMediaLoadedInfoEventDetail,
+  getMediaLoadedDetails,
 } from '../../browser/test-utils';
 
 const OTHER_CAMERA_ENTITY = 'camera.other';
@@ -33,10 +33,7 @@ const mount = async (
 // named no camera is left out, since these are only read to ask which camera
 // the card ended up on.
 const getLoadedCameraIDs = (card: MountedCard): string[] =>
-  card.events
-    .getEntries('advanced-camera-card:media:loaded')
-    .map((entry) => entry.detail)
-    .filter(isMediaLoadedInfoEventDetail)
+  getMediaLoadedDetails(card.events)
     .map((detail) => detail.info.targetID)
     .filter((targetID): targetID is string => targetID !== undefined);
 

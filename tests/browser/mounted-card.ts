@@ -2,6 +2,7 @@ import { expect, onTestFinished, vi } from 'vitest';
 
 import type { AdvancedCameraCard } from '../../src/card';
 import type { RawAdvancedCameraCardConfig } from '../../src/config/types';
+import { setVisibilityStateAndDispatch } from '../test-utils';
 import {
   clickElement,
   deepQuery,
@@ -11,6 +12,7 @@ import {
 } from './dom';
 import type { FakeEntityOptions, FakeHASS } from './fake-hass';
 import { defineHAElementStubs } from './ha-element-stubs';
+import { flushPromises } from './test-utils';
 
 // Home Assistant's masonry columns are `max-width: 500px`, so this is the width
 // a card usually gets. The card derives height from the media it is showing.
@@ -24,6 +26,12 @@ const RENDER_MUTATIONS = {
   childList: true,
   subtree: true,
 };
+
+// The browser fires these when a transition or animation finishes, which is
+// when a wait can first see the final style. Without monitoring these events, a
+// wait that checked mid-transition would never check again, since the browser
+// finishes a transition without changing the DOM.
+const RENDER_EVENTS = ['animationend', 'transitionend'];
 
 /**
  * Provides debug information when a test ends (e.g. timeout), by reporting
@@ -58,17 +66,23 @@ const reportIfNeverHappens = (
  * which under a fake clock is the card's timer so each each poll advances the
  * card's own test clock by the interval between polls.
  *
+ * A CSS transition or animation changes what is drawn without changing the
+ * DOM, so no observer reports it. The browser fires `transitionend` or
+ * `animationend` when one finishes, and the wait checks again then. Neither
+ * event leaves the shadow root it started in, so the wait listens on every
+ * root it watches.
+ *
  * If the predicate is never "found", the test will fail on the Vitest timeout,
  * which names only the test. `description` is reported alongside it, to say
  * which wait it was that never finished.
  *
- * Known limitation: the browser reports changes within a root being watched,
- * never the creation of a root itself. A new root is picked up because whatever
- * created it also changed a watched root; one created with nothing else
- * changing around it would be missed until the timeout. Everything the card
- * draws is a LIT element, which creates its root as the element is added to the
- * page, so the root above it always changes at the same moment and nothing is
- * missed.
+ * Known limitation: the browser reports changes, and the end of a transition
+ * or animation, only within a root being watched, never the creation of a root
+ * itself. A new root is picked up because whatever created it also changed a
+ * watched root; one created with nothing else changing around it would be
+ * missed until the timeout. Everything the card draws is a LIT element, which
+ * creates its root as the element is added to the page, so the root above it
+ * always changes at the same moment and nothing is missed.
  */
 const waitForRender = async <T>(
   root: Element,
@@ -77,8 +91,11 @@ const waitForRender = async <T>(
 ): Promise<T> => {
   const observers: MutationObserver[] = [];
   const observed = new Set<Node>();
-  const stopObserving = (): void =>
+  const listening = new AbortController();
+  const stopObserving = (): void => {
     observers.forEach((observer) => observer.disconnect());
+    listening.abort();
+  };
 
   const happened = reportIfNeverHappens(description, stopObserving);
 
@@ -93,6 +110,10 @@ const waitForRender = async <T>(
             const observer = new MutationObserver(check);
             observer.observe(node, RENDER_MUTATIONS);
             observers.push(observer);
+
+            for (const type of RENDER_EVENTS) {
+              node.addEventListener(type, check, { signal: listening.signal });
+            }
           }
         }
 
@@ -181,9 +202,9 @@ const getControlName = (element: Element): string | null => {
 };
 
 /**
- * Records the card events named at construction.
+ * Records the events named at construction that reach the target.
  */
-class EventLedger {
+export class EventLedger {
   private _entries: EventEntry[] = [];
   private _target: EventTarget;
   private _types: string[];
@@ -406,6 +427,7 @@ export class MountedCard {
   private _hass: FakeHASS;
   private _expectedConsoleErrors: RegExp[];
   private _toleratedConsoleErrors: RegExp[];
+  private _hidden = false;
 
   /**
    * The card is ready to observe but not yet rendered: initializing happens
@@ -463,7 +485,24 @@ export class MountedCard {
     this._expectedConsoleErrors = options?.expectedConsoleErrors ?? [];
     this._toleratedConsoleErrors = options?.toleratedConsoleErrors ?? [];
 
-    onTestFinished(() => this._onTestFinished());
+    onTestFinished(async () => {
+      // Wait for the browser to finish any rendering update in progress (the
+      // step in which it lays out the page and runs `ResizeObserver`
+      // callbacks) before destroying the card. A test can end partway through
+      // one, e.g. when the last thing it waited for was a response to a
+      // resize. Destroying the card then makes WebKit report a `ResizeObserver
+      // loop` error later, in whichever test runs next.
+      //
+      // `flushPromises` waits on a timer, which the browser runs only after
+      // the update. A faked timer never runs, so a test that fakes timers must
+      // restore them in `afterEach` (which runs before this), not in an
+      // `onTestFinished` registered before the card was mounted (which runs
+      // after this).
+      //
+      // See: https://github.com/dermotduffy/advanced-camera-card/issues/2939
+      await flushPromises();
+      this._onTestFinished();
+    });
   }
 
   /**
@@ -544,6 +583,14 @@ export class MountedCard {
    */
   public attach(): void {
     this._container.append(this.card);
+  }
+
+  /**
+   * Hide or show the page, as the browser does when the user switches tabs.
+   */
+  public setPageVisible(visible: boolean): void {
+    setVisibilityStateAndDispatch(visible ? 'visible' : 'hidden');
+    this._hidden = !visible;
   }
 
   /**
@@ -647,6 +694,12 @@ export class MountedCard {
 
   public destroy(): void {
     this.card.remove();
+
+    // Page is shared, restore visibility settings.
+    if (this._hidden) {
+      this.setPageVisible(true);
+    }
+
     this._container.remove();
     this.events.destroy();
     this.console.destroy();

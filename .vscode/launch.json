@@ -5,10 +5,12 @@
       "type": "chrome",
       "request": "launch",
       "name": "Launch Chrome against Home Assistant",
-      "url": "http://localhost:8123",
-      "webRoot": "${workspaceFolder}/dist",
-      "preLaunchTask": "Vite",
-      "resolveSourceMapLocations": ["http://localhost:1000/**"]
+      "url": "http://localhost:8123/advanced-camera-card",
+
+      // Home Assistant serves `dist/` under `/local/advanced-camera-card/`, so
+      // the source maps' `../src/` paths resolve to URLs under `/local/`.
+      "pathMapping": { "/local/": "${workspaceFolder}/" },
+      "preLaunchTask": "Vite"
     }
   ]
 }

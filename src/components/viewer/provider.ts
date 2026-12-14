@@ -24,13 +24,15 @@ import {
   SignedURLController,
 } from '../../components-lib/signed-url-controller.js';
 import type { ZoomSettingsObserved } from '../../components-lib/zoom/types.js';
-import { handleZoomSettingsObservedEvent } from '../../components-lib/zoom/zoom-view-context.js';
+import {
+  handleDigitalZoomHomeEvent,
+  handleZoomSettingsObservedEvent,
+} from '../../components-lib/zoom/zoom-view-context.js';
 import type { CameraConfig } from '../../config/schema/cameras.js';
 import type { CardWideConfig } from '../../config/schema/types.js';
 import type { ViewerConfig } from '../../config/schema/viewer.js';
 import { canonicalizeHAURL } from '../../ha/canonical-url.js';
 import { isHARelativeURL } from '../../ha/is-ha-relative-url.js';
-import type { ResolvedMediaCache } from '../../ha/resolved-media.js';
 import type { HomeAssistant } from '../../ha/types.js';
 
 import '../../patches/ha-hls-player.js';
@@ -69,9 +71,6 @@ export class AdvancedCameraCardViewerProvider extends LitElement implements Medi
   public viewerConfig?: ViewerConfig;
 
   @property({ attribute: false })
-  public resolvedMediaCache?: ResolvedMediaCache;
-
-  @property({ attribute: false })
   public cameraManagerEpoch?: CameraManagerEpoch;
 
   @property({ attribute: false })
@@ -97,7 +96,6 @@ export class AdvancedCameraCardViewerProvider extends LitElement implements Medi
   private _resolvedMediaController = new ResolvedMediaController(this, () => ({
     hass: this.hass,
     contentID: this._shouldLoad() ? this.media?.getContentID() ?? null : null,
-    cache: this.resolvedMediaCache,
   }));
 
   private _signedURLController = new SignedURLController(this, () => {
@@ -234,6 +232,10 @@ export class AdvancedCameraCardViewerProvider extends LitElement implements Medi
                 : undefined,
             )}
             .settings=${mediaID ? view?.context?.zoom?.[mediaID]?.requested : undefined}
+            .startSettings=${mediaID
+              ? view?.context?.zoom?.[mediaID]?.observed
+              : undefined}
+            .dimensionsConfig=${this._getRelevantCameraConfig()?.dimensions}
             @advanced-camera-card:zoom:zoomed=${async () =>
               (await this.getMediaPlayerController())?.setControls(false)}
             @advanced-camera-card:zoom:unzoomed=${async () =>
@@ -246,6 +248,8 @@ export class AdvancedCameraCardViewerProvider extends LitElement implements Medi
                 this.viewManagerEpoch?.manager,
                 mediaID,
               )}
+            @advanced-camera-card:zoom:home=${() =>
+              handleDigitalZoomHomeEvent(this, mediaID)}
           >
             ${intermediateTemplate}
           </advanced-camera-card-zoomer>`

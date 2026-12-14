@@ -490,17 +490,13 @@ describe('Go2RTCBackchannel', () => {
     });
 
     it('should abandon a start stopped while the address resolves', async () => {
-      let release: (value: ResolvedEndpoint) => void = () => {};
-      vi.mocked(resolveEndpointURL).mockReturnValue(
-        new Promise((resolve) => {
-          release = resolve;
-        }),
-      );
+      const endpoint = createPromiseWithResolvers<ResolvedEndpoint>();
+      vi.mocked(resolveEndpointURL).mockReturnValue(endpoint.promise);
 
       const { backchannel, pc } = setup();
       const started = backchannel.start(createStream().asMediaStream());
       backchannel.stop();
-      release({ success: true, url: 'http://go2rtc/api/ws' });
+      endpoint.resolve({ success: true, url: 'http://go2rtc/api/ws' });
       await flushPromises();
 
       await expect(started).rejects.toBeInstanceOf(BackchannelAbandonedError);
@@ -538,19 +534,15 @@ describe('Go2RTCBackchannel', () => {
 
     it('should not negotiate after being stopped', async () => {
       const { backchannel, pc, websocket } = setup();
-      let releaseOffer: (value: { type: string; sdp?: string }) => void = () => {};
-      pc.createOffer.mockReturnValue(
-        new Promise((resolve) => {
-          releaseOffer = resolve;
-        }),
-      );
+      const offer = createPromiseWithResolvers<{ type: string; sdp?: string }>();
+      pc.createOffer.mockReturnValue(offer.promise);
       const started = backchannel.start(createStream().asMediaStream());
       await flushPromises();
       websocket.fireOpen();
       await flushPromises();
 
       backchannel.stop();
-      releaseOffer({ type: 'offer', sdp: 'v=0' });
+      offer.resolve({ type: 'offer', sdp: 'v=0' });
       await flushPromises();
 
       expect(pc.setLocalDescription).not.toHaveBeenCalled();
@@ -559,19 +551,15 @@ describe('Go2RTCBackchannel', () => {
 
     it('should not send an offer when the local description is stopped mid-flight', async () => {
       const { backchannel, pc, websocket } = setup();
-      let releaseLocal: () => void = () => {};
-      pc.setLocalDescription.mockReturnValue(
-        new Promise<void>((resolve) => {
-          releaseLocal = resolve;
-        }),
-      );
+      const localDescription = createPromiseWithResolvers();
+      pc.setLocalDescription.mockReturnValue(localDescription.promise);
       const started = backchannel.start(createStream().asMediaStream());
       await flushPromises();
       websocket.fireOpen();
       await flushPromises();
 
       backchannel.stop();
-      releaseLocal();
+      localDescription.resolve();
       await flushPromises();
 
       expect(
@@ -745,12 +733,8 @@ describe('Go2RTCBackchannel', () => {
 
     it('should ignore a negotiation failure that arrives after being stopped', async () => {
       const { backchannel, pc, websocket } = setup();
-      let rejectOffer: (error: unknown) => void = () => {};
-      pc.createOffer.mockReturnValue(
-        new Promise((_resolve, reject) => {
-          rejectOffer = reject;
-        }),
-      );
+      const offer = createPromiseWithResolvers<{ type: string; sdp?: string }>();
+      pc.createOffer.mockReturnValue(offer.promise);
       const started = backchannel.start(createStream().asMediaStream());
       await flushPromises();
       websocket.fireOpen();
@@ -759,7 +743,7 @@ describe('Go2RTCBackchannel', () => {
       backchannel.stop();
       await expect(started).rejects.toBeInstanceOf(BackchannelAbandonedError);
 
-      rejectOffer(new Error('too late'));
+      offer.reject(new Error('too late'));
       await flushPromises();
     });
   });

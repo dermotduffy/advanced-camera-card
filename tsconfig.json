@@ -3,6 +3,10 @@
     "target": "es2021",
     "module": "es2020",
     "moduleResolution": "bundler",
+
+    // Node, which runs the sandbox's setup without a build step, needs
+    // the extension on an import of a TypeScript file.
+    "allowImportingTsExtensions": true,
     "allowJs": true,
     "verbatimModuleSyntax": true,
     "isolatedModules": true,
@@ -31,23 +35,16 @@
           "ha-alert",
           "ha-assist-chip",
           "ha-button",
-          "ha-camera-stream",
           "ha-card",
-          "ha-combo-box",
           "ha-dropdown-item",
           "ha-dropdown",
           "ha-expansion-panel",
           "ha-form",
-          "ha-hls-player",
+          "ha-icon-button-prev",
           "ha-icon-button",
           "ha-icon",
-          "ha-menu-button",
-          "ha-selector",
+          "ha-sortable",
           "ha-spinner",
-          "ha-state-icon",
-          "ha-web-rtc-player",
-          "mwc-button",
-          "mwc-list-item",
           "state-badge"
         ],
         "rules": {
@@ -62,6 +59,7 @@
       }
     ]
   },
-  // `allowJs` would otherwise parse the build output.
-  "exclude": ["dist", "node_modules"]
+  // `allowJs` would otherwise parse the build output and the end-to-end test
+  // report.
+  "exclude": [".playwright", "dist", "node_modules"]
 }

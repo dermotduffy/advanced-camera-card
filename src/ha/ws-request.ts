@@ -1,10 +1,23 @@
 import type { MessageBase } from 'home-assistant-js-websocket';
-import type { ZodType } from 'zod';
+import { z, type ZodType } from 'zod';
 
 import { localize } from '../localize/localize';
 import { AdvancedCameraCardError } from '../types';
 import { Timer } from '../utils/timer';
 import type { HomeAssistant } from './types';
+
+const homeAssistantRejectionSchema = z.object({ code: z.string() });
+
+export class HomeAssistantRequestError extends AdvancedCameraCardError {
+  // Home Assistant's error code or null when the request failed without one
+  // (e.g. the connection dropped).
+  code: string | null;
+
+  constructor(message: string, context?: unknown, code?: string) {
+    super(message, context);
+    this.code = code ?? null;
+  }
+}
 
 interface HomeAssistantWSRequestOptions {
   // Some endpoints in Home Assistant pass JSON directly through, so the
@@ -33,7 +46,7 @@ const callWS = async (
       new Promise<never>((_resolve, reject) =>
         timer.start(timeoutSeconds, () =>
           reject(
-            new AdvancedCameraCardError(localize('error.timeout_response'), {
+            new HomeAssistantRequestError(localize('error.timeout_response'), {
               request,
             }),
           ),
@@ -62,16 +75,20 @@ export async function homeAssistantWSRequest<T>(
   try {
     response = await callWS(hass, request, options?.timeoutSeconds);
   } catch (e) {
-    throw e instanceof AdvancedCameraCardError
+    throw e instanceof HomeAssistantRequestError
       ? e
-      : new AdvancedCameraCardError(localize('error.failed_response'), {
-          request: request,
-          response: e,
-        });
+      : new HomeAssistantRequestError(
+          localize('error.failed_response'),
+          {
+            request: request,
+            response: e,
+          },
+          homeAssistantRejectionSchema.safeParse(e).data?.code,
+        );
   }
 
   if (!response) {
-    throw new AdvancedCameraCardError(localize('error.empty_response'), {
+    throw new HomeAssistantRequestError(localize('error.empty_response'), {
       request: request,
     });
   }
@@ -82,7 +99,7 @@ export async function homeAssistantWSRequest<T>(
     );
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
   } catch (_e) {
-    throw new AdvancedCameraCardError(localize('error.invalid_response'), {
+    throw new HomeAssistantRequestError(localize('error.invalid_response'), {
       request: request,
       response: response,
     });

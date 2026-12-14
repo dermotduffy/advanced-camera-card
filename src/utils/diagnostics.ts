@@ -22,7 +22,7 @@ interface IntegrationDiagnostics {
   version?: string;
 }
 
-interface Diagnostics {
+export interface Diagnostics {
   card_version: string;
   browser: string;
   date: Date;
@@ -86,7 +86,10 @@ export const getDiagnostics = async (options?: {
 
   const frigateVersionMap: Map<string, string> = new Map();
   frigateDevices?.forEach((device) => {
-    device.config_entries.forEach((configEntry) => {
+    const configEntries = device.config_entry_id
+      ? [device.config_entry_id]
+      : device.config_entries ?? [];
+    configEntries.forEach((configEntry) => {
       if (device.model) {
         frigateVersionMap.set(configEntry, device.model);
       }

@@ -275,7 +275,7 @@ describe('MediaLoadedInfoSourceController', () => {
       handler.mockClear();
 
       // The host destroyed its media, so the reconnect has nothing truthful to
-      // announce: replaying would describe a player that no longer exists.
+      // report: replaying would describe a player that no longer exists.
       controller.clear();
       controller.hostDisconnected();
       controller.hostConnected();
@@ -283,7 +283,7 @@ describe('MediaLoadedInfoSourceController', () => {
       expect(handler).not.toHaveBeenCalled();
     });
 
-    it('should announce fresh media after a clear', () => {
+    it('should report loaded media again after a clear', () => {
       const host = createLitElement();
       const controller = new MediaLoadedInfoSourceController(host, {
         getTargetID: () => 'target-1',

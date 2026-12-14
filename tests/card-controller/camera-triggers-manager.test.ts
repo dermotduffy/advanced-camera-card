@@ -177,7 +177,7 @@ describe('CameraTriggersManager', () => {
 
       expect(manager.isTriggered()).toBeTruthy();
       expect(api.getViewManager().setViewByParametersWithNewQuery).toHaveBeenCalledWith({
-        queryExecutorOptions: { useCache: false },
+        queryExecutorOptions: { allowCached: false },
       });
     });
 
@@ -1913,49 +1913,6 @@ describe('CameraTriggersManager', () => {
       expect(await manager.handleInitialTriggers()).toBeFalsy();
       expect(manager.isTriggered()).toBeFalsy();
     });
-  });
-
-  it('should take actions with human interactions when interaction mode is active', async () => {
-    const api = createTriggerAPI({
-      // Interaction present.
-      interaction: true,
-      config: {
-        ...baseTriggersConfig,
-        actions: {
-          trigger: 'live' as const,
-          untrigger: 'default' as const,
-          interaction_mode: 'active',
-        },
-      },
-    });
-    const manager = new CameraTriggersManager(api);
-    await manager.handleCameraEvent({
-      cameraID: 'camera_1',
-      id: 'event-1',
-      type: 'new',
-    });
-
-    expect(manager.isTriggered()).toBeTruthy();
-    expect(api.getViewManager().setViewByParametersWithNewQuery).toHaveBeenCalledWith({
-      params: {
-        view: 'live' as const,
-        camera: 'camera_1' as const,
-      },
-    });
-
-    await manager.handleCameraEvent({
-      cameraID: 'camera_1',
-      id: 'event-1',
-      type: 'end',
-    });
-
-    vi.setSystemTime(add(start, { seconds: 10 }));
-    vi.runOnlyPendingTimers();
-    await flushPromises();
-
-    expect(manager.isTriggered()).toBeFalsy();
-
-    expect(api.getViewManager().setViewDefaultWithNewQuery).toHaveBeenCalled();
   });
 
   it('should ignore untrigger actions during non-allowable interaction but still untrigger camera', async () => {

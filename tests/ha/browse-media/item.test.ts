@@ -4,14 +4,70 @@ import { describe, expect, it } from 'vitest';
 import {
   BrowseMediaEventViewMedia,
   BrowseMediaViewFolder,
+  getBrowseMediaSortKey,
 } from '../../../src/ha/browse-media/item';
-import { formatDateAndTime } from '../../../src/utils/basic';
 import { ViewMediaType } from '../../../src/view/item';
 import {
   createBrowseMedia,
   createFolder,
   createRichBrowseMedia,
+  stubDateTimeLocale,
 } from '../../test-utils';
+
+describe('getBrowseMediaSortKey', () => {
+  const startTime = new Date('2025-05-05T07:46:00Z');
+
+  it('should use the view media ID for media with a camera and start time', () => {
+    const browseMedia = createRichBrowseMedia({
+      media_content_id: 'media_content_id',
+      _metadata: { startTime, cameraID: 'camera.office' },
+    });
+
+    expect(getBrowseMediaSortKey(browseMedia)).toEqual({
+      startTime,
+      isFolder: false,
+      id: new BrowseMediaEventViewMedia(ViewMediaType.Clip, browseMedia).getID(),
+    });
+    expect(getBrowseMediaSortKey(browseMedia).id).not.toBe('media_content_id');
+  });
+
+  it('should use the content ID for media without a camera', () => {
+    expect(
+      getBrowseMediaSortKey(
+        createRichBrowseMedia({
+          media_content_id: 'media_content_id',
+          _metadata: { startTime },
+        }),
+      ),
+    ).toEqual({ startTime, isFolder: false, id: 'media_content_id' });
+  });
+
+  it('should use the content ID for media without a start time', () => {
+    expect(
+      getBrowseMediaSortKey(
+        createRichBrowseMedia({
+          media_content_id: 'media_content_id',
+          _metadata: { cameraID: 'camera.office' },
+        }),
+      ),
+    ).toEqual({ startTime: null, isFolder: false, id: 'media_content_id' });
+  });
+
+  it('should use the content ID for a folder', () => {
+    const browseMedia = createRichBrowseMedia({
+      media_content_id: 'media_content_id',
+      can_expand: true,
+      _metadata: { startTime, cameraID: 'camera.office' },
+    });
+
+    expect(getBrowseMediaSortKey(browseMedia)).toEqual({
+      startTime,
+      isFolder: true,
+      id: new BrowseMediaViewFolder(createFolder(), [], browseMedia).getID(),
+    });
+    expect(getBrowseMediaSortKey(browseMedia).id).toBe('media_content_id');
+  });
+});
 
 describe('BrowseMediaEventViewMedia', () => {
   describe('should set cameraID', () => {
@@ -19,8 +75,8 @@ describe('BrowseMediaEventViewMedia', () => {
       const browseMedia = createRichBrowseMedia({
         media_content_id: 'media_content_id',
         _metadata: {
-          startDate: new Date('2025-05-05T07:46:00Z'),
-          endDate: new Date('2025-05-05T07:48:00Z'),
+          startTime: new Date('2025-05-05T07:46:00Z'),
+          endTime: new Date('2025-05-05T07:48:00Z'),
           cameraID: 'camera.office',
         },
       });
@@ -33,8 +89,8 @@ describe('BrowseMediaEventViewMedia', () => {
       const browseMedia = createRichBrowseMedia({
         media_content_id: 'media_content_id',
         _metadata: {
-          startDate: new Date('2025-05-05T07:46:00Z'),
-          endDate: new Date('2025-05-05T07:48:00Z'),
+          startTime: new Date('2025-05-05T07:46:00Z'),
+          endTime: new Date('2025-05-05T07:48:00Z'),
           cameraID: 'camera.office',
         },
       });
@@ -48,12 +104,12 @@ describe('BrowseMediaEventViewMedia', () => {
 
   describe('should set ID', () => {
     it('should set id from metadata', () => {
-      const startDate = new Date('2025-05-05T07:46:00Z');
+      const startTime = new Date('2025-05-05T07:46:00Z');
       const browseMedia = createRichBrowseMedia({
         media_content_id: 'media_content_id',
         _metadata: {
-          startDate,
-          endDate: new Date('2025-05-05T07:48:00Z'),
+          startTime,
+          endTime: new Date('2025-05-05T07:48:00Z'),
           cameraID: 'camera.office',
         },
       });
@@ -61,7 +117,7 @@ describe('BrowseMediaEventViewMedia', () => {
       const viewMedia = new BrowseMediaEventViewMedia(ViewMediaType.Clip, browseMedia);
 
       // The ID is formatted using local time, so we use format() to generate expected value
-      const expectedId = `camera.office/${format(startDate, 'yyyy-MM-dd HH:mm:ss')}`;
+      const expectedId = `camera.office/${format(startTime, 'yyyy-MM-dd HH:mm:ss')}`;
       expect(viewMedia.getID()).toBe(expectedId);
     });
 
@@ -82,8 +138,8 @@ describe('BrowseMediaEventViewMedia', () => {
       const browseMedia = createRichBrowseMedia({
         media_content_id: 'media_content_id',
         _metadata: {
-          startDate: new Date('2025-05-05T07:46:00Z'),
-          endDate: new Date('2025-05-05T07:48:00Z'),
+          startTime: new Date('2025-05-05T07:46:00Z'),
+          endTime: new Date('2025-05-05T07:48:00Z'),
           cameraID: 'camera.office',
         },
       });
@@ -115,19 +171,19 @@ describe('BrowseMediaEventViewMedia', () => {
 
   describe('should get title', () => {
     it('should get title from metadata start time', () => {
-      const startDate = new Date('2025-05-05T07:46:00Z');
+      stubDateTimeLocale({ language: 'es', time_format: '24' });
       const browseMedia = createRichBrowseMedia({
         _metadata: {
-          startDate: startDate,
-          endDate: new Date('2025-05-05T07:48:00Z'),
+          // In the browser's time zone.
+          startTime: new Date('2025-05-05T07:46:00'),
+          endTime: new Date('2025-05-05T07:48:00'),
           cameraID: 'camera.office',
         },
       });
 
       const viewMedia = new BrowseMediaEventViewMedia(ViewMediaType.Clip, browseMedia);
 
-      // The title is formatted using local time via formatDateAndTime
-      expect(viewMedia.getTitle()).toEqual(formatDateAndTime(startDate));
+      expect(viewMedia.getTitle()).toBe('5 may 2025, 07:46');
     });
 
     it('should get title without metadata', () => {
@@ -167,8 +223,8 @@ describe('BrowseMediaEventViewMedia', () => {
     it('should get what from metadata', () => {
       const browseMedia = createRichBrowseMedia({
         _metadata: {
-          startDate: new Date('2025-05-05T07:46:00Z'),
-          endDate: new Date('2025-05-05T07:48:00Z'),
+          startTime: new Date('2025-05-05T07:46:00Z'),
+          endTime: new Date('2025-05-05T07:48:00Z'),
           cameraID: 'camera.office',
           what: ['car'],
         },
@@ -267,6 +323,23 @@ describe('BrowseMediaViewFolder', () => {
 
     const viewMedia = new BrowseMediaViewFolder(folder, [], browseMedia);
     expect(viewMedia.getFolder()).toEqual(folder);
+  });
+
+  it('should start when its metadata says its contents start', () => {
+    const startTime = new Date('2026-11-24T00:00:00');
+    const browseMedia = createRichBrowseMedia({ _metadata: { startTime } });
+
+    const viewFolder = new BrowseMediaViewFolder(createFolder(), [], browseMedia);
+    expect(viewFolder.getStartTime()).toEqual(startTime);
+  });
+
+  it('should have no start without a date in its metadata', () => {
+    const viewFolder = new BrowseMediaViewFolder(
+      createFolder(),
+      [],
+      createBrowseMedia(),
+    );
+    expect(viewFolder.getStartTime()).toBeNull();
   });
 
   describe('should set icon', () => {

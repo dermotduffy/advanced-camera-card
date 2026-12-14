@@ -3,14 +3,13 @@ import { BROWSE_MEDIA_CACHE_SECONDS } from '../../ha/browse-media/types';
 import type { BrowseMediaWalker } from '../../ha/browse-media/walker';
 import { getMediaDownloadPath } from '../../ha/download';
 import type { EntityRegistryManager } from '../../ha/registry/entity/types';
-import type { ResolvedMediaCache } from '../../ha/resolved-media';
 import type { HomeAssistant } from '../../ha/types';
 import { QuerySource } from '../../query-source.js';
 import type { Endpoint } from '../../types';
 import type { ViewMedia } from '../../view/item';
 import type { ViewItemCapabilities } from '../../view/types';
 import type { Camera } from '../camera';
-import type { CameraManagerEngine } from '../engine';
+import { type CameraManagerEngine } from '../engine';
 import { GenericCameraManagerEngine } from '../generic/engine-generic';
 import type { CameraManagerReadOnlyConfigStore } from '../store';
 import {
@@ -31,21 +30,18 @@ export class BrowseMediaCameraManagerEngine
 {
   protected _browseMediaWalker: BrowseMediaWalker;
   protected _entityRegistryManager: EntityRegistryManager;
-  protected _resolvedMediaCache: ResolvedMediaCache;
   protected _requestCache: CameraManagerRequestCache;
 
   public constructor(
     entityRegistryManager: EntityRegistryManager,
     hassManager: HASSManagerReadonlyInterface,
     browseMediaManager: BrowseMediaWalker,
-    resolvedMediaCache: ResolvedMediaCache,
     requestCache: CameraManagerRequestCache,
     eventCallback?: CameraEventCallback,
   ) {
     super(hassManager, entityRegistryManager, eventCallback);
     this._entityRegistryManager = entityRegistryManager;
     this._browseMediaWalker = browseMediaManager;
-    this._resolvedMediaCache = resolvedMediaCache;
     this._requestCache = requestCache;
   }
 
@@ -69,7 +65,7 @@ export class BrowseMediaCameraManagerEngine
     _camera: Camera,
     media: ViewMedia,
   ): Promise<Endpoint | null> {
-    return getMediaDownloadPath(hass, media.getContentID(), this._resolvedMediaCache);
+    return getMediaDownloadPath(hass, media.getContentID());
   }
 
   public getQueryResultMaxAge(query: CameraQuery): number | null {

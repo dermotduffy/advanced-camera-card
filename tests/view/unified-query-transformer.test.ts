@@ -5,7 +5,7 @@ import type { CameraManager } from '../../src/camera-manager/manager';
 import type { CameraManagerStore } from '../../src/camera-manager/store';
 import type { FoldersManager } from '../../src/card-controller/folders/manager';
 import { QuerySource } from '../../src/query-source';
-import { UnifiedQuery } from '../../src/view/unified-query';
+import { createLastSpan, UnifiedQuery } from '../../src/view/unified-query';
 import { UnifiedQueryBuilder } from '../../src/view/unified-query-builder';
 import { UnifiedQueryTransformer } from '../../src/view/unified-query-transformer';
 import { createCapabilities } from '../camera-manager/test-utils';
@@ -28,77 +28,83 @@ const createMocks = () => {
 };
 
 describe('UnifiedQueryTransformer', () => {
-  describe('stripTimeRange', () => {
-    it('should remove start and end from camera queries', () => {
+  describe('stripTimeRangeAndSpan', () => {
+    it('should remove the time range from camera queries and the span from the query', () => {
       const { cameraManager, foldersManager } = createMocks();
       const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
       const query = builder.buildClipsQuery(new Set(['camera.office']), {
         start: new Date('2024-01-01'),
         end: new Date('2024-01-02'),
-        limit: 10,
+        span: createLastSpan(10),
       });
       assert(query);
 
-      const stripped = UnifiedQueryTransformer.stripTimeRange(query);
+      const stripped = UnifiedQueryTransformer.stripTimeRangeAndSpan(query);
       const node = stripped.getNodes()[0];
       assert(isEventQuery(node));
 
       expect(node).not.toHaveProperty('start');
       expect(node).not.toHaveProperty('end');
-      expect(node.limit).toBe(10); // Other props preserved
+      expect(stripped.getSpan()).toBeNull();
+      expect(node.cameraIDs).toEqual(new Set(['camera.office']));
     });
 
-    it('should not affect folder queries', () => {
+    it('should remove the time range from folder queries', () => {
       const folder = createFolder({ id: 'f1', title: 'Test' });
       const query = new UnifiedQuery({
-        nodes: [{ source: QuerySource.Folder, folder, path: [{}] }],
+        nodes: [
+          {
+            source: QuerySource.Folder,
+            folder,
+            path: [{}],
+            start: new Date('2024-06-01'),
+            end: new Date('2024-06-02'),
+          },
+        ],
       });
 
-      const stripped = UnifiedQueryTransformer.stripTimeRange(query);
-      const node = stripped.getNodes()[0];
-      assert(isFolderQuery(node));
-      expect(node.folder.id).toBe('f1');
+      const stripped = UnifiedQueryTransformer.stripTimeRangeAndSpan(query);
+
+      expect(stripped.getNodes()).toEqual([
+        { source: QuerySource.Folder, folder, path: [{}] },
+      ]);
     });
   });
 
   describe('rebuildQuery', () => {
-    it('should apply new options to camera queries', () => {
+    it('should apply a time range to camera queries and keep the span', () => {
       const { cameraManager, foldersManager } = createMocks();
       const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
-      const query = builder.buildClipsQuery(new Set(['camera.office']));
+      const query = builder.buildClipsQuery(new Set(['camera.office']), {
+        span: createLastSpan(100),
+      });
       assert(query);
 
       const start = new Date('2024-06-01');
       const end = new Date('2024-06-02');
 
-      const rebuilt = UnifiedQueryTransformer.rebuildQuery(query, {
-        start,
-        end,
-        limit: 100,
-      });
+      const rebuilt = UnifiedQueryTransformer.rebuildQuery(query, { start, end });
 
       const node = rebuilt.getNodes()[0];
       assert(isEventQuery(node));
       expect(node.start).toEqual(start);
       expect(node.end).toEqual(end);
-      expect(node.limit).toBe(100);
+      expect(rebuilt.getSpan()).toEqual(createLastSpan(100));
     });
 
-    it('should not affect folder queries', () => {
+    it('should apply a time range to folder queries', () => {
       const folder = createFolder({ id: 'f1', title: 'Test' });
       const query = new UnifiedQuery({
         nodes: [{ source: QuerySource.Folder, folder, path: [{}] }],
       });
 
-      const rebuilt = UnifiedQueryTransformer.rebuildQuery(query, {
-        start: new Date(),
-        end: new Date(),
-      });
+      const start = new Date('2024-06-01');
+      const end = new Date('2024-06-02');
+      const rebuilt = UnifiedQueryTransformer.rebuildQuery(query, { start, end });
 
-      const node = rebuilt.getNodes()[0];
-      assert(isFolderQuery(node));
-      expect(node).not.toHaveProperty('start');
-      expect(node).not.toHaveProperty('end');
+      expect(rebuilt.getNodes()).toEqual([
+        { source: QuerySource.Folder, folder, path: [{}], start, end },
+      ]);
     });
   });
 

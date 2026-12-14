@@ -7,12 +7,12 @@ import {
   type TemplateResult,
 } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
+import { repeat } from 'lit/directives/repeat.js';
 
 import { actionHandler } from '../../action-handler-directive.js';
 import type { CameraManagerEpoch } from '../../camera-manager/lifecycle.js';
 import type { FoldersManager } from '../../card-controller/folders/manager.js';
 import type { ViewItemManager } from '../../card-controller/view/item-manager.js';
-import { MergeContextViewModifier } from '../../card-controller/view/modifiers/merge-context.js';
 import { RemoveContextViewModifier } from '../../card-controller/view/modifiers/remove-context.js';
 import type { ViewManagerEpoch } from '../../card-controller/view/types.js';
 import { GalleryController } from '../../components-lib/gallery/controller.js';
@@ -23,7 +23,6 @@ import {
   navigateUp,
   type FolderNavigationParamaters,
 } from '../../components-lib/navigation.js';
-import type { ConditionStateManagerReadonlyInterface } from '../../condition-trigger/conditions/types.js';
 import type { MediaGalleryConfig } from '../../config/schema/media-gallery.js';
 import type { CardWideConfig } from '../../config/schema/types.js';
 import type { HomeAssistant } from '../../ha/types.js';
@@ -37,7 +36,6 @@ import {
 import { ViewItemClassifier } from '../../view/item-classifier.js';
 import type { ViewFolder, ViewItem } from '../../view/item.js';
 import { UnifiedQueryBuilder } from '../../view/unified-query-builder.js';
-import { UnifiedQueryRunner } from '../../view/unified-query-runner.js';
 import { getBooleanQueryFilter } from '../../view/utils/query-filter.js';
 
 import '../media-filter.js';
@@ -77,9 +75,6 @@ export class AdvancedCameraCardGallery extends LitElement {
 
   @property({ attribute: false })
   public cardWideConfig?: CardWideConfig;
-
-  @property({ attribute: false })
-  public conditionStateManager?: ConditionStateManagerReadonlyInterface;
 
   private _controller = new GalleryController(this);
   private _upFolderItem: ViewFolder | null = null;
@@ -133,12 +128,14 @@ export class AdvancedCameraCardGallery extends LitElement {
     }
 
     return html`<advanced-camera-card-thumbnail
+      slot="up"
       clickable
       .hass=${this.hass}
       .item=${this._upFolderItem}
       .viewManagerEpoch=${this.viewManagerEpoch}
       .thumbnailStyle=${this._controller.getResolvedThumbnailStyle() ?? undefined}
       .size=${this.galleryConfig?.controls.thumbnails.size}
+      .aspectRatio=${this.galleryConfig?.controls.thumbnails.aspect_ratio}
       @click=${(ev: Event) => {
         stopEventFromActivatingCardWideActions(ev);
         navigateUp(this._getFolderNavigationParameters());
@@ -150,71 +147,75 @@ export class AdvancedCameraCardGallery extends LitElement {
   private _renderThumbnails(): TemplateResult | void {
     const view = this.viewManagerEpoch?.manager.getView();
     const selected = view?.queryResults?.getSelectedResult();
+    const scrollTarget = this._controller.getScrollTarget();
 
+    // Lit keys each thumbnail by its item, so that newer items added above move
+    // the existing thumbnails down rather than reusing them for other items.
     return html`
-      ${this._controller.getItems()?.map((item) => {
-        const filterReviewed =
-          getBooleanQueryFilter('reviewed', view?.query, item) ?? undefined;
-        const filterFavorite =
-          getBooleanQueryFilter('favorite', view?.query, item) ?? undefined;
+      ${repeat(
+        this._controller.getItems() ?? [],
+        (item) => item,
+        (item) => {
+          const filterReviewed =
+            getBooleanQueryFilter('reviewed', view?.query, item) ?? undefined;
+          const filterFavorite =
+            getBooleanQueryFilter('favorite', view?.query, item) ?? undefined;
 
-        return html`<advanced-camera-card-thumbnail
-          clickable
-          .hass=${this.hass}
-          .cameraManagerEpoch=${this.cameraManagerEpoch}
-          .viewItemManager=${this.viewItemManager}
-          .item=${item}
-          .viewManagerEpoch=${this.viewManagerEpoch}
-          .selected=${item === selected}
-          .thumbnailStyle=${this._controller.getResolvedThumbnailStyle() ?? undefined}
-          .size=${this.galleryConfig?.controls.thumbnails.size}
-          ?show_favorite_control=${!!this.galleryConfig?.controls.thumbnails
-            .show_favorite_control}
-          ?show_timeline_control=${!!this.galleryConfig?.controls.thumbnails
-            .show_timeline_control}
-          ?show_download_control=${!!this.galleryConfig?.controls.thumbnails
-            .show_download_control}
-          ?show_review_control=${!!this.galleryConfig?.controls.thumbnails
-            .show_review_control}
-          ?show_info_control=${!!this.galleryConfig?.controls.thumbnails
-            .show_info_control}
-          .filterReviewed=${filterReviewed}
-          .filterFavorite=${filterFavorite}
-          .actionHandler=${actionHandler({ hasHold: true })}
-          @action=${(ev: CustomEvent<Interaction>) => {
-            stopEventFromActivatingCardWideActions(ev);
+          return html`<advanced-camera-card-thumbnail
+            clickable
+            .hass=${this.hass}
+            .cameraManagerEpoch=${this.cameraManagerEpoch}
+            .viewItemManager=${this.viewItemManager}
+            .item=${item}
+            .viewManagerEpoch=${this.viewManagerEpoch}
+            .selected=${item === selected}
+            ?data-scroll-target=${item === scrollTarget}
+            .thumbnailStyle=${this._controller.getResolvedThumbnailStyle() ?? undefined}
+            .size=${this.galleryConfig?.controls.thumbnails.size}
+            .aspectRatio=${this.galleryConfig?.controls.thumbnails.aspect_ratio}
+            ?show_favorite_control=${!!this.galleryConfig?.controls.thumbnails
+              .show_favorite_control}
+            ?show_timeline_control=${!!this.galleryConfig?.controls.thumbnails
+              .show_timeline_control}
+            ?show_download_control=${!!this.galleryConfig?.controls.thumbnails
+              .show_download_control}
+            ?show_review_control=${!!this.galleryConfig?.controls.thumbnails
+              .show_review_control}
+            ?show_info_control=${!!this.galleryConfig?.controls.thumbnails
+              .show_info_control}
+            .filterReviewed=${filterReviewed}
+            .filterFavorite=${filterFavorite}
+            .actionHandler=${actionHandler({ hasHold: true })}
+            @action=${(ev: CustomEvent<Interaction>) => {
+              stopEventFromActivatingCardWideActions(ev);
 
-            if (ev.detail.action === 'hold') {
-              showMediaInfoNotification(this, item, {
-                ...this._getInfoContext(),
-                filterReviewed,
-                filterFavorite,
-              });
-              return;
-            }
-            if (ev.detail.action !== 'tap') {
-              return;
-            }
+              if (ev.detail.action === 'hold') {
+                showMediaInfoNotification(this, item, {
+                  ...this._getInfoContext(),
+                  filterReviewed,
+                  filterFavorite,
+                });
+                return;
+              }
+              if (ev.detail.action !== 'tap') {
+                return;
+              }
 
-            if (ViewItemClassifier.isMedia(item) && this.viewManagerEpoch) {
-              navigateToMedia(item, {
-                viewManagerEpoch: this.viewManagerEpoch,
-                modifiers: [
-                  new RemoveContextViewModifier(['timeline', 'mediaViewer']),
-                  new MergeContextViewModifier({
-                    gallery: {
-                      originView: this.viewManagerEpoch.manager.getView()?.view,
-                    },
-                  }),
-                ],
-              });
-            } else if (ViewItemClassifier.isFolder(item)) {
-              navigateDownIntoFolder(item, this._getFolderNavigationParameters());
-            }
-          }}
-        >
-        </advanced-camera-card-thumbnail>`;
-      })}
+              if (ViewItemClassifier.isMedia(item) && this.viewManagerEpoch) {
+                navigateToMedia(item, {
+                  viewManagerEpoch: this.viewManagerEpoch,
+                  modifiers: [
+                    new RemoveContextViewModifier(['timeline', 'mediaViewer']),
+                  ],
+                });
+              } else if (ViewItemClassifier.isFolder(item)) {
+                navigateDownIntoFolder(item, this._getFolderNavigationParameters());
+              }
+            }}
+          >
+          </advanced-camera-card-thumbnail>`;
+        },
+      )}
     `;
   }
 
@@ -242,7 +243,6 @@ export class AdvancedCameraCardGallery extends LitElement {
               .cameraManagerEpoch=${this.cameraManagerEpoch}
               .foldersManager=${this.foldersManager}
               .viewManagerEpoch=${this.viewManagerEpoch}
-              .cardWideConfig=${this.cardWideConfig}
               slot=${filterMode}
             >
             </advanced-camera-card-media-filter>`
@@ -264,47 +264,15 @@ export class AdvancedCameraCardGallery extends LitElement {
               .extendDown=${true}
               @advanced-camera-card:gallery:extend:up=${(
                 ev: CustomEvent<GalleryExtendEvent>,
-              ) =>
-                this._extendGallery(
-                  ev,
-                  'later',
-                  // Avoid use of cache since the user is explicitly looking for
-                  // the freshest possible data.
-                  false,
-                )}
+              ) => this._controller.extend(ev, 'after', this.viewManagerEpoch)}
               @advanced-camera-card:gallery:extend:down=${(
                 ev: CustomEvent<GalleryExtendEvent>,
-              ) => this._extendGallery(ev, 'earlier')}
+              ) => this._controller.extend(ev, 'before', this.viewManagerEpoch)}
             >
               ${this._renderUpFolder()} ${this._renderThumbnails()}
             </advanced-camera-card-gallery-core>`}
       </advanced-camera-card-surround-basic>
     `;
-  }
-
-  private async _extendGallery(
-    ev: CustomEvent<GalleryExtendEvent>,
-    direction: 'earlier' | 'later',
-    useCache = true,
-  ): Promise<void> {
-    if (
-      !this.cameraManagerEpoch ||
-      !this.foldersManager ||
-      !this.viewManagerEpoch ||
-      !this.conditionStateManager
-    ) {
-      ev.detail.resolve();
-      return;
-    }
-
-    const runner = new UnifiedQueryRunner(
-      this.cameraManagerEpoch.manager,
-      this.foldersManager,
-      this.conditionStateManager,
-    );
-
-    await this._controller.extend(runner, this.viewManagerEpoch, direction, useCache);
-    ev.detail.resolve();
   }
 
   static get styles(): CSSResultGroup {

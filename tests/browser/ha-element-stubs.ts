@@ -1,13 +1,15 @@
-import { css, html, LitElement, type TemplateResult } from 'lit';
+import { css, html, LitElement, type nothing, type TemplateResult } from 'lit';
 import { property } from 'lit/decorators.js';
+import { assert } from 'vitest';
 
 import { SIDE_LOADED_ELEMENTS } from '../../src/ha/side-load-ha-elements';
+import type { CameraEntity, HaStream } from '../../src/patches/types';
 
 /**
- * The base the three `src/patches` classes subclass at runtime. Home
- * Assistant's real players own a `<video>` and a transport; this carries only
- * the members the patches touch, so the subclasses can be defined and
- * constructed. It plays nothing.
+ * A stand-in for Home Assistant's `ha-hls-player` and `ha-web-rtc-player`,
+ * which the player patches in `src/patches`. Home Assistant's real players own
+ * a `<video>` and a transport; this carries only the members the patches touch,
+ * so the subclasses can be defined and constructed. It plays nothing.
  */
 class HAPlayerStandIn extends LitElement {
   static styles = css`
@@ -26,6 +28,33 @@ class HAPlayerStandIn extends LitElement {
   protected _error?: string;
   protected _errorIsFatal = false;
 
+  // Home Assistant's players query their rendered <video> (`#remote-stream`).
+  protected get _videoEl(): HTMLVideoElement | null {
+    return this.renderRoot?.querySelector('video') ?? null;
+  }
+
+  // Home Assistant's players react to the page being hidden or shown through
+  // this handler, listening from connect to disconnect.
+  protected _handleVisibilityChange?: () => void;
+
+  public setVisibilityHandler(handleVisibilityChange: () => void): void {
+    this._handleVisibilityChange = handleVisibilityChange;
+  }
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    if (this._handleVisibilityChange) {
+      document.addEventListener('visibilitychange', this._handleVisibilityChange);
+    }
+  }
+
+  disconnectedCallback(): void {
+    super.disconnectedCallback();
+    if (this._handleVisibilityChange) {
+      document.removeEventListener('visibilitychange', this._handleVisibilityChange);
+    }
+  }
+
   protected _loadedData(): void {
     // The patches call through to this on the <video>'s `loadeddata`.
   }
@@ -34,8 +63,58 @@ class HAPlayerStandIn extends LitElement {
     // WebRTC negotiation, which this stand-in does not perform.
   }
 
+  // Detach the media from the <video>, as Home Assistant's players do. This
+  // stand-in has no transport to close.
   protected _cleanUp(): void {
-    // Transport teardown, which this stand-in has none of.
+    const video = this._videoEl;
+    if (video) {
+      video.srcObject = null;
+    }
+  }
+
+  // Home Assistant stops a player's stream to start a new one on the same
+  // <video>, e.g. when the page is hidden and shown again.
+  public stopStream(): void {
+    this._cleanUp();
+  }
+}
+
+/**
+ * A stand-in for Home Assistant's `ha-camera-stream`, which the camera stream
+ * patches in `src/patches`. Home Assistant's real camera stream asks the
+ * backend which streams a camera has and renders a player for each. This
+ * stand-in renders a player only for the streams a test names with
+ * `setHACameraStreamTypes`.
+ */
+class HACameraStreamStandIn extends LitElement {
+  static styles = css`
+    :host {
+      display: block;
+    }
+  `;
+
+  public stateObj?: CameraEntity;
+  public controls = false;
+  public muted = true;
+  public allowExoPlayer = false;
+
+  private _streamTypes: HaStream['type'][] = [];
+
+  public setStreamTypes(streamTypes: HaStream['type'][]): void {
+    this._streamTypes = streamTypes;
+    this.requestUpdate();
+  }
+
+  // The first stream is the visible one.
+  protected _streams(): HaStream[] {
+    return this._streamTypes.map((type, index) => ({ type, visible: index === 0 }));
+  }
+
+  // The patch renders each stream.
+  protected declare _renderStream: (stream: HaStream) => TemplateResult | typeof nothing;
+
+  protected render(): TemplateResult {
+    return html`${this._streams().map((stream) => this._renderStream(stream))}`;
   }
 }
 
@@ -218,6 +297,8 @@ class HuiConditionalElementStub extends HTMLElement {
 const createStub = (element: string): CustomElementConstructor => {
   switch (element) {
     case 'ha-camera-stream':
+      return class extends HACameraStreamStandIn {};
+
     case 'ha-hls-player':
     case 'ha-web-rtc-player':
       return class extends HAPlayerStandIn {};
@@ -248,6 +329,39 @@ const defineElement = (name: string, constructor: CustomElementConstructor): voi
   if (!customElements.get(name)) {
     customElements.define(name, constructor);
   }
+};
+
+/**
+ * Stop a player's stream (as Home Assistant does), leaving its `<video>` in
+ * place for the next stream.
+ */
+export const stopHAPlayerStream = (player: Element): void => {
+  assert(player instanceof HAPlayerStandIn);
+  player.stopStream();
+};
+
+/**
+ * Set the handler that a player calls when the page is hidden or shown. A
+ * player starts to listen when it is connected, so set the handler before then.
+ */
+export const setHAPlayerVisibilityHandler = (
+  player: Element,
+  handler: () => void,
+): void => {
+  assert(player instanceof HAPlayerStandIn);
+  player.setVisibilityHandler(handler);
+};
+
+/**
+ * Render one player per stream type in the camera stream. The first is visible;
+ * the rest are hidden.
+ */
+export const setHACameraStreamTypes = (
+  cameraStream: Element,
+  streamTypes: HaStream['type'][],
+): void => {
+  assert(cameraStream instanceof HACameraStreamStandIn);
+  cameraStream.setStreamTypes(streamTypes);
 };
 
 /**

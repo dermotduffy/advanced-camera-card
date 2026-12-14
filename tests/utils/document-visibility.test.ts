@@ -1,12 +1,15 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { DocumentVisibility } from '../../src/utils/document-visibility';
-import { setVisibilityState } from '../test-utils';
+import { setVisibilityState, setVisibilityStateAndDispatch } from '../test-utils';
 import { createPromiseWithResolvers } from './test-utils';
 
-const changeVisibilityState = (state: DocumentVisibilityState): void => {
-  setVisibilityState(state);
-  document.dispatchEvent(new Event('visibilitychange'));
+const subscribe = (
+  visibility: DocumentVisibility,
+  callback: (visible: boolean) => void,
+): void => {
+  // The subscription's document listener outlives this test file.
+  onTestFinished(visibility.subscribe(callback));
 };
 
 // @vitest-environment jsdom
@@ -44,9 +47,9 @@ describe('DocumentVisibility', () => {
     it('should notify when the document is hidden', () => {
       const visibility = new DocumentVisibility();
       const callback = vi.fn();
-      visibility.subscribe(callback);
+      subscribe(visibility, callback);
 
-      changeVisibilityState('hidden');
+      setVisibilityStateAndDispatch('hidden');
 
       expect(callback).toHaveBeenCalledTimes(1);
       expect(callback).toHaveBeenCalledWith(false);
@@ -56,9 +59,9 @@ describe('DocumentVisibility', () => {
       setVisibilityState('hidden');
       const visibility = new DocumentVisibility();
       const callback = vi.fn();
-      visibility.subscribe(callback);
+      subscribe(visibility, callback);
 
-      changeVisibilityState('visible');
+      setVisibilityStateAndDispatch('visible');
 
       expect(callback).toHaveBeenCalledTimes(1);
       expect(callback).toHaveBeenCalledWith(true);
@@ -67,9 +70,9 @@ describe('DocumentVisibility', () => {
     it('should not notify when the visibility is unchanged', () => {
       const visibility = new DocumentVisibility();
       const callback = vi.fn();
-      visibility.subscribe(callback);
+      subscribe(visibility, callback);
 
-      changeVisibilityState('visible');
+      setVisibilityStateAndDispatch('visible');
 
       expect(callback).not.toHaveBeenCalled();
     });
@@ -82,7 +85,7 @@ describe('DocumentVisibility', () => {
       visibility.trackFullscreenRequest(request.promise);
 
       unsubscribe();
-      changeVisibilityState('hidden');
+      setVisibilityStateAndDispatch('hidden');
       request.resolve();
       await request.promise;
 
@@ -94,12 +97,12 @@ describe('DocumentVisibility', () => {
     it('should not notify of a hidden blip that ends while the request is pending', async () => {
       const visibility = new DocumentVisibility();
       const callback = vi.fn();
-      visibility.subscribe(callback);
+      subscribe(visibility, callback);
       const request = createPromiseWithResolvers();
 
       visibility.trackFullscreenRequest(request.promise);
-      changeVisibilityState('hidden');
-      changeVisibilityState('visible');
+      setVisibilityStateAndDispatch('hidden');
+      setVisibilityStateAndDispatch('visible');
       request.resolve();
       await request.promise;
 
@@ -109,11 +112,11 @@ describe('DocumentVisibility', () => {
     it('should notify of hidden when the document is still hidden as the request resolves', async () => {
       const visibility = new DocumentVisibility();
       const callback = vi.fn();
-      visibility.subscribe(callback);
+      subscribe(visibility, callback);
       const request = createPromiseWithResolvers();
 
       visibility.trackFullscreenRequest(request.promise);
-      changeVisibilityState('hidden');
+      setVisibilityStateAndDispatch('hidden');
       expect(callback).not.toHaveBeenCalled();
 
       request.resolve();
@@ -126,11 +129,11 @@ describe('DocumentVisibility', () => {
     it('should notify of hidden when the document is still hidden as the request rejects', async () => {
       const visibility = new DocumentVisibility();
       const callback = vi.fn();
-      visibility.subscribe(callback);
+      subscribe(visibility, callback);
       const request = createPromiseWithResolvers();
 
       visibility.trackFullscreenRequest(request.promise);
-      changeVisibilityState('hidden');
+      setVisibilityStateAndDispatch('hidden');
 
       request.reject(new Error('denied'));
       await expect(request.promise).rejects.toThrow();
@@ -142,13 +145,13 @@ describe('DocumentVisibility', () => {
     it('should not notify of hidden until the last of overlapping requests settles', async () => {
       const visibility = new DocumentVisibility();
       const callback = vi.fn();
-      visibility.subscribe(callback);
+      subscribe(visibility, callback);
       const first = createPromiseWithResolvers();
       const second = createPromiseWithResolvers();
 
       visibility.trackFullscreenRequest(first.promise);
       visibility.trackFullscreenRequest(second.promise);
-      changeVisibilityState('hidden');
+      setVisibilityStateAndDispatch('hidden');
 
       first.resolve();
       await first.promise;
@@ -162,14 +165,14 @@ describe('DocumentVisibility', () => {
     it('should notify of hidden at once when no request is pending', async () => {
       const visibility = new DocumentVisibility();
       const callback = vi.fn();
-      visibility.subscribe(callback);
+      subscribe(visibility, callback);
       const request = createPromiseWithResolvers();
 
       visibility.trackFullscreenRequest(request.promise);
       request.resolve();
       await request.promise;
 
-      changeVisibilityState('hidden');
+      setVisibilityStateAndDispatch('hidden');
 
       expect(callback).toHaveBeenCalledTimes(1);
       expect(callback).toHaveBeenCalledWith(false);

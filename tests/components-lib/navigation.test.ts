@@ -22,7 +22,7 @@ import {
 } from '../../src/components-lib/navigation';
 import { QuerySource } from '../../src/query-source';
 import { ViewFolder, ViewMedia } from '../../src/view/item';
-import { UnifiedQuery } from '../../src/view/unified-query';
+import { createLastSpan, UnifiedQuery } from '../../src/view/unified-query';
 import { UnifiedQueryBuilder } from '../../src/view/unified-query-builder';
 import { createCardAPI, createFolder } from '../test-utils';
 import { createView, createViewWithMedia } from '../view/test-utils';
@@ -78,10 +78,12 @@ const createHarness = (options?: {
   return { api, foldersManager, navigationParameters };
 };
 
+const getNavigatedQuery = (api: ReturnType<typeof createCardAPI>): UnifiedQuery | null =>
+  vi.mocked(api.getViewManager().setViewByParametersWithExistingQuery).mock.calls[0][0]
+    ?.params?.query ?? null;
+
 const getNavigatedNode = (api: ReturnType<typeof createCardAPI>): unknown => {
-  const query = vi.mocked(api.getViewManager().setViewByParametersWithExistingQuery).mock
-    .calls[0][0]?.params?.query;
-  const nodes = query?.getNodes();
+  const nodes = getNavigatedQuery(api)?.getNodes();
   expect(nodes).toHaveLength(1);
   return nodes?.[0];
 };
@@ -206,6 +208,24 @@ describe('navigateDownIntoFolder', () => {
       folder,
       path: downQuery.path,
     });
+  });
+
+  it('should query the last chunk of a folder on navigation', () => {
+    const folder = createFolder();
+    const item = new ViewFolder(folder, [{}]);
+    const { api, navigationParameters } = createHarness({
+      query: createFolderQuery(folder),
+      downQuery: {
+        source: QuerySource.Folder,
+        folder,
+        path: [{ folder: item }, {}],
+      },
+    });
+    vi.mocked(api.getViewManager().getQueryChunkSize).mockReturnValue(50);
+
+    navigateDownIntoFolder(item, navigationParameters);
+
+    expect(getNavigatedQuery(api)?.getSpan()).toEqual(createLastSpan(50));
   });
 });
 

@@ -9,20 +9,21 @@ import {
 import type { FoldersManager } from '../card-controller/folders/manager';
 import type { FolderQuery } from '../card-controller/folders/types';
 import type { CameraMediaType } from '../config/schema/cameras';
-import { QuerySource, type QueryFilters } from '../query-source.js';
+import type { FolderConfig } from '../config/schema/folders';
+import {
+  QuerySource,
+  type QueryFilters,
+  type TimeBasedDataQuery,
+} from '../query-source.js';
 import { VIEW_MEDIA_TYPES, type ViewMediaType } from '../types';
 import { arrayify } from '../utils/basic';
-import { UnifiedQuery, type QueryNode } from '../view/unified-query';
+import { UnifiedQuery, type QueryNode, type QuerySpan } from '../view/unified-query';
 import { getReviewedQueryFilterFromConfig } from './utils/query-filter';
 
 interface MediaQueryBuildOptions extends QueryFilters {
   start?: Date;
   end?: Date;
-  limit?: number;
-}
-
-interface QueryFiltersOptions extends QueryFilters {
-  limit?: number;
+  span?: QuerySpan;
 }
 
 type MediaType = 'events' | 'recordings' | 'reviews' | 'folder';
@@ -93,7 +94,7 @@ export class UnifiedQueryBuilder {
     options?: MediaQueryBuildOptions,
   ): UnifiedQuery | null {
     const query = this._addNode(
-      new UnifiedQuery(),
+      new UnifiedQuery({ span: options?.span }),
       this._buildEventQueryNode(cameraIDs, eventOptions, options),
     );
     return query.hasNodes() ? query : null;
@@ -103,8 +104,16 @@ export class UnifiedQueryBuilder {
     query: UnifiedQuery,
     nodes?: QueryNode | QueryNode[] | null,
   ): UnifiedQuery {
-    if (nodes) {
-      arrayify(nodes).forEach((node) => query.addNode(node));
+    for (const node of nodes ? arrayify(nodes) : []) {
+      // Multiple cameras may refer to the same folder -- it's added once.
+      const isFolderAlreadyQueried =
+        node.source === QuerySource.Folder &&
+        query
+          .getFolderQueries()
+          .some((folderQuery) => folderQuery.folder.id === node.folder.id);
+      if (!isFolderAlreadyQueried) {
+        query.addNode(node);
+      }
     }
     return query;
   }
@@ -126,7 +135,7 @@ export class UnifiedQueryBuilder {
     }
 
     const query = this._addNode(
-      new UnifiedQuery(),
+      new UnifiedQuery({ span: options?.span }),
       this._buildRecordingsQueryNode(cameraIDs, options),
     );
     /* v8 ignore next: see class note on code coverage -- @preserve */
@@ -145,7 +154,7 @@ export class UnifiedQueryBuilder {
     options?: MediaQueryBuildOptions,
   ): UnifiedQuery | null {
     const query = this._addNode(
-      new UnifiedQuery(),
+      new UnifiedQuery({ span: options?.span }),
       this._buildReviewsQueryNode(cameraIDs, options),
     );
     return query.hasNodes() ? query : null;
@@ -189,7 +198,7 @@ export class UnifiedQueryBuilder {
       type,
       cameraIDs,
       ...this._mergeDefaultsForCameras(cameraIDs, type),
-      ...this._extractCommonOptions(options),
+      ...this._extractTimeRange(options),
       ...this._extractFilterOptions(options),
       ...extraProps,
     };
@@ -210,7 +219,7 @@ export class UnifiedQueryBuilder {
     mediaTypes: Set<ViewMediaType> | null,
     options?: MediaQueryBuildOptions,
   ): UnifiedQuery | null {
-    const query = new UnifiedQuery();
+    const query = new UnifiedQuery({ span: options?.span });
 
     // Default to all cameras if none specified
     const effectiveCameraIDs = cameraIDs?.size
@@ -262,29 +271,36 @@ export class UnifiedQueryBuilder {
   // =========================================================================
 
   public buildDefaultFolderQuery(
-    folderID?: string,
-    options?: QueryFilters,
+    folderID: string,
+    options?: MediaQueryBuildOptions,
   ): UnifiedQuery | null {
-    const query = new UnifiedQuery();
-    this._addNode(query, this._buildFolderQueryNode(folderID, options));
+    const folder = this._foldersManager.getFolder(folderID);
+    const query = new UnifiedQuery({ span: options?.span });
+    this._addNode(query, folder && this._buildDefaultFolderQueryNode(folder, options));
     return query.hasNodes() ? query : null;
   }
 
-  public buildFolderQuery(node: FolderQuery): UnifiedQuery {
-    return this._addNode(new UnifiedQuery(), node);
+  public buildFolderQuery(node: FolderQuery, span?: QuerySpan): UnifiedQuery {
+    return this._addNode(new UnifiedQuery({ span }), node);
   }
 
   private _buildFolderQueryNodesForCameras(
     cameraIDs: Set<string>,
-    options?: QueryFiltersOptions,
+    options?: MediaQueryBuildOptions,
   ): QueryNode[] {
     const nodes: QueryNode[] = [];
     for (const cameraID of cameraIDs) {
-      const mediaConfig = this._cameraManager
-        .getStore()
-        .getCameraConfig(cameraID)?.media;
-      for (const folderID of mediaConfig?.folders ?? [undefined]) {
-        const node = this._buildFolderQueryNode(folderID, options);
+      const folderIDs = this._cameraManager.getStore().getCameraConfig(cameraID)
+        ?.media?.folders;
+
+      // A camera set to show folders (`media.type: folder`) that names none in
+      // `media.folders` shows the first folder.
+      const folders = folderIDs
+        ? folderIDs.map((folderID) => this._foldersManager.getFolder(folderID))
+        : [this._foldersManager.getFolder()];
+
+      for (const folder of folders) {
+        const node = folder && this._buildDefaultFolderQueryNode(folder, options);
         if (node) {
           nodes.push(node);
         }
@@ -293,16 +309,16 @@ export class UnifiedQueryBuilder {
     return nodes;
   }
 
-  private _buildFolderQueryNode(
-    folderID?: string,
-    options?: QueryFiltersOptions,
+  private _buildDefaultFolderQueryNode(
+    folder: FolderConfig,
+    options?: MediaQueryBuildOptions,
   ): QueryNode | null {
-    const folder = this._foldersManager.getFolder(folderID);
-    const params = folder && this._foldersManager.getDefaultQueryParameters(folder);
+    const params = this._foldersManager.getDefaultQueryParameters(folder);
     return params
       ? {
           ...params,
           ...this._extractFilterOptions(options),
+          ...this._extractTimeRange(options),
         }
       : null;
   }
@@ -311,24 +327,44 @@ export class UnifiedQueryBuilder {
   // Default Query Builders
   // =========================================================================
 
-  public buildDefaultCameraQuery(
-    cameraID?: string,
-    options?: QueryFiltersOptions,
-  ): UnifiedQuery | null {
-    const cameraIDs = cameraID
-      ? this._cameraManager.getStore().getAllDependentCameras(cameraID)
-      : this._cameraManager.getStore().getCameraIDs();
-
-    const query = new UnifiedQuery({ origin: 'default' });
-    for (const cameraID of cameraIDs) {
+  /**
+   * Build the default query with "everything" (i.e. every camera's default
+   * media, and every folder).
+   */
+  public buildDefaultQuery(options?: MediaQueryBuildOptions): UnifiedQuery | null {
+    const query = new UnifiedQuery({ span: options?.span });
+    for (const cameraID of this._cameraManager.getStore().getCameraIDs()) {
       this._addNode(query, this._buildDefaultCameraQueryNodes(cameraID, options));
+    }
+    for (const [, folder] of this._foldersManager.getFolders()) {
+      this._addNode(query, this._buildDefaultFolderQueryNode(folder, options));
+    }
+    return query.hasNodes() ? query : null;
+  }
+
+  /**
+   * Build the default query for one camera: its default media, and that of the
+   * cameras it depends on.
+   */
+  public buildDefaultCameraQuery(
+    cameraID: string,
+    options?: MediaQueryBuildOptions,
+  ): UnifiedQuery | null {
+    const query = new UnifiedQuery({ span: options?.span });
+    for (const dependentCameraID of this._cameraManager
+      .getStore()
+      .getAllDependentCameras(cameraID)) {
+      this._addNode(
+        query,
+        this._buildDefaultCameraQueryNodes(dependentCameraID, options),
+      );
     }
     return query.hasNodes() ? query : null;
   }
 
   private _buildDefaultCameraQueryNodes(
     cameraID: string,
-    options?: QueryFiltersOptions,
+    options?: MediaQueryBuildOptions,
   ): QueryNode | QueryNode[] | null {
     const mediaConfig = this._cameraManager.getStore().getCameraConfig(cameraID)?.media;
     const spec = this._resolveMediaTypeSpec(
@@ -353,7 +389,7 @@ export class UnifiedQueryBuilder {
 
   public buildCameraMediaQuery(
     mediaType: MediaType,
-    options?: QueryFiltersOptions & {
+    options?: MediaQueryBuildOptions & {
       cameraID?: string;
       eventsSubtype?: 'clips' | 'snapshots';
     },
@@ -375,7 +411,7 @@ export class UnifiedQueryBuilder {
           .getAllDependentCameras(options.cameraID, neededCapability)
       : this._cameraManager.getStore().getCameraIDsWithCapability(neededCapability);
 
-    const query = new UnifiedQuery();
+    const query = new UnifiedQuery({ span: options?.span });
     for (const cameraID of cameraIDs) {
       const cameraSpec = this._resolveMediaTypeSpec(
         cameraID,
@@ -470,7 +506,7 @@ export class UnifiedQueryBuilder {
   private _buildQueryNodesCapabilityUnchecked(
     spec: MediaTypeSpec,
     cameraID: string,
-    options?: QueryFiltersOptions,
+    options?: MediaQueryBuildOptions,
   ): QueryNode | QueryNode[] | null {
     const cameraIDs = new Set([cameraID]);
     switch (spec.mediaType) {
@@ -497,23 +533,20 @@ export class UnifiedQueryBuilder {
   // Private Utility Helpers
   // =========================================================================
 
-  private _extractCommonOptions(options?: MediaQueryBuildOptions): {
-    start?: Date;
-    end?: Date;
-    limit?: number;
-  } {
+  private _extractTimeRange(
+    options?: MediaQueryBuildOptions,
+  ): Partial<TimeBasedDataQuery> {
     return {
       ...(options?.start && { start: options.start }),
       ...(options?.end && { end: options.end }),
-      ...(options?.limit !== undefined && { limit: options.limit }),
     };
   }
 
   private _resolveReviewedFilter(
     spec: MediaTypeSpec,
     cameraID: string,
-    options?: QueryFiltersOptions,
-  ): QueryFiltersOptions | undefined {
+    options?: MediaQueryBuildOptions,
+  ): MediaQueryBuildOptions | undefined {
     if (spec.mediaType !== 'reviews' || options?.reviewed !== undefined) {
       return options;
     }

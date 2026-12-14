@@ -22,7 +22,6 @@ import { MediaLoadedInfoSinkController } from '../../components-lib/media-loaded
 import type { TransitionEffect } from '../../config/schema/common/transition-effect.js';
 import { configDefaults, type CardWideConfig } from '../../config/schema/types.js';
 import type { ViewerConfig } from '../../config/schema/viewer.js';
-import type { ResolvedMediaCache } from '../../ha/resolved-media.js';
 import type { HomeAssistant } from '../../ha/types.js';
 import { localize } from '../../localize/localize.js';
 
@@ -75,9 +74,6 @@ export class AdvancedCameraCardViewerCarousel extends LitElement {
   // semantically different).
   @property({ attribute: false, hasChanged: contentsChanged })
   public viewerConfig?: ViewerConfig;
-
-  @property({ attribute: false })
-  public resolvedMediaCache?: ResolvedMediaCache;
 
   @property({ attribute: false })
   public cardWideConfig?: CardWideConfig;
@@ -280,14 +276,17 @@ export class AdvancedCameraCardViewerCarousel extends LitElement {
       // item or the media changes.
       if (oldSelectedItem !== newSelectedItem || resetMedia) {
         const newSelected =
-          this._media?.findIndex((item) => item === newSelectedItem) ?? null;
+          this._media?.findIndex((item) => item === newSelectedItem) ?? -1;
 
         // If there's no selected item, just choose the last (most recent one) to
         // avoid rendering a blank. This could happen if the selected item was a
         // folder.
         this._selected =
-          newSelected ??
-          (this._media && this._media.length ? this._media.length - 1 : null);
+          newSelected >= 0
+            ? newSelected
+            : this._media?.length
+              ? this._media.length - 1
+              : null;
       }
     }
   }
@@ -487,7 +486,7 @@ export class AdvancedCameraCardViewerCarousel extends LitElement {
     }
 
     const mediaID = media.getID();
-    const mediaEpoch = mediaID ? view.context?.mediaEpoch?.[mediaID] ?? 0 : 0;
+    const mediaEpoch = mediaID ? view.context?.mediaRetry?.[mediaID]?.epoch ?? 0 : 0;
 
     return html` <div class="embla__slide">
       ${keyed(
@@ -497,7 +496,6 @@ export class AdvancedCameraCardViewerCarousel extends LitElement {
           .viewManagerEpoch=${this.viewManagerEpoch}
           .media=${media}
           .viewerConfig=${this.viewerConfig}
-          .resolvedMediaCache=${this.resolvedMediaCache}
           .cameraManagerEpoch=${this.cameraManagerEpoch}
           .cardWideConfig=${this.cardWideConfig}
           .viewItemManager=${this.viewItemManager}

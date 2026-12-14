@@ -29,7 +29,11 @@ import {
 } from '../../camera-manager/test-utils';
 import { createTriggerEvaluatorContext } from '../../condition-trigger/triggers/triggers/test-utils';
 import { createCameraConfig, createConfig } from '../../config/test-utils';
-import { createCardAPI, createHASS } from '../../test-utils';
+import { createCardAPI, createHASS, flushPromises } from '../../test-utils';
+import {
+  createPromiseWithResolvers,
+  type PromiseWithResolvers,
+} from '../../utils/test-utils';
 import { createView } from '../../view/test-utils';
 
 // Replace Ringtone with a fresh `mock<Ringtone>()` per construction so each
@@ -1405,12 +1409,8 @@ describe('answer', () => {
       microphoneConnected: false,
       config: inboundConfig,
     });
-    let resolveConnect: (connected: boolean) => void = () => {};
-    vi.mocked(api.getMicrophoneManager().connect).mockReturnValue(
-      new Promise<boolean>((resolve) => {
-        resolveConnect = resolve;
-      }),
-    );
+    const connect = createPromiseWithResolvers<boolean>();
+    vi.mocked(api.getMicrophoneManager().connect).mockReturnValue(connect.promise);
     const manager = new CallManager(api);
     manager.initialize();
     expect(await manager.start({ inbound: true })).toBe(true);
@@ -1422,7 +1422,7 @@ describe('answer', () => {
     // microphone permission prompt to be dealt with.
     expect(getRingtone().stop).toHaveBeenCalled();
 
-    resolveConnect(true);
+    connect.resolve(true);
     expect(await answerPromise).toBe(true);
   });
 
@@ -1602,12 +1602,8 @@ describe('microphone transmission', () => {
       view: createView({ camera: 'camera.office' }),
       microphoneConnected: false,
     });
-    let resolveConnect: (connected: boolean) => void = () => {};
-    vi.mocked(api.getMicrophoneManager().connect).mockReturnValue(
-      new Promise<boolean>((resolve) => {
-        resolveConnect = resolve;
-      }),
-    );
+    const connect = createPromiseWithResolvers<boolean>();
+    vi.mocked(api.getMicrophoneManager().connect).mockReturnValue(connect.promise);
     const manager = new CallManager(api);
     manager.initialize();
 
@@ -1620,7 +1616,7 @@ describe('microphone transmission', () => {
       false,
     );
 
-    resolveConnect(true);
+    connect.resolve(true);
     expect(await startPromise).toBe(false);
   });
 
@@ -1629,12 +1625,8 @@ describe('microphone transmission', () => {
       view: createView({ camera: 'camera.office' }),
       microphoneConnected: false,
     });
-    let resolveConnect: (connected: boolean) => void = () => {};
-    vi.mocked(api.getMicrophoneManager().connect).mockReturnValue(
-      new Promise<boolean>((resolve) => {
-        resolveConnect = resolve;
-      }),
-    );
+    const connect = createPromiseWithResolvers<boolean>();
+    vi.mocked(api.getMicrophoneManager().connect).mockReturnValue(connect.promise);
     const manager = new CallManager(api);
     manager.initialize();
 
@@ -1652,44 +1644,8 @@ describe('microphone transmission', () => {
       false,
     );
 
-    resolveConnect(true);
+    connect.resolve(true);
     expect(await stalledStart).toBe(false);
-  });
-
-  it('should transmit for a call that starts while another call is ending', async () => {
-    const api = createAPI({
-      view: createView({ camera: 'camera.office' }),
-      store: createStore([
-        {
-          cameraID: 'camera.office',
-          capabilities: createCapabilities({ live: true, '2-way-audio': true }),
-        },
-        {
-          cameraID: 'camera.garage',
-          capabilities: createCapabilities({ live: true, '2-way-audio': true }),
-        },
-      ]),
-    });
-    const manager = new CallManager(api);
-    manager.initialize();
-
-    expect(await manager.start()).toBe(true);
-
-    // The superseding start is suspended on the microphone while the answered
-    // call ends and reports transmission inactive.
-    const second = manager.start({ cameraID: 'camera.garage' });
-    expect(manager.end()).toBe(true);
-    expect(api.getMicrophoneManager().setTransmissionActive).toHaveBeenLastCalledWith(
-      false,
-    );
-
-    expect(await second).toBe(true);
-
-    // The installed session restated its need so the user can be heard on unmute.
-    expect(manager.getCall()?.cameraID).toBe('camera.garage');
-    expect(api.getMicrophoneManager().setTransmissionActive).toHaveBeenLastCalledWith(
-      true,
-    );
   });
 
   it('should not transmit for an inbound call that rings after another call ends', async () => {
@@ -1712,7 +1668,7 @@ describe('microphone transmission', () => {
     );
   });
 
-  it('should stop transmitting when a call ends and the next cannot get the microphone', async () => {
+  it('should stop transmitting when a replacement call cannot get the microphone', async () => {
     const api = createAPI({
       view: createView({ camera: 'camera.office' }),
       store: createStore([
@@ -1732,19 +1688,11 @@ describe('microphone transmission', () => {
     expect(await manager.start()).toBe(true);
 
     vi.mocked(api.getMicrophoneManager().isConnected).mockReturnValue(false);
-    let rejectConnect: (reason: unknown) => void = () => {};
-    vi.mocked(api.getMicrophoneManager().connect).mockReturnValue(
-      new Promise<boolean>((_, reject) => {
-        rejectConnect = reject;
-      }),
-    );
-    const second = manager.start({ cameraID: 'camera.garage' });
+    vi.mocked(api.getMicrophoneManager().connect).mockRejectedValue(new Error());
 
-    expect(manager.end()).toBe(true);
+    expect(await manager.start({ cameraID: 'camera.garage' })).toBe(false);
 
-    rejectConnect(new Error());
-    expect(await second).toBe(false);
-
+    expect(manager.getCall()).toBeNull();
     expect(api.getMicrophoneManager().setTransmissionActive).toHaveBeenLastCalledWith(
       false,
     );
@@ -1755,12 +1703,8 @@ describe('microphone transmission', () => {
       view: createView({ camera: 'camera.office' }),
       microphoneConnected: false,
     });
-    let resolveConnect: (connected: boolean) => void = () => {};
-    vi.mocked(api.getMicrophoneManager().connect).mockReturnValue(
-      new Promise<boolean>((resolve) => {
-        resolveConnect = resolve;
-      }),
-    );
+    const connect = createPromiseWithResolvers<boolean>();
+    vi.mocked(api.getMicrophoneManager().connect).mockReturnValue(connect.promise);
     const manager = new CallManager(api);
     manager.initialize();
 
@@ -1768,7 +1712,7 @@ describe('microphone transmission', () => {
 
     // The microphone manager releases a stream it connected while nothing was
     // transmitting, and reports that the microphone is not connected.
-    resolveConnect(false);
+    connect.resolve(false);
 
     expect(await start).toBe(false);
     expect(manager.isActive()).toBe(false);
@@ -1832,55 +1776,20 @@ describe('microphone transmission', () => {
     expect(manager.getCall()?.answered).toBe(false);
   });
 
-  it('should keep transmitting when a failed start leaves an earlier call in progress', async () => {
-    const api = createAPI({
-      view: createView({ camera: 'camera.office' }),
-      store: createStore([
-        {
-          cameraID: 'camera.office',
-          capabilities: createCapabilities({ live: true, '2-way-audio': true }),
-        },
-        {
-          cameraID: 'camera.garage',
-          capabilities: createCapabilities({ live: true, '2-way-audio': true }),
-        },
-      ]),
-    });
-    const manager = new CallManager(api);
-
-    expect(await manager.start()).toBe(true);
-
-    // The second start fails its microphone connect, but the first call is
-    // still answered and holds the transmission grant.
-    vi.mocked(api.getMicrophoneManager().isConnected).mockReturnValue(false);
-    vi.mocked(api.getMicrophoneManager().connect).mockRejectedValue(new Error());
-
-    expect(await manager.start({ cameraID: 'camera.garage' })).toBe(false);
-
-    expect(api.getMicrophoneManager().setTransmissionActive).not.toHaveBeenCalledWith(
-      false,
-    );
-    expect(manager.getCall()?.cameraID).toBe('camera.office');
-  });
-
   it('should stop transmitting when the call ends while answering connects the microphone', async () => {
     const api = createAPI({
       view: createView({ camera: 'camera.office' }),
       microphoneConnected: false,
     });
-    let resolveConnect: (connected: boolean) => void = () => {};
-    vi.mocked(api.getMicrophoneManager().connect).mockReturnValue(
-      new Promise<boolean>((resolve) => {
-        resolveConnect = resolve;
-      }),
-    );
+    const connect = createPromiseWithResolvers<boolean>();
+    vi.mocked(api.getMicrophoneManager().connect).mockReturnValue(connect.promise);
     const manager = new CallManager(api);
     manager.initialize();
     expect(await manager.start({ inbound: true })).toBe(true);
 
     const answerPromise = manager.answer();
     manager.end();
-    resolveConnect(true);
+    connect.resolve(true);
 
     expect(await answerPromise).toBe(false);
     expect(api.getMicrophoneManager().setTransmissionActive).toHaveBeenLastCalledWith(
@@ -2119,18 +2028,14 @@ describe('state changes during in-flight start', () => {
       view: createView({ camera: 'camera.office' }),
       microphoneConnected: false,
     });
-    let resolveConnect: (connected: boolean) => void = () => {};
-    vi.mocked(api.getMicrophoneManager().connect).mockReturnValue(
-      new Promise<boolean>((resolve) => {
-        resolveConnect = resolve;
-      }),
-    );
+    const connect = createPromiseWithResolvers<boolean>();
+    vi.mocked(api.getMicrophoneManager().connect).mockReturnValue(connect.promise);
     const manager = new CallManager(api);
     manager.initialize();
 
     const startPromise = manager.start();
     manager.uninitialize();
-    resolveConnect(true);
+    connect.resolve(true);
 
     expect(await startPromise).toBe(false);
     expect(manager.isActive()).toBe(false);
@@ -2142,26 +2047,22 @@ describe('state changes during in-flight start', () => {
       view: createView({ camera: 'camera.office' }),
       microphoneConnected: false,
     });
-    let resolveConnect: (connected: boolean) => void = () => {};
-    vi.mocked(api.getMicrophoneManager().connect).mockReturnValue(
-      new Promise<boolean>((resolve) => {
-        resolveConnect = resolve;
-      }),
-    );
+    const connect = createPromiseWithResolvers<boolean>();
+    vi.mocked(api.getMicrophoneManager().connect).mockReturnValue(connect.promise);
     const manager = new CallManager(api);
     manager.initialize();
 
     const startPromise = manager.start();
     manager.uninitialize();
     manager.initialize();
-    resolveConnect(true);
+    connect.resolve(true);
 
     expect(await startPromise).toBe(false);
     expect(manager.isActive()).toBe(false);
     expect(api.getViewManager().setViewByParameters).not.toHaveBeenCalled();
   });
 
-  it('should supersede a session installed by another start mid-await', async () => {
+  it('should ignore a start while another call connects', async () => {
     const api = createAPI({
       view: createView({ camera: 'camera.office' }),
       microphoneConnected: false,
@@ -2176,30 +2077,17 @@ describe('state changes during in-flight start', () => {
         },
       ]),
     });
-    let resolveConnect: (connected: boolean) => void = () => {};
-    vi.mocked(api.getMicrophoneManager().connect).mockReturnValue(
-      new Promise<boolean>((resolve) => {
-        resolveConnect = resolve;
-      }),
-    );
+    const connect = createPromiseWithResolvers<boolean>();
+    vi.mocked(api.getMicrophoneManager().connect).mockReturnValue(connect.promise);
     const manager = new CallManager(api);
     manager.initialize();
 
-    // Both requests read the (absent) session before either can install one.
     const first = manager.start();
-    const second = manager.start({ cameraID: 'camera.garage' });
-    resolveConnect(true);
+    expect(await manager.start({ cameraID: 'camera.garage' })).toBe(false);
+    connect.resolve(true);
 
-    expect(await first).toBe(false);
-    expect(await second).toBe(true);
-
-    // The second request must end the first request's session rather than
-    // overwrite it, leaving exactly one live session with transmission still
-    // granted.
-    expect(manager.getCall()?.cameraID).toBe('camera.garage');
-    expect(api.getMicrophoneManager().setTransmissionActive).not.toHaveBeenCalledWith(
-      false,
-    );
+    expect(await first).toBe(true);
+    expect(manager.getCall()?.cameraID).toBe('camera.office');
   });
 
   it('should suppress the microphone-failure notification when uninitialized mid-await', async () => {
@@ -2207,18 +2095,14 @@ describe('state changes during in-flight start', () => {
       view: createView({ camera: 'camera.office' }),
       microphoneConnected: false,
     });
-    let rejectConnect: (reason: unknown) => void = () => {};
-    vi.mocked(api.getMicrophoneManager().connect).mockReturnValue(
-      new Promise<boolean>((_, reject) => {
-        rejectConnect = reject;
-      }),
-    );
+    const connect = createPromiseWithResolvers<boolean>();
+    vi.mocked(api.getMicrophoneManager().connect).mockReturnValue(connect.promise);
     const manager = new CallManager(api);
     manager.initialize();
 
     const startPromise = manager.start();
     manager.uninitialize();
-    rejectConnect(new Error('denied'));
+    connect.reject(new Error('denied'));
 
     expect(await startPromise).toBe(false);
     expect(api.getNotificationManager().setNotification).not.toHaveBeenCalled();
@@ -2233,28 +2117,21 @@ describe('state changes during in-flight answer', () => {
   };
 
   // Starts a ringing inbound call whose subsequent `answer()` will suspend on
-  // the microphone connect until the returned settler is invoked.
+  // the microphone connect until the returned `connect` is settled.
   const createRingingCall = async (
     api: CardController,
   ): Promise<{
     manager: CallManager;
-    resolveConnect: (connected: boolean) => void;
-    rejectConnect: (reason: unknown) => void;
+    connect: PromiseWithResolvers<boolean>;
   }> => {
     const manager = new CallManager(api);
     manager.initialize();
     expect(await manager.start({ inbound: true })).toBe(true);
 
     vi.mocked(api.getMicrophoneManager().isConnected).mockReturnValue(false);
-    let resolveConnect: (connected: boolean) => void = () => {};
-    let rejectConnect: (reason: unknown) => void = () => {};
-    vi.mocked(api.getMicrophoneManager().connect).mockReturnValue(
-      new Promise<boolean>((resolve, reject) => {
-        resolveConnect = resolve;
-        rejectConnect = reject;
-      }),
-    );
-    return { manager, resolveConnect, rejectConnect };
+    const connect = createPromiseWithResolvers<boolean>();
+    vi.mocked(api.getMicrophoneManager().connect).mockReturnValue(connect.promise);
+    return { manager, connect };
   };
 
   it('should not answer when uninitialized mid-await', async () => {
@@ -2262,11 +2139,11 @@ describe('state changes during in-flight answer', () => {
       view: createView({ camera: 'camera.office' }),
       config: inboundConfig,
     });
-    const { manager, resolveConnect } = await createRingingCall(api);
+    const { manager, connect } = await createRingingCall(api);
 
     const answerPromise = manager.answer();
     manager.uninitialize();
-    resolveConnect(true);
+    connect.resolve(true);
 
     expect(await answerPromise).toBe(false);
     expect(manager.isActive()).toBe(false);
@@ -2277,11 +2154,11 @@ describe('state changes during in-flight answer', () => {
       view: createView({ camera: 'camera.office' }),
       config: inboundConfig,
     });
-    const { manager, rejectConnect } = await createRingingCall(api);
+    const { manager, connect } = await createRingingCall(api);
 
     const answerPromise = manager.answer();
     manager.uninitialize();
-    rejectConnect(new Error('denied'));
+    connect.reject(new Error('denied'));
 
     expect(await answerPromise).toBe(false);
     expect(api.getNotificationManager().setNotification).not.toHaveBeenCalled();
@@ -2292,11 +2169,11 @@ describe('state changes during in-flight answer', () => {
       view: createView({ camera: 'camera.office' }),
       config: inboundConfig,
     });
-    const { manager, resolveConnect } = await createRingingCall(api);
+    const { manager, connect } = await createRingingCall(api);
 
     const answerPromise = manager.answer();
     expect(manager.end()).toBe(true);
-    resolveConnect(true);
+    connect.resolve(true);
 
     expect(await answerPromise).toBe(false);
     expect(manager.isActive()).toBe(false);
@@ -2482,43 +2359,30 @@ describe('the backchannel', () => {
     );
   });
 
-  it('should not report a backchannel that failed for a replaced call', async () => {
-    const api = createAPI({
-      view: createView({ camera: 'camera.office' }),
-      store: createStore([
-        {
-          cameraID: 'camera.office',
-          capabilities: createCapabilities({ live: true, '2-way-audio': true }),
-        },
-        {
-          cameraID: 'camera.garage',
-          capabilities: createCapabilities({ live: true, '2-way-audio': true }),
-        },
-      ]),
-    });
-
-    let rejectFirst: (error: unknown) => void = () => {};
-    let call = 0;
+  it('should not report a backchannel that failed after its call was dropped', async () => {
+    const api = createAPI({ view: createView({ camera: 'camera.office' }) });
+    let backchannelStart = createPromiseWithResolvers();
     vi.mocked(createBackchannel).mockImplementation(() => {
       const backchannel = mock<Backchannel>();
-      if (call++ === 0) {
-        backchannel.start.mockReturnValue(
-          new Promise((_resolve, reject) => (rejectFirst = reject)),
-        );
-      }
+      backchannelStart = createPromiseWithResolvers();
+      backchannel.start.mockReturnValue(backchannelStart.promise);
       return backchannel;
     });
 
     const manager = new CallManager(api);
     manager.initialize();
-    const first = manager.start();
-    await manager.start({ cameraID: 'camera.garage' });
+    const started = manager.start();
+    await flushPromises();
 
-    rejectFirst(new BackchannelError('failed'));
+    getConditionStateListener(api)({
+      old: { camera: 'camera.office', view: 'live' },
+      change: { view: 'clips' },
+      new: { camera: 'camera.office', view: 'clips' },
+    });
+    backchannelStart.reject(new BackchannelError('failed'));
 
-    expect(await first).toBe(false);
+    expect(await started).toBe(false);
     expect(api.getNotificationManager().setNotification).not.toHaveBeenCalled();
-    expect(manager.getCall()?.cameraID).toBe('camera.garage');
   });
 
   it('should not report a backchannel lost after its call ended', async () => {
@@ -2758,5 +2622,294 @@ describe('published phase transitions in condition state', () => {
     manager.uninitialize();
 
     expect(ended).toHaveBeenCalledTimes(1);
+  });
+});
+
+// A call is installed only once its backchannel connects. Until then, the call
+// is reported as connecting.
+describe('calls waiting for their backchannel to connect', () => {
+  // Makes the next backchannel's `start()` wait for the returned settlers.
+  const createPendingBackchannel = (): Omit<PromiseWithResolvers, 'promise'> => {
+    let start = createPromiseWithResolvers();
+    vi.mocked(createBackchannel).mockImplementation(() => {
+      const backchannel = mock<Backchannel>();
+      start = createPromiseWithResolvers();
+      backchannel.start.mockReturnValue(start.promise);
+      return backchannel;
+    });
+    return {
+      resolve: () => start.resolve(),
+      reject: (error: unknown) => start.reject(error),
+    };
+  };
+
+  const createManager = (api: CardController): CallManager => {
+    const manager = new CallManager(api);
+    manager.initialize();
+    return manager;
+  };
+
+  const moveToClips = (api: CardController): void =>
+    getConditionStateListener(api)({
+      old: { camera: 'camera.office', view: 'live' },
+      change: { view: 'clips' },
+      new: { camera: 'camera.office', view: 'clips' },
+    });
+
+  it('should show an outbound call only once its backchannel connects', async () => {
+    const api = createAPI({
+      view: createView({ camera: 'camera.office', view: 'clips' }),
+    });
+    const backchannel = createPendingBackchannel();
+    const manager = createManager(api);
+
+    const started = manager.start();
+    await flushPromises();
+
+    expect(manager.isConnecting()).toBe(true);
+    expect(manager.isActive()).toBe(false);
+    expect(api.getCardElementManager().update).toHaveBeenCalled();
+    expect(api.getViewManager().setViewByParameters).not.toHaveBeenCalled();
+    expect(api.getConditionStateManager().setState).not.toHaveBeenCalled();
+
+    backchannel.resolve();
+
+    expect(await started).toBe(true);
+    expect(manager.isConnecting()).toBe(false);
+    expect(manager.isActive()).toBe(true);
+    expect(api.getViewManager().setViewByParameters).toHaveBeenCalledWith(
+      expect.objectContaining({ params: { view: 'live', camera: 'camera.office' } }),
+    );
+    expect(api.getConditionStateManager().setState).toHaveBeenCalledWith({
+      call: 'answered',
+    });
+  });
+
+  it('should keep an inbound call ringing until its answer connects', async () => {
+    const api = createAPI({ view: createView({ camera: 'camera.office' }) });
+    const manager = createManager(api);
+    expect(await manager.start({ inbound: true })).toBe(true);
+    const backchannel = createPendingBackchannel();
+
+    const answered = manager.answer();
+    await flushPromises();
+
+    expect(manager.isConnecting()).toBe(true);
+    expect(manager.getCall()?.answered).toBe(false);
+    expect(api.getConditionStateManager().setState).not.toHaveBeenCalledWith({
+      call: 'answered',
+    });
+
+    backchannel.resolve();
+
+    expect(await answered).toBe(true);
+    expect(manager.isConnecting()).toBe(false);
+    expect(manager.getCall()?.answered).toBe(true);
+  });
+
+  it('should ignore an inbound call that rings while another call connects', async () => {
+    const api = createAPI({ view: createView({ camera: 'camera.office' }) });
+    const backchannel = createPendingBackchannel();
+    const manager = createManager(api);
+
+    const started = manager.start();
+    await flushPromises();
+
+    expect(await manager.start({ inbound: true })).toBe(false);
+
+    backchannel.resolve();
+    expect(await started).toBe(true);
+    expect(manager.getCall()?.inbound).toBe(false);
+  });
+
+  it('should ignore a second answer while the first connects', async () => {
+    const api = createAPI({ view: createView({ camera: 'camera.office' }) });
+    const manager = createManager(api);
+    expect(await manager.start({ inbound: true })).toBe(true);
+    const backchannel = createPendingBackchannel();
+
+    const answered = manager.answer();
+    expect(await manager.answer()).toBe(false);
+
+    await flushPromises();
+    backchannel.resolve();
+    expect(await answered).toBe(true);
+    expect(createBackchannel).toHaveBeenCalledTimes(1);
+  });
+
+  it('should not end an outbound call that is still connecting', async () => {
+    const api = createAPI({ view: createView({ camera: 'camera.office' }) });
+    const backchannel = createPendingBackchannel();
+    const manager = createManager(api);
+
+    const started = manager.start();
+    await flushPromises();
+
+    expect(manager.end()).toBe(false);
+    expect(manager.isConnecting()).toBe(true);
+
+    backchannel.resolve();
+    expect(await started).toBe(true);
+  });
+
+  it('should drop an outbound call when the user moves elsewhere while it connects', async () => {
+    const api = createAPI({ view: createView({ camera: 'camera.office' }) });
+    const backchannel = createPendingBackchannel();
+    const manager = createManager(api);
+
+    const started = manager.start();
+    await flushPromises();
+    const pending = getBackchannel();
+
+    moveToClips(api);
+
+    expect(manager.isConnecting()).toBe(false);
+    expect(pending.stop).toHaveBeenCalled();
+    expect(api.getMicrophoneManager().setTransmissionActive).toHaveBeenLastCalledWith(
+      false,
+    );
+
+    backchannel.resolve();
+    expect(await started).toBe(false);
+    expect(manager.isActive()).toBe(false);
+    expect(api.getViewManager().setViewByParameters).not.toHaveBeenCalled();
+    expect(api.getNotificationManager().setNotification).not.toHaveBeenCalled();
+  });
+
+  it('should keep connecting through condition changes that do not move the view', async () => {
+    const api = createAPI({ view: createView({ camera: 'camera.office' }) });
+    const backchannel = createPendingBackchannel();
+    const manager = createManager(api);
+
+    const started = manager.start();
+    await flushPromises();
+
+    getConditionStateListener(api)({
+      old: {},
+      change: { fullscreen: true },
+      new: { fullscreen: true },
+    });
+
+    expect(manager.isConnecting()).toBe(true);
+    backchannel.resolve();
+    expect(await started).toBe(true);
+  });
+
+  it('should drop the answer when a ringing call is rejected while it connects', async () => {
+    const api = createAPI({ view: createView({ camera: 'camera.office' }) });
+    const manager = createManager(api);
+    expect(await manager.start({ inbound: true })).toBe(true);
+    const backchannel = createPendingBackchannel();
+
+    const answered = manager.answer();
+    await flushPromises();
+    const pending = getBackchannel();
+
+    expect(manager.end()).toBe(true);
+    expect(manager.isConnecting()).toBe(false);
+    expect(pending.stop).toHaveBeenCalled();
+    expect(api.getMicrophoneManager().setTransmissionActive).toHaveBeenLastCalledWith(
+      false,
+    );
+
+    backchannel.resolve();
+    expect(await answered).toBe(false);
+    expect(manager.isActive()).toBe(false);
+  });
+
+  it('should not end a call being answered when its trigger clears', async () => {
+    const api = createAPI({ view: createView({ camera: 'camera.office' }) });
+    const manager = createManager(api);
+    expect(await manager.start({ inbound: true })).toBe(true);
+    createPendingBackchannel();
+
+    manager.answer().catch(() => {});
+    await flushPromises();
+
+    expect(
+      manager.endIf({ cameraID: 'camera.office', inbound: true, answered: false }),
+    ).toBe(false);
+    expect(manager.endIf({ answered: true })).toBe(true);
+  });
+
+  it('should not show a call that connects after the card is torn down', async () => {
+    const api = createAPI({ view: createView({ camera: 'camera.office' }) });
+    const backchannel = createPendingBackchannel();
+    const manager = createManager(api);
+
+    const started = manager.start();
+    await flushPromises();
+
+    manager.uninitialize();
+    expect(manager.isConnecting()).toBe(false);
+
+    backchannel.resolve();
+    expect(await started).toBe(false);
+    expect(manager.isActive()).toBe(false);
+  });
+
+  it('should report a failed outbound connect without showing the call', async () => {
+    const api = createAPI({
+      view: createView({ camera: 'camera.office', view: 'clips' }),
+    });
+    const backchannel = createPendingBackchannel();
+    const manager = createManager(api);
+
+    const started = manager.start();
+    await flushPromises();
+    backchannel.reject(new BackchannelError('failed'));
+
+    expect(await started).toBe(false);
+    expect(manager.isConnecting()).toBe(false);
+    expect(manager.isActive()).toBe(false);
+    expect(api.getNotificationManager().setNotification).toHaveBeenCalled();
+    expect(api.getViewManager().setViewByParameters).not.toHaveBeenCalled();
+    expect(api.getMicrophoneManager().setTransmissionActive).toHaveBeenLastCalledWith(
+      false,
+    );
+  });
+
+  it('should end an inbound call whose answer fails to connect', async () => {
+    const api = createAPI({ view: createView({ camera: 'camera.office' }) });
+    const manager = createManager(api);
+    expect(await manager.start({ inbound: true })).toBe(true);
+    const backchannel = createPendingBackchannel();
+
+    const answered = manager.answer();
+    await flushPromises();
+    backchannel.reject(new BackchannelError('failed'));
+
+    expect(await answered).toBe(false);
+    expect(manager.getCall()).toBeNull();
+    expect(api.getNotificationManager().setNotification).toHaveBeenCalled();
+  });
+
+  it('should report failure when the call ends as soon as it starts', async () => {
+    const api = createAPI({ view: createView({ camera: 'camera.office' }) });
+    const manager = createManager(api);
+    vi.mocked(api.getConditionStateManager().setState).mockImplementation((state) => {
+      if (state.call === 'answered') {
+        moveToClips(api);
+      }
+      return true;
+    });
+
+    expect(await manager.start()).toBe(false);
+    expect(manager.isActive()).toBe(false);
+  });
+
+  it('should report failure when the call ends as soon as it is answered', async () => {
+    const api = createAPI({ view: createView({ camera: 'camera.office' }) });
+    const manager = createManager(api);
+    expect(await manager.start({ inbound: true })).toBe(true);
+    vi.mocked(api.getConditionStateManager().setState).mockImplementation((state) => {
+      if (state.call === 'answered') {
+        moveToClips(api);
+      }
+      return true;
+    });
+
+    expect(await manager.answer()).toBe(false);
+    expect(manager.isActive()).toBe(false);
   });
 });

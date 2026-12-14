@@ -12,6 +12,7 @@ import {
   FakeRTCPeerConnection,
 } from '../../../go2rtc/test-utils';
 import { createHASS, flushPromises } from '../../../test-utils';
+import { createPromiseWithResolvers } from '../../../utils/test-utils';
 
 const ICE_SERVERS = [{ urls: ['stun:stun.example.com:3478'] }];
 
@@ -355,19 +356,17 @@ describe('HABackchannel', () => {
 
     it('should fail a start whose subscription was pending', async () => {
       const s = setup();
-      let release: (unsubscribe: () => Promise<void>) => void = () => {};
-      vi.mocked(s.hass.connection.subscribeMessage).mockImplementation(
-        () =>
-          new Promise((resolve) => {
-            release = resolve;
-          }),
-      );
+      let subscription = createPromiseWithResolvers<() => Promise<void>>();
+      vi.mocked(s.hass.connection.subscribeMessage).mockImplementation(() => {
+        subscription = createPromiseWithResolvers();
+        return subscription.promise;
+      });
       const started = s.backchannel.start(createStream().asMediaStream());
       await flushPromises();
       s.fireDisconnected();
       await expect(started).rejects.toMatchObject({ reason: 'disconnected' });
 
-      release(s.unsubscribe);
+      subscription.resolve(s.unsubscribe);
       await flushPromises();
       expect(s.unsubscribe).not.toHaveBeenCalled();
     });
@@ -401,22 +400,19 @@ describe('HABackchannel', () => {
       'should stop while %s is pending',
       async (step) => {
         const s = setup();
-        let release: () => void = () => {};
-        const pending = new Promise<void>((resolve) => {
-          release = resolve;
-        });
+        const pending = createPromiseWithResolvers();
         if (step === 'createOffer') {
           s.pc.createOffer.mockImplementation(async () => {
-            await pending;
+            await pending.promise;
             return { type: 'offer', sdp: 'v=0\r\noffer' };
           });
         } else {
-          s.pc.setLocalDescription.mockImplementation(() => pending);
+          s.pc.setLocalDescription.mockImplementation(() => pending.promise);
         }
         const started = s.backchannel.start(createStream().asMediaStream());
         await flushPromises();
         s.backchannel.stop();
-        release();
+        pending.resolve();
 
         await expect(started).rejects.toBeInstanceOf(BackchannelAbandonedError);
         await flushPromises();
@@ -426,17 +422,15 @@ describe('HABackchannel', () => {
 
     it('should end a subscription that arrives after the stop', async () => {
       const s = setup();
-      let release: (unsubscribe: () => Promise<void>) => void = () => {};
-      vi.mocked(s.hass.connection.subscribeMessage).mockImplementation(
-        () =>
-          new Promise((resolve) => {
-            release = resolve;
-          }),
-      );
+      let subscription = createPromiseWithResolvers<() => Promise<void>>();
+      vi.mocked(s.hass.connection.subscribeMessage).mockImplementation(() => {
+        subscription = createPromiseWithResolvers();
+        return subscription.promise;
+      });
       const started = s.backchannel.start(createStream().asMediaStream());
       await flushPromises();
       s.backchannel.stop();
-      release(s.unsubscribe);
+      subscription.resolve(s.unsubscribe);
 
       await expect(started).rejects.toBeInstanceOf(BackchannelAbandonedError);
       await flushPromises();
@@ -445,17 +439,15 @@ describe('HABackchannel', () => {
 
     it('should not fail when that late subscription cannot be ended', async () => {
       const s = setup();
-      let release: (unsubscribe: () => Promise<void>) => void = () => {};
-      vi.mocked(s.hass.connection.subscribeMessage).mockImplementation(
-        () =>
-          new Promise((resolve) => {
-            release = resolve;
-          }),
-      );
+      let subscription = createPromiseWithResolvers<() => Promise<void>>();
+      vi.mocked(s.hass.connection.subscribeMessage).mockImplementation(() => {
+        subscription = createPromiseWithResolvers();
+        return subscription.promise;
+      });
       const started = s.backchannel.start(createStream().asMediaStream());
       await flushPromises();
       s.backchannel.stop();
-      release(() => Promise.reject(new Error('connection lost')));
+      subscription.resolve(() => Promise.reject(new Error('connection lost')));
 
       await expect(started).rejects.toBeInstanceOf(BackchannelAbandonedError);
     });
@@ -701,17 +693,15 @@ describe('HABackchannel', () => {
       await connect(s);
       await started;
 
-      let release: () => void = () => {};
-      s.pc.transceivers[0].sender.replaceTrack.mockImplementation(
-        () =>
-          new Promise<void>((resolve) => {
-            release = resolve;
-          }),
-      );
+      let replacement = createPromiseWithResolvers();
+      s.pc.transceivers[0].sender.replaceTrack.mockImplementation(() => {
+        replacement = createPromiseWithResolvers();
+        return replacement.promise;
+      });
       const next = createStream();
       const swapped = s.backchannel.setStream(next.asMediaStream());
       s.backchannel.stop();
-      release();
+      replacement.resolve();
       await swapped;
 
       next.getAudioTracks()[0].dispatchEvent(new Event('ended'));

@@ -3,7 +3,6 @@ import type { CameraConfig } from '../config/schema/cameras';
 import { BrowseMediaWalker } from '../ha/browse-media/walker';
 import type { DeviceRegistryManager } from '../ha/registry/device';
 import type { EntityRegistryManager } from '../ha/registry/entity/types';
-import type { ResolvedMediaCache } from '../ha/resolved-media';
 import type { HomeAssistant } from '../ha/types';
 import { RecordingSegmentsCache } from './cache';
 import type { CameraManagerEngine } from './engine';
@@ -16,7 +15,6 @@ import { getCameraEntityFromConfig } from './utils/camera-entity-from-config';
 
 interface CameraManagerEngineFactoryOptions {
   hassManager: HASSManagerReadonlyInterface;
-  resolvedMediaCache: ResolvedMediaCache;
   eventCallback?: CameraEventCallback;
 }
 
@@ -63,7 +61,6 @@ export class CameraManagerEngineFactory {
           this._entityRegistryManager,
           options.hassManager,
           new BrowseMediaWalker(),
-          options.resolvedMediaCache,
           new CameraManagerRequestCache(),
           options.eventCallback,
         );
@@ -75,7 +72,6 @@ export class CameraManagerEngineFactory {
           this._deviceRegistryManager,
           options.hassManager,
           new BrowseMediaWalker(),
-          options.resolvedMediaCache,
           new CameraManagerRequestCache(),
           options.eventCallback,
         );

@@ -24,3 +24,12 @@ only a handful of connections to one host, and everything the page asks for
 afterwards queues behind the ones a test is deliberately holding open. The card
 imports some of its own code only when it is needed, so what starves is not
 just the next picture but the next module.
+
+## Why `mock-service-worker.js` is here
+
+It is the worker the tests actually start: Mock Service Worker's own script,
+loaded unchanged, plus a way for a page to ask the worker to handle its
+requests. Each test file runs in a page of its own, and in Firefox the requests
+of a page opened after the worker started go straight to the network instead.
+More is in the script's own header, and how a page asks is in
+`tests/browser/mock-service-worker.ts`.

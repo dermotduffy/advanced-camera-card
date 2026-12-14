@@ -12,6 +12,7 @@ import { ifDefined } from 'lit/directives/if-defined.js';
 import type { CameraManagerEpoch } from '../../camera-manager/lifecycle.js';
 import type { CallSession } from '../../card-controller/call/types.js';
 import type { StateWatcherSubscriptionInterface } from '../../card-controller/hass/state-watcher.js';
+import type { PreservedFrameManager } from '../../card-controller/preserved-frame-manager.js';
 import type { MicrophoneState } from '../../card-controller/types.js';
 import type { ViewManagerEpoch } from '../../card-controller/view/types.js';
 import type { MediaGridSelected } from '../../components-lib/media-grid-controller.js';
@@ -45,10 +46,16 @@ export class AdvancedCameraCardLiveGrid extends LitElement {
   public cameraManagerEpoch?: CameraManagerEpoch;
 
   @property({ attribute: false })
+  public preservedFrameManager?: PreservedFrameManager;
+
+  @property({ attribute: false })
   public microphoneState?: MicrophoneState;
 
   @property({ attribute: false })
   public call?: CallSession;
+
+  @property({ attribute: false })
+  public callConnecting?: boolean;
 
   @property({ type: Boolean, reflect: true })
   public locked?: boolean;
@@ -78,8 +85,10 @@ export class AdvancedCameraCardLiveGrid extends LitElement {
         .liveConfig=${this.liveConfig}
         .cardWideConfig=${this.cardWideConfig}
         .cameraManagerEpoch=${this.cameraManagerEpoch}
+        .preservedFrameManager=${this.preservedFrameManager}
         .microphoneState=${this.microphoneState}
         .call=${this.call}
+        .callConnecting=${this.callConnecting}
         .locked=${this.locked}
         ?triggered=${carouselCameraID &&
         !!this.triggeredCameraIDs?.has(carouselCameraID)}

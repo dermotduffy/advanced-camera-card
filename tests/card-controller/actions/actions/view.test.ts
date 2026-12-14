@@ -58,9 +58,7 @@ describe('should handle folder view action', () => {
         params: {
           view: viewName,
         },
-        queryExecutorOptions: {
-          folder: 'folder',
-        },
+        folder: 'folder',
       }),
     );
   });

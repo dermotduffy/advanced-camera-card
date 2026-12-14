@@ -36,7 +36,7 @@ describe('BrowseMediaViewItemFactory', () => {
     }
   });
 
-  it('returns BrowseMediaEventViewMedia for MEDIA_CLASS_VIDEO', () => {
+  it('returns BrowseMediaEventViewMedia for MEDIA_CLASS_IMAGE', () => {
     const browseMedia = createBrowseMedia({ media_class: MEDIA_CLASS_IMAGE });
     const result = BrowseMediaViewItemFactory.create(browseMedia);
     expect(result).toBeInstanceOf(BrowseMediaEventViewMedia);

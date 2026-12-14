@@ -1,4 +1,4 @@
-import { rangesOverlap } from '../../camera-manager/range';
+import { rangesOverlap } from '../../utils/date/range';
 import type { BrowseMediaMetadata, RichBrowseMedia } from './types';
 
 /**
@@ -15,8 +15,8 @@ export const isMediaWithinDates = (
   start?: Date,
   end?: Date,
 ): boolean => {
-  // If there's no metadata, nothing matches.
-  if (!media._metadata?.startDate || !media._metadata?.endDate) {
+  // If there's no start time, nothing matches.
+  if (!media._metadata?.startTime) {
     return false;
   }
 
@@ -27,8 +27,10 @@ export const isMediaWithinDates = (
     // - The media entirely encompasses the query timeframe.
     return rangesOverlap(
       {
-        start: media._metadata.startDate,
-        end: media._metadata.endDate,
+        start: media._metadata.startTime,
+
+        // Media without an end time is a single point in time.
+        end: media._metadata.endTime ?? media._metadata.startTime,
       },
       {
         start: start,
@@ -38,10 +40,12 @@ export const isMediaWithinDates = (
   }
 
   if (!start && end) {
-    return media._metadata.startDate <= end;
+    return media._metadata.startTime <= end;
   }
+  // Media that started before `start` matches while it is still running at
+  // `start`.
   if (start && !end) {
-    return media._metadata.startDate >= start;
+    return (media._metadata.endTime ?? media._metadata.startTime) >= start;
   }
 
   // If no date is specified at all, everything matches.

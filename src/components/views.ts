@@ -15,6 +15,7 @@ import type { FoldersManager } from '../card-controller/folders/manager.js';
 import type { StateWatcherSubscriptionInterface } from '../card-controller/hass/state-watcher.js';
 import type { IssuePresence } from '../card-controller/issues/types.js';
 import type { MicrophoneManager } from '../card-controller/microphone-manager.js';
+import type { PreservedFrameManager } from '../card-controller/preserved-frame-manager.js';
 import type { MicrophoneState } from '../card-controller/types.js';
 import type { ViewItemManager } from '../card-controller/view/item-manager.js';
 import type { ViewManagerEpoch } from '../card-controller/view/types.js';
@@ -25,7 +26,6 @@ import type {
 } from '../config/schema/types.js';
 import type { RawAdvancedCameraCardConfig } from '../config/types.js';
 import type { DeviceRegistryManager } from '../ha/registry/device/index.js';
-import type { ResolvedMediaCache } from '../ha/resolved-media.js';
 import type { HomeAssistant } from '../ha/types.js';
 import viewsStyle from '../scss/views.scss?inline';
 import { contentsChanged } from '../utils/basic.js';
@@ -50,6 +50,9 @@ export class AdvancedCameraCardViews extends LitElement {
   public cameraManagerEpoch?: CameraManagerEpoch;
 
   @property({ attribute: false })
+  public preservedFrameManager?: PreservedFrameManager;
+
+  @property({ attribute: false })
   public foldersManager?: FoldersManager;
 
   @property({ attribute: false })
@@ -65,9 +68,6 @@ export class AdvancedCameraCardViews extends LitElement {
   public rawConfig?: RawAdvancedCameraCardConfig;
 
   @property({ attribute: false })
-  public resolvedMediaCache?: ResolvedMediaCache;
-
-  @property({ attribute: false })
   public hide?: boolean;
 
   @property({ attribute: false })
@@ -78,6 +78,9 @@ export class AdvancedCameraCardViews extends LitElement {
 
   @property({ attribute: false })
   public call?: CallSession;
+
+  @property({ attribute: false })
+  public callConnecting?: boolean;
 
   @property({ attribute: false })
   public locked?: boolean;
@@ -203,7 +206,6 @@ export class AdvancedCameraCardViews extends LitElement {
             .foldersManager=${this.foldersManager}
             .viewItemManager=${this.viewItemManager}
             .cardWideConfig=${this.cardWideConfig}
-            .conditionStateManager=${this.conditionStateManager}
           >
           </advanced-camera-card-gallery>`
         : ``}
@@ -213,7 +215,6 @@ export class AdvancedCameraCardViews extends LitElement {
               .hass=${this.hass}
               .viewManagerEpoch=${this.viewManagerEpoch}
               .viewerConfig=${this.config.media_viewer}
-              .resolvedMediaCache=${this.resolvedMediaCache}
               .cameraManagerEpoch=${this.cameraManagerEpoch}
               .cardWideConfig=${this.cardWideConfig}
               .viewItemManager=${this.viewItemManager}
@@ -255,10 +256,12 @@ export class AdvancedCameraCardViews extends LitElement {
                 .viewManagerEpoch=${this.viewManagerEpoch}
                 .liveConfig=${this.config.live}
                 .cameraManagerEpoch=${this.cameraManagerEpoch}
+                .preservedFrameManager=${this.preservedFrameManager}
                 .cardWideConfig=${this.cardWideConfig}
                 .microphoneManager=${this.microphoneManager}
                 .microphoneState=${this.microphoneState}
                 .call=${this.call}
+                .callConnecting=${this.callConnecting}
                 .locked=${this.locked}
                 .triggeredCameraIDs=${this.triggeredCameraIDs}
                 class="${classMap(liveClasses)}"
