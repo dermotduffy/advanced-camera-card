@@ -125,10 +125,14 @@ configure.
 Every example has an end-to-end test to verify it stays working, and a recording
 of that test along with its YAML, to show a reader what to expect:
 
-1. Write the test in `tests/e2e/examples/<section>/<name>.e2e.test.ts`, one test
-   per file, where `<section>` is the example's section in `examples.md` (e.g.
-   `cameras`). The test's card configuration is the example's YAML, using the
-   sandbox's entities (`sandbox/setup/const.ts`).
+1. Write the example's YAML in `docs/examples/<section>/<name>.yaml`, where
+   `<section>` is the example's section in `examples.md` (e.g. `cameras`), using
+   the sandbox's entities (`sandbox/setup/const.ts`).
+
+2. Write the test in `tests/e2e/examples/<section>/<name>.e2e.test.ts`, one test
+   per file. The test shows the YAML with `showExample`. Where the test config
+   must differ from the example config that is shown to the user, it sets each
+   different value with `showExample`'s `set` option, with a comment saying why.
 
    > [!TIP]
    > The recording shows only the card boundary by default. To include anything
@@ -136,7 +140,13 @@ of that test along with its YAML, to show a reader what to expect:
    > fullscreen), the test should call `recording.include(<locator>)` while the
    > element is shown.
 
-2. Add a block for the recording under the example's YAML. The recording's URL
+3. Add the user-facing example test to `examples.md`, along with a link that will automatically include the example YAML:
+
+   ```md
+   [](examples/cameras/multiple-cameras.yaml ':include :type=code')
+   ```
+
+4. Add a block for the recording under the example's YAML. The recording's URL
    follows the test's path, e.g.
    `tests/e2e/examples/cameras/multiple-cameras.e2e.test.ts` is recorded to
    `https://media.card.camera/examples/cameras/multiple-cameras.avif`:
@@ -160,9 +170,9 @@ of that test along with its YAML, to show a reader what to expect:
 
    ... then watch the AVIF it lists.
 
-`yarn run test` fails if an example's recording block is missing from the docs,
-or if the docs show a recording that no example makes (e.g. after a test file is
-renamed). No pull request check uploads or fetches a recording.
+`yarn run test` fails if an example's YAML or recording block is missing from the
+docs, or if the docs show a YAML or recording that no example has (e.g. after a
+test file is renamed). No pull request check uploads or fetches a recording.
 
 #### Maintaining recordings
 

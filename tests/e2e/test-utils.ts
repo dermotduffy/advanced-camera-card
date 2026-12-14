@@ -8,6 +8,11 @@ import type {
 } from '../../src/ha/types';
 import type { Size } from '../../src/utils/basic';
 
+// With `E2E_RECORD` set, the test fixture keeps every test's recording
+// (regardless of pass or fail), and tests may pause to make the recording more
+// human-representative.
+export const RECORD = !!process.env.E2E_RECORD;
+
 const VIEW_PATH = 'test';
 
 interface Dashboard {
@@ -207,29 +212,21 @@ export const getSubmenuButton = (card: Locator, icon: string): Locator =>
     .filter({ has: card.page().locator(`ha-icon[icon="${icon}"]`) });
 
 /**
- * Wait, so that a person watching the recording sees the result of the last step.
+ * Wait when recording, so that a person watching the recording sees the result
+ * of the last step.
  */
-export const pauseForViewer = async (page: Page): Promise<void> => {
-  await page.waitForTimeout(1500);
+export const pauseForRecording = async (page: Page, seconds = 1.5): Promise<void> => {
+  if (RECORD) {
+    await page.waitForTimeout(seconds * 1000);
+  }
 };
-
-interface MenuOptions {
-  // Wait after each step, so that a person watching the recording can
-  // realistically follow along.
-  pause?: boolean;
-}
 
 /**
  * Show the card's menu, when its style is `hidden`, by clicking the iris button.
  */
-export const unhideMenu = async (
-  card: Locator,
-  options?: MenuOptions,
-): Promise<void> => {
+export const unhideMenu = async (card: Locator): Promise<void> => {
   await card.getByRole('button', { name: 'Iris / Default View / Unhide menu' }).click();
-  if (options?.pause) {
-    await pauseForViewer(card.page());
-  }
+  await pauseForRecording(card.page());
 };
 
 /**
@@ -238,12 +235,9 @@ export const unhideMenu = async (
 export const chooseFromSubmenu = async (
   button: Locator,
   item: string,
-  options?: MenuOptions,
 ): Promise<void> => {
   await button.click();
-  if (options?.pause) {
-    await pauseForViewer(button.page());
-  }
+  await pauseForRecording(button.page());
 
   // `getByRole` ignores hidden elements, so it finds only the open submenu's item.
   await button.page().getByRole('menuitem', { name: item }).click();

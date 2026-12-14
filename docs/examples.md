@@ -224,12 +224,7 @@ See [`preserve_frame_seconds`](configuration/cameras/live-provider.md?id=image) 
 In this example, the card shows two cameras. Scroll between them with the arrow
 at the side of the card, or open the camera menu.
 
-```yaml
-type: custom:advanced-camera-card
-cameras:
-  - camera_entity: camera.parking_lot
-  - camera_entity: camera.stairwell
-```
+[](examples/cameras/multiple-cameras.yaml ':include :type=code')
 
 <details>
   <summary>Screenshot</summary>
@@ -433,22 +428,7 @@ A doorbell press is instantaneous, so the card synthesizes a ring window from [`
 
 `triggers.motion`, `triggers.occupancy`, and `triggers.media_events` are off by default -- only the explicit doorbell press triggers the call, so casual motion won't make the card ring.
 
-```yaml
-type: custom:advanced-camera-card
-cameras:
-  - camera_entity: camera.front_door
-    # Two-way audio needs `go2rtc` with `webrtc`, or the `ha` live provider
-    # on Home Assistant 2026.11 and later.
-    live_provider: go2rtc
-    go2rtc:
-      modes:
-        - webrtc
-    triggers:
-      entities:
-        - event.front_door_doorbell
-profiles:
-  - doorbell
-```
+[](examples/doorbell/inbound-call-on-doorbell-press.yaml ':include :type=code')
 
 <details>
   <summary>Screenshot</summary>
@@ -1733,30 +1713,7 @@ You can add submenus to the menu -- buttons that when pressed reveal a dropdown 
 
 ### Basic submenu
 
-```yaml
-type: custom:advanced-camera-card
-cameras:
-  - camera_entity: camera.parking_lot
-elements:
-  - type: custom:advanced-camera-card-menu-submenu
-    icon: mdi:menu
-    items:
-      - title: Lights
-        icon: mdi:lightbulb
-        entity: light.parking_lot_lights
-        tap_action:
-          action: toggle
-      - title: Google
-        icon: mdi:google
-        tap_action:
-          action: url
-          url_path: https://www.google.com
-      - title: Fullscreen
-        icon: mdi:fullscreen
-        tap_action:
-          action: custom:advanced-camera-card-action
-          advanced_camera_card_action: fullscreen
-```
+[](examples/submenus/basic-submenu.yaml ':include :type=code')
 
 <details>
   <summary>Screenshot</summary>
@@ -1772,57 +1729,7 @@ lights, and a state icon for each light that is yellow while it is on. Only the
 selected camera's submenu and icons are shown. `permanent: true` keeps them in
 view while the menu is closed.
 
-```yaml
-type: custom:advanced-camera-card
-cameras:
-  - camera_entity: camera.parking_lot
-  - camera_entity: camera.stairwell
-elements:
-  - type: custom:advanced-camera-card-conditional
-    conditions:
-      - condition: camera
-        cameras:
-          - camera.parking_lot
-    elements:
-      - type: custom:advanced-camera-card-menu-submenu
-        icon: mdi:car
-        permanent: true
-        items:
-          - title: Parking Lot Lights
-            icon: mdi:lightbulb
-            entity: light.parking_lot_lights
-            tap_action:
-              action: toggle
-      - type: custom:advanced-camera-card-menu-state-icon
-        entity: light.parking_lot_lights
-        permanent: true
-  - type: custom:advanced-camera-card-conditional
-    conditions:
-      - condition: camera
-        cameras:
-          - camera.stairwell
-    elements:
-      - type: custom:advanced-camera-card-menu-submenu
-        icon: mdi:stairs
-        permanent: true
-        items:
-          - title: Stairwell Lights
-            icon: mdi:lightbulb
-            entity: light.stairwell_lights
-            tap_action:
-              action: toggle
-          - title: Stairwell Lamp
-            icon: mdi:lightbulb
-            entity: light.stairwell_lamp
-            tap_action:
-              action: toggle
-      - type: custom:advanced-camera-card-menu-state-icon
-        entity: light.stairwell_lights
-        permanent: true
-      - type: custom:advanced-camera-card-menu-state-icon
-        entity: light.stairwell_lamp
-        permanent: true
-```
+[](examples/submenus/conditional-submenu.yaml ':include :type=code')
 
 <details>
   <summary>Screenshot</summary>
