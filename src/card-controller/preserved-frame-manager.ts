@@ -1,3 +1,4 @@
+import type { ZoomSettingsObserved } from '../components-lib/zoom/types';
 import type { MediaPlayerController, UnsubscribeCallback } from '../types';
 import { onAbort } from '../utils/abort-signal';
 import {
@@ -29,6 +30,14 @@ export class PreservedFrameManager {
     return this._store.get(this._getKey(cameraID), this._getMaxAgeSeconds(cameraID));
   }
 
+  /**
+   * The zoom and pan the camera's newest frame was shown at, including a frame
+   * still being encoded.
+   */
+  public getZoom(cameraID: string): ZoomSettingsObserved | null {
+    return this._store.getZoom(this._getKey(cameraID), this._getMaxAgeSeconds(cameraID));
+  }
+
   public has(cameraID: string): boolean {
     return !!this.get(cameraID);
   }
@@ -38,22 +47,29 @@ export class PreservedFrameManager {
   }
 
   /**
-   * Preserve the player's current frame as the camera's frame. Nothing is
-   * preserved unless the camera's `image` config sets `preserve_frame_seconds`.
+   * Preserve the player's current frame, and the zoom it is shown at, as the
+   * camera's frame. Nothing is preserved unless the camera's `image` config sets
+   * `preserve_frame_seconds`.
    */
-  public async capture(cameraID: string, player: MediaPlayerController): Promise<void> {
+  public async capture(
+    cameraID: string,
+    player: MediaPlayerController,
+    zoom: ZoomSettingsObserved | null = null,
+  ): Promise<void> {
     if (this._getMaxAgeSeconds(cameraID) > 0) {
-      await this._capture(this._getKey(cameraID), player);
+      await this._capture(this._getKey(cameraID), player, zoom);
     }
   }
 
   /**
-   * Preserve the player's frame when `signal` aborts.
+   * Preserve the player's frame when `signal` aborts, with the zoom `getZoom`
+   * returns at that point.
    */
   public captureOnAbort(
     cameraID: string,
     player: MediaPlayerController,
     signal: AbortSignal,
+    getZoom?: () => ZoomSettingsObserved | null,
   ): void {
     if (this._getMaxAgeSeconds(cameraID) <= 0) {
       return;
@@ -61,7 +77,7 @@ export class PreservedFrameManager {
 
     const key = this._getKey(cameraID);
     onAbort(signal, () => {
-      this._capture(key, player).catch(() => {});
+      this._capture(key, player, getZoom?.() ?? null).catch(() => {});
     });
   }
 
@@ -105,11 +121,17 @@ export class PreservedFrameManager {
   private async _capture(
     key: PreservedFrameKey,
     player: MediaPlayerController,
+    zoom: ZoomSettingsObserved | null,
   ): Promise<void> {
     const date = new Date();
-    const url = await player.getFrameURL(true);
-    if (url) {
-      this._store.set(key, { url, date });
+    const capture = this._store.startCapture(key, zoom, date);
+    try {
+      const url = await player.getFrameURL(true);
+      if (url) {
+        this._store.set(key, { url, date, zoom }, capture);
+      }
+    } finally {
+      this._store.endCapture(key, capture);
     }
   }
 

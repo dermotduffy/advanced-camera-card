@@ -3,6 +3,7 @@ import { mock } from 'vitest-mock-extended';
 
 import type { PreservedFrameManager } from '../../src/card-controller/preserved-frame-manager';
 import { PreservedFrameCaptureController } from '../../src/components-lib/preserved-frame-capture-controller';
+import type { ZoomSettingsObserved } from '../../src/components-lib/zoom/types';
 import type { MediaLoadedInfo, MediaPlayerController } from '../../src/types';
 import {
   changeDocumentVisibility,
@@ -18,15 +19,24 @@ const createManager = () => {
   return manager;
 };
 
+const ZOOM: ZoomSettingsObserved = {
+  zoom: 3,
+  pan: { x: 20, y: 30 },
+  isDefault: false,
+  unzoomed: false,
+};
+
 const createController = (options?: {
   manager?: PreservedFrameManager | null;
   mediaLoadedInfo?: MediaLoadedInfo | null;
+  getZoom?: () => ZoomSettingsObserved | null;
 }) => {
   const host = createLitElement();
   const documentVisibility = createDocumentVisibility();
   const controller = new PreservedFrameCaptureController(host, {
     getManager: () => options?.manager ?? null,
     getMediaLoadedInfo: () => options?.mediaLoadedInfo ?? null,
+    getZoom: options?.getZoom,
     documentVisibility,
   });
   return { host, controller, documentVisibility };
@@ -61,7 +71,32 @@ describe('PreservedFrameCaptureController', () => {
         'camera-1',
         player,
         abortController.signal,
+        undefined,
       );
+    });
+
+    it('should preserve the zoom the media is shown at when it unloads', () => {
+      const manager = createManager();
+      let zoom: ZoomSettingsObserved | null = null;
+      const { host } = createController({ manager, getZoom: () => zoom });
+      const player = mock<MediaPlayerController>();
+      const abortController = new AbortController();
+
+      host.dispatchEvent(
+        createMediaLoadedInfoEvent({
+          info: createMediaLoadedInfo({
+            targetID: 'camera-1',
+            mediaPlayerController: player,
+          }),
+          signal: abortController.signal,
+        }),
+      );
+
+      // The user zooms in after the media loaded.
+      zoom = ZOOM;
+
+      const getZoomAtUnload = manager.captureOnAbort.mock.calls[0][3];
+      expect(getZoomAtUnload?.()).toEqual(ZOOM);
     });
 
     it('should not capture media without a player', () => {
@@ -123,7 +158,25 @@ describe('PreservedFrameCaptureController', () => {
 
       await changeDocumentVisibility(documentVisibility, false);
 
-      expect(manager.capture).toHaveBeenCalledWith('camera-1', player);
+      expect(manager.capture).toHaveBeenCalledWith('camera-1', player, null);
+    });
+
+    it('should capture the loaded media with its zoom', async () => {
+      const manager = createManager();
+      const player = mock<MediaPlayerController>();
+      const { controller, documentVisibility } = createController({
+        manager,
+        mediaLoadedInfo: createMediaLoadedInfo({
+          targetID: 'camera-1',
+          mediaPlayerController: player,
+        }),
+        getZoom: () => ZOOM,
+      });
+      controller.hostConnected();
+
+      await changeDocumentVisibility(documentVisibility, false);
+
+      expect(manager.capture).toHaveBeenCalledWith('camera-1', player, ZOOM);
     });
 
     it('should not capture when the page becomes visible', async () => {

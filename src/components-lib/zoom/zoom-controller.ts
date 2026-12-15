@@ -334,7 +334,8 @@ export class ZoomController {
 
   /**
    * Sets the zoom and pan to start from, which `activate` applies. The caller
-   * passes what a previous controller for the same target last reported.
+   * passes what a previous controller for the same target last reported, or
+   * what was preserved with the target's frame.
    */
   public setStartSettings(startSettings: ZoomSettingsObserved | null): void {
     // A report of the default settings needs no start: the default settings

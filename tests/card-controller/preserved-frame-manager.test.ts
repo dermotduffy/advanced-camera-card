@@ -3,6 +3,7 @@ import { mock } from 'vitest-mock-extended';
 
 import type { CameraManagerStore } from '../../src/camera-manager/store';
 import { PreservedFrameManager } from '../../src/card-controller/preserved-frame-manager';
+import type { ZoomSettingsObserved } from '../../src/components-lib/zoom/types';
 import type { MediaPlayerController } from '../../src/types';
 import { PreservedFrameStore } from '../../src/utils/preserved-frame-store';
 import { createCameraManager, createStore } from '../camera-manager/test-utils';
@@ -11,6 +12,13 @@ import { createCardAPI } from '../test-utils';
 import { createPreservedFrame } from '../utils/test-utils';
 
 const date = new Date('2026-11-17T12:00:00');
+
+const ZOOM: ZoomSettingsObserved = {
+  zoom: 3,
+  pan: { x: 20, y: 30 },
+  isDefault: false,
+  unzoomed: false,
+};
 
 // One camera, `camera-1`, that preserves frames for the given number of seconds.
 const createCameraStore = (preserveFrameSeconds = 60): CameraManagerStore =>
@@ -64,7 +72,15 @@ describe('PreservedFrameManager', () => {
       await manager.capture('camera-1', player);
 
       expect(player.getFrameURL).toHaveBeenCalledWith(true);
-      expect(manager.get('camera-1')).toEqual(createPreservedFrame());
+      expect(manager.get('camera-1')).toEqual(createPreservedFrame({ zoom: null }));
+    });
+
+    it('should preserve the zoom the frame is shown at', async () => {
+      const manager = new PreservedFrameManager(createAPI(), new PreservedFrameStore());
+
+      await manager.capture('camera-1', createPlayer(), ZOOM);
+
+      expect(manager.get('camera-1')?.zoom).toEqual(ZOOM);
     });
 
     it('should preserve nothing when the camera does not preserve frames', async () => {
@@ -111,6 +127,116 @@ describe('PreservedFrameManager', () => {
     });
   });
 
+  describe('should report the zoom of the newest frame', () => {
+    // A player whose frame is encoded only once `encoding` settles.
+    const createSlowPlayer = () => {
+      const player = mock<MediaPlayerController>();
+      let resolve: ((url: string | null) => void) | null = null;
+      let reject: ((error: Error) => void) | null = null;
+      player.getFrameURL.mockReturnValue(
+        new Promise<string | null>((res, rej) => {
+          resolve = res;
+          reject = rej;
+        }),
+      );
+      const encoding = {
+        resolve: (url: string | null) => resolve?.(url),
+        reject: (error: Error) => reject?.(error),
+      };
+      return { player, encoding };
+    };
+
+    it('should report the zoom of a frame while it is still being encoded', async () => {
+      const manager = new PreservedFrameManager(createAPI(), new PreservedFrameStore());
+      const { player, encoding } = createSlowPlayer();
+
+      const capture = manager.capture('camera-1', player, ZOOM);
+
+      expect(manager.has('camera-1')).toBe(false);
+      expect(manager.getZoom('camera-1')).toEqual(ZOOM);
+
+      encoding.resolve('data:image/jpeg;base64,frame');
+      await capture;
+
+      expect(manager.get('camera-1')?.zoom).toEqual(ZOOM);
+      expect(manager.getZoom('camera-1')).toEqual(ZOOM);
+    });
+
+    it('should report the zoom of a frame being encoded once its signal aborts', () => {
+      const manager = new PreservedFrameManager(createAPI(), new PreservedFrameStore());
+      const { player } = createSlowPlayer();
+      const abortController = new AbortController();
+
+      manager.captureOnAbort('camera-1', player, abortController.signal, () => ZOOM);
+      expect(manager.getZoom('camera-1')).toBeNull();
+
+      abortController.abort();
+
+      expect(manager.getZoom('camera-1')).toEqual(ZOOM);
+    });
+
+    it('should drop the zoom of a frame whose encoding fails', async () => {
+      const manager = new PreservedFrameManager(createAPI(), new PreservedFrameStore());
+      const { player, encoding } = createSlowPlayer();
+
+      const capture = manager.capture('camera-1', player, ZOOM);
+      encoding.reject(new Error('no frame'));
+      await expect(capture).rejects.toThrow('no frame');
+
+      expect(manager.getZoom('camera-1')).toBeNull();
+    });
+
+    it('should keep the zoom of a frame being encoded when a later capture yields no frame', async () => {
+      const manager = new PreservedFrameManager(createAPI(), new PreservedFrameStore());
+      const { player, encoding } = createSlowPlayer();
+
+      const capture = manager.capture('camera-1', player, ZOOM);
+      await manager.capture('camera-1', createPlayer(null), null);
+
+      expect(manager.getZoom('camera-1')).toEqual(ZOOM);
+
+      encoding.resolve('data:image/jpeg;base64,frame');
+      await capture;
+
+      expect(manager.get('camera-1')?.zoom).toEqual(ZOOM);
+    });
+
+    it('should keep the zoom of a later capture of the same picture whose encoding finishes first', async () => {
+      const manager = new PreservedFrameManager(createAPI(), new PreservedFrameStore());
+      const first = createSlowPlayer();
+      const second = createSlowPlayer();
+
+      const firstCapture = manager.capture('camera-1', first.player, ZOOM);
+      const secondCapture = manager.capture('camera-1', second.player, null);
+      second.encoding.resolve('data:image/jpeg;base64,frame');
+      await secondCapture;
+      first.encoding.resolve('data:image/jpeg;base64,frame');
+      await firstCapture;
+
+      expect(manager.get('camera-1')?.zoom).toBeNull();
+      expect(manager.getZoom('camera-1')).toBeNull();
+    });
+
+    it('should drop the zoom of a capture that yields no frame', async () => {
+      const manager = new PreservedFrameManager(createAPI(), new PreservedFrameStore());
+
+      await manager.capture('camera-1', createPlayer(null), ZOOM);
+
+      expect(manager.getZoom('camera-1')).toBeNull();
+    });
+
+    it('should report no zoom when the camera does not preserve frames', () => {
+      const manager = new PreservedFrameManager(
+        createAPI({ preserveFrameSeconds: 0 }),
+        new PreservedFrameStore(),
+      );
+
+      manager.capture('camera-1', createSlowPlayer().player, ZOOM);
+
+      expect(manager.getZoom('camera-1')).toBeNull();
+    });
+  });
+
   describe('should capture frames when a signal aborts', () => {
     it('should preserve the frame the player has when the signal aborts', async () => {
       const manager = new PreservedFrameManager(createAPI(), new PreservedFrameStore());
@@ -123,7 +249,25 @@ describe('PreservedFrameManager', () => {
       abortController.abort();
       await vi.runAllTimersAsync();
 
-      expect(manager.get('camera-1')).toEqual(createPreservedFrame());
+      expect(manager.get('camera-1')).toEqual(createPreservedFrame({ zoom: null }));
+    });
+
+    it('should preserve the zoom the frame is shown at when the signal aborts', async () => {
+      const manager = new PreservedFrameManager(createAPI(), new PreservedFrameStore());
+      const abortController = new AbortController();
+      let zoom: ZoomSettingsObserved | null = null;
+
+      manager.captureOnAbort(
+        'camera-1',
+        createPlayer(),
+        abortController.signal,
+        () => zoom,
+      );
+      zoom = ZOOM;
+      abortController.abort();
+      await vi.runAllTimersAsync();
+
+      expect(manager.get('camera-1')?.zoom).toEqual(ZOOM);
     });
 
     it('should preserve a frame even if the camera is removed', async () => {
@@ -144,7 +288,7 @@ describe('PreservedFrameManager', () => {
 
       // A card that has the camera again finds the frame.
       expect(new PreservedFrameManager(createAPI(), store).get('camera-1')).toEqual(
-        createPreservedFrame(),
+        createPreservedFrame({ zoom: null }),
       );
     });
 

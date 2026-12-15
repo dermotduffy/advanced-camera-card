@@ -23,9 +23,9 @@ export class AdvancedCameraCardZoomer extends LitElement {
   @property({ attribute: false })
   public settings?: PartialZoomSettings | null;
 
-  // The zoom and pan last reported for this zoomer's target. The zoomer reads
-  // them only when it activates, to start where an earlier zoomer for the same
-  // target was.
+  // The zoom and pan last reported for this zoomer's target (or preserved with
+  // its frame). The zoomer reads them only when it activates, to start where an
+  // earlier zoomer for the same target was.
   @property({ attribute: false })
   public startSettings?: ZoomSettingsObserved | null;
 
