@@ -16,6 +16,10 @@ interface HAStreamMuteControllerOptions {
   // not inherit the previous camera's selection.
   getCameraEntityID: () => string | null;
 
+  // The base camera ID, which stays the same when changing between the streams
+  // of one camera.
+  getTargetID: () => string | null;
+
   // Whether audio is intended on load for this camera (its auto-unmute policy
   // fires on selection/visibility). Seeds the selection on a camera change so a
   // mixed-capability camera starts on the audio-capable stream.
@@ -42,10 +46,11 @@ const isMuteChangeEvent = (
  * the two roles HA conflates in `muted`:
  *
  *  - `intendedMute`: a one-way latch feeding ha-camera-stream's `muted` (HA's
- *    stream chooser). Seeded from the audio intent on a camera change, flipped
- *    to false the first time the visible leaf is unmuted, and never flipped
- *    back except on a camera change. Keeps muted views on the low-latency
- *    stream and prevents an autoplay force-mute from downgrading the stream.
+ *    stream chooser). Seeded on a camera change from the audio intent, or from
+ *    the mute of the last stream of the same camera. Flipped to false the first
+ *    time the visible leaf is unmuted, and never flipped back except on a
+ *    camera change. Keeps muted views on the low-latency stream and prevents an
+ *    autoplay force-mute from downgrading the stream.
  *  - `outputMute`: the visible leaf's real output mute, mirrored from the
  *    patch's mute-change event. The leaf players bind to this (not the latch),
  *    so a remount restores the real mute instead of the sticky latch value.
@@ -59,8 +64,10 @@ export class HAStreamMuteController implements ReactiveController {
   private _intendedMute = true;
   private _outputMute = true;
 
-  // The camera entity the current state belongs to, to detect a camera change.
+  // The camera entity and target the current state belongs to, to detect a
+  // camera change.
   private _cameraEntityID: string | null = null;
+  private _targetID: string | null = null;
 
   constructor(
     host: ReactiveControllerHost & HTMLElement,
@@ -97,11 +104,18 @@ export class HAStreamMuteController implements ReactiveController {
     // Reset only when the displayed camera changes, never on an intent change
     // alone: that would clobber a user's runtime unmute.
     const cameraEntityID = this._options.getCameraEntityID();
+    const targetID = this._options.getTargetID();
     if (cameraEntityID !== this._cameraEntityID) {
+      // When changing between streams of an unmuted camera, the new stream is
+      // about to be unmuted too (see MediaActionsController), so start on the
+      // audio-capable stream.
+      const isUnmutedTarget = targetID === this._targetID && !this._outputMute;
+
       this._cameraEntityID = cameraEntityID;
-      this._intendedMute = !this._options.getPreferAudioStream();
+      this._intendedMute = !this._options.getPreferAudioStream() && !isUnmutedTarget;
       this._outputMute = true;
     }
+    this._targetID = targetID;
   }
 
   private _muteChangeHandler = (ev: Event): void => {

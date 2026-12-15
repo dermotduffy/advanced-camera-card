@@ -1879,6 +1879,7 @@ elements:
 
 The card supports configuring 'substreams' (alternative live views) a given
 camera through the use of [camera dependencies](configuration/cameras/README.md?id=dependencies).
+A camera stays muted or unmuted when changing between its streams.
 
 This example shows two substreams for a single live camera, and uses the 'HD' icon.
 

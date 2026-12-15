@@ -10,6 +10,7 @@ import { createLitElement } from '../../test-utils';
 
 interface ControllerState {
   cameraEntityID: string | null;
+  targetID?: string;
   preferAudioStream: boolean;
 }
 
@@ -17,6 +18,7 @@ const createController = (state: ControllerState) => {
   const host = createLitElement();
   const controller = new HAStreamMuteController(host, {
     getCameraEntityID: () => state.cameraEntityID,
+    getTargetID: () => state.targetID ?? state.cameraEntityID,
     getPreferAudioStream: () => state.preferAudioStream,
   });
   return { host, controller };
@@ -33,6 +35,7 @@ describe('HAStreamMuteController', () => {
     const host = createLitElement();
     const controller = new HAStreamMuteController(host, {
       getCameraEntityID: () => 'camera.test',
+      getTargetID: () => 'camera.test',
       getPreferAudioStream: () => false,
     });
     expect(host.addController).toHaveBeenCalledWith(controller);
@@ -171,6 +174,32 @@ describe('HAStreamMuteController', () => {
       expect(controller.getIntendedMute()).toBe(true);
       expect(controller.getOutputMute()).toBe(true);
     });
+
+    it.each([
+      { name: 'unmuted', muted: false },
+      { name: 'muted', muted: true },
+    ])(
+      'should seed the intended mute from the last stream of the same $name camera',
+      ({ muted }) => {
+        const state: ControllerState = {
+          cameraEntityID: 'camera.sd',
+          targetID: 'camera',
+          preferAudioStream: false,
+        };
+        const { host, controller } = createController(state);
+        controller.hostConnected();
+        controller.hostUpdate();
+
+        dispatchMuteChange(host, false);
+        dispatchMuteChange(host, muted);
+
+        state.cameraEntityID = 'camera.hd';
+        controller.hostUpdate();
+
+        expect(controller.getIntendedMute()).toBe(muted);
+        expect(controller.getOutputMute()).toBe(true);
+      },
+    );
 
     it('should not reset when only the audio intent changes', () => {
       const state: ControllerState = {

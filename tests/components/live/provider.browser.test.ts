@@ -5,6 +5,7 @@ import { MEDIA_UNAVAILABLE_REASONS } from '../../../src/card-controller/issues/i
 import { LIVENESS_ENTITY_UNAVAILABLE_GRACE_SECONDS } from '../../../src/components-lib/live/liveness/detectors/entity-availability';
 import { MEDIA_LOADING_TIMEOUT_SECONDS } from '../../../src/components-lib/media-load-watchdog-controller';
 import { resolveMediaUnavailableIssue } from '../../../src/components-lib/media-unavailable-issue';
+import type { LiveProvider } from '../../../src/config/schema/cameras';
 import type { RawAdvancedCameraCardConfig } from '../../../src/config/types';
 import type { DataURL } from '../../../src/types';
 import { aspectRatioToString } from '../../../src/utils/basic';
@@ -13,12 +14,14 @@ import { formatDateTime } from '../../../src/utils/date/localized';
 import { sharedPreservedFrameStore } from '../../../src/utils/preserved-frame-store';
 import { deepQuery } from '../../browser/dom';
 import { createFixtureURL, SNAPSHOT_FIXTURE_FILENAME } from '../../browser/fixtures';
+import { setHACameraStreamTypes } from '../../browser/ha-element-stubs';
 import { MountedCardFactory, type MountedCard } from '../../browser/mounted-card';
 import { createUnansweredMediaURL, useTestMedia } from '../../browser/test-media';
 import {
   CAMERA_ENTITY,
   createGenericCameraHASS,
   createStillImageCardConfig,
+  flushPromises,
   getBlockNotificationText,
   getStatusBarStrings,
 } from '../../browser/test-utils';
@@ -299,6 +302,96 @@ describe('AdvancedCameraCardLiveProvider', () => {
       resolveMediaUnavailableIssue(provider, { targetID: CAMERA_ENTITY });
 
       await card.waitForRender(() => getImage(card), 'the loading image showing again');
+    });
+  });
+
+  describe('should keep the mute of the user when changing to a substream', () => {
+    const SUBSTREAM_ENTITY = 'camera.office_hd';
+    const SUBSTREAM_ID = 'office_hd';
+
+    const getProviderConfig = (provider: LiveProvider, stream: string) => ({
+      live_provider: provider,
+      ...(provider === 'go2rtc' && {
+        go2rtc: { url: 'http://localhost:1984', stream },
+        proxy: { live: false },
+      }),
+    });
+
+    const mountWithSubstream = async (provider: LiveProvider): Promise<MountedCard> =>
+      await MountedCardFactory.createFromSource(
+        createStillImageCardConfig({
+          cameras: [
+            {
+              camera_entity: CAMERA_ENTITY,
+              dependencies: { cameras: [SUBSTREAM_ID] },
+              ...getProviderConfig(provider, 'office'),
+            },
+            {
+              camera_entity: SUBSTREAM_ENTITY,
+              id: SUBSTREAM_ID,
+              capabilities: { disable_except: ['substream'] },
+              ...getProviderConfig(provider, 'office_hd'),
+            },
+          ],
+          live: { show_image_during_load: false },
+          menu: { style: 'outside' },
+        }),
+        createGenericCameraHASS({ cameras: [SUBSTREAM_ENTITY] }),
+      );
+
+    const waitForVideo = async (
+      card: MountedCard,
+      provider: LiveProvider,
+    ): Promise<HTMLVideoElement> => {
+      if (provider === 'ha') {
+        const stream = await card.waitForSelector(
+          'advanced-camera-card-ha-camera-stream',
+        );
+        setHACameraStreamTypes(stream, ['web_rtc']);
+      }
+      return await card.waitForSelector<HTMLVideoElement>('video');
+    };
+
+    // Nothing serves these streams, so report the media as loaded instead.
+    const loadMedia = async (video: HTMLVideoElement): Promise<void> => {
+      video.dispatchEvent(new Event('loadeddata'));
+      await flushPromises();
+    };
+
+    // Change streams with the menu button, and wait for the old media to go.
+    const changeStream = async (card: MountedCard): Promise<void> => {
+      const provider = await getProvider(card);
+      await card.clickControl('Substream(s)');
+      await card.waitForRender(
+        () => (provider.hasAttribute('sized') ? null : true),
+        'the media of the last stream unloading',
+      );
+    };
+
+    it.each([
+      { provider: 'go2rtc' as const, muted: false },
+      { provider: 'go2rtc' as const, muted: true },
+      { provider: 'ha' as const, muted: false },
+      { provider: 'ha' as const, muted: true },
+    ])('with $provider and muted: $muted', async ({ provider, muted }) => {
+      const card = await mountWithSubstream(provider);
+      const video = await waitForVideo(card, provider);
+      await loadMedia(video);
+      expect(video.muted).toBe(true);
+
+      video.muted = muted;
+      await card.events.waitForFirst('advanced-camera-card:media:loaded');
+      await flushPromises();
+
+      for (let change = 0; change < 2; change++) {
+        await changeStream(card);
+        const newVideo = await waitForVideo(card, provider);
+        expect(newVideo.muted).toBe(true);
+
+        await loadMedia(newVideo);
+
+        await vi.waitFor(() => expect(newVideo.muted).toBe(muted));
+      }
     });
   });
 

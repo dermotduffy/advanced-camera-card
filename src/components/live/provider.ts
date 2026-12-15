@@ -21,6 +21,7 @@ import {
   StreamLivenessController,
   type StreamFailure,
 } from '../../components-lib/live/liveness/stream-liveness-controller.js';
+import { dispatchLiveStreamChangeEvent } from '../../components-lib/live/utils/dispatch-stream-change.js';
 import { MediaLoadWatchdogController } from '../../components-lib/media-load-watchdog-controller.js';
 import { MediaLoadedInfoSinkController } from '../../components-lib/media-loaded-info-sink-controller.js';
 import { PreservedFrameCaptureController } from '../../components-lib/preserved-frame-capture-controller.js';
@@ -238,6 +239,7 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
     }
 
     if (changedProps.has('camera')) {
+      this._dispatchStreamChange(changedProps);
       this._streamLivenessController.reset();
       this._loadingImageLoaded = false;
 
@@ -255,6 +257,21 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
       } else if (provider === 'go2rtc-experimental') {
         this._importPromises.push(import('./providers/go2rtc-experimental/index.js'));
       }
+    }
+  }
+
+  // Report a change between streams of the same camera. This must happen before
+  // the provider renders: that destroys the old player, and its mute with it.
+  private _dispatchStreamChange(changedProps: PropertyValues): void {
+    const previousCamera: Camera | undefined = changedProps.get('camera');
+    const player = this._mediaLoadedInfoSinkController.get()?.mediaPlayerController;
+    if (
+      player &&
+      !changedProps.has('targetID') &&
+      // A camera that is initialized again is still the same stream.
+      previousCamera?.getID() !== this.camera?.getID()
+    ) {
+      dispatchLiveStreamChangeEvent(this, { muted: player.isMuted() });
     }
   }
 
