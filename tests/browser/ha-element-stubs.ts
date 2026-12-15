@@ -1,4 +1,11 @@
-import { css, html, LitElement, type nothing, type TemplateResult } from 'lit';
+import {
+  css,
+  html,
+  LitElement,
+  type nothing,
+  type PropertyValues,
+  type TemplateResult,
+} from 'lit';
 import { property } from 'lit/decorators.js';
 import { assert } from 'vitest';
 
@@ -18,10 +25,15 @@ class HAPlayerStandIn extends LitElement {
     }
   `;
 
+  @property({ attribute: false })
   public entityid?: string;
+
   public posterUrl?: string;
   public autoPlay = false;
+
+  @property({ attribute: false })
   public muted = true;
+
   public playsInline = true;
   public controls = false;
 
@@ -72,6 +84,14 @@ class HAPlayerStandIn extends LitElement {
     }
   }
 
+  // Home Assistant restarts a player's stream for a new entity.
+  protected updated(changedProps: PropertyValues): void {
+    super.updated(changedProps);
+    if (changedProps.has('entityid')) {
+      this._cleanUp();
+    }
+  }
+
   // Home Assistant stops a player's stream to start a new one on the same
   // <video>, e.g. when the page is hidden and shown again.
   public stopStream(): void {
@@ -93,7 +113,9 @@ class HACameraStreamStandIn extends LitElement {
     }
   `;
 
+  @property({ attribute: false })
   public stateObj?: CameraEntity;
+
   public controls = false;
   public muted = true;
   public allowExoPlayer = false;

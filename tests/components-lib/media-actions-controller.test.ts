@@ -7,10 +7,12 @@ import {
   it,
   onTestFinished,
   vi,
+  type Mock,
 } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import type { MicrophoneState } from '../../src/card-controller/types';
+import { dispatchLiveStreamChangeEvent } from '../../src/components-lib/live/utils/dispatch-stream-change';
 import {
   MediaActionsController,
   type MediaActionsControllerOptions,
@@ -24,6 +26,8 @@ import {
   callIntersectionHandler,
   callMutationHandler,
   callVisibilityHandler,
+  createMediaLoadedInfo,
+  createMediaLoadedInfoEvent,
   createParent,
   flushPromises,
   IntersectionObserverMock,
@@ -455,6 +459,149 @@ describe('MediaActionsController', () => {
       expect(
         (await getPlayer(children[0], 'video')?.getMediaPlayerController())?.unmute,
       ).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('should keep a camera unmuted when its stream changes', () => {
+    const createStreamPlayer = async (options?: {
+      controllerOptions?: Partial<MediaActionsControllerOptions>;
+      getMediaPlayerController?: () => Promise<MediaPlayerController | null>;
+    }) => {
+      const controller = createController();
+      controller.setOptions({ playerSelector: 'video', ...options?.controllerOptions });
+
+      const mediaPlayerController = mock<MediaPlayerController>({
+        playback: mock<PlaybackControl>(),
+      });
+      const player = createPlayerElement(mediaPlayerController);
+      if (options?.getMediaPlayerController) {
+        player.getMediaPlayerController = options.getMediaPlayerController;
+      }
+      const slides = createPlayerSlideNodes(2);
+      slides[0].replaceChildren(player);
+
+      controller.setRoot(createParent({ children: slides }));
+      await controller.setTarget(0, true);
+
+      return {
+        controller,
+        mediaPlayerController,
+        changeStream: (muted: boolean) =>
+          dispatchLiveStreamChangeEvent(player, { muted }),
+        loadMedia: async () => {
+          player.dispatchEvent(
+            createMediaLoadedInfoEvent({
+              info: createMediaLoadedInfo({ mediaPlayerController }),
+            }),
+          );
+          await flushPromises();
+        },
+      };
+    };
+
+    it('should unmute the new stream before playing it', async () => {
+      const { mediaPlayerController, changeStream, loadMedia } =
+        await createStreamPlayer({
+          controllerOptions: { autoPlayConditions: ['selected'] },
+        });
+      vi.mocked(mediaPlayerController.playback?.play)?.mockClear();
+
+      changeStream(false);
+      await flushPromises();
+      expect(mediaPlayerController.unmute).not.toHaveBeenCalled();
+
+      await loadMedia();
+
+      expect(mediaPlayerController.unmute).toHaveBeenCalledTimes(1);
+      expect(mediaPlayerController.unmute).toHaveBeenCalledBefore(
+        vi.mocked(mediaPlayerController.playback?.play) as Mock,
+      );
+    });
+
+    it('should not unmute again when the same stream reloads', async () => {
+      const { mediaPlayerController, changeStream, loadMedia } =
+        await createStreamPlayer();
+
+      changeStream(false);
+      await loadMedia();
+      await loadMedia();
+
+      expect(mediaPlayerController.unmute).toHaveBeenCalledTimes(1);
+    });
+
+    it('should not unmute when the last stream was muted', async () => {
+      const { mediaPlayerController, changeStream, loadMedia } =
+        await createStreamPlayer();
+
+      changeStream(false);
+      changeStream(true);
+      await loadMedia();
+
+      expect(mediaPlayerController.unmute).not.toHaveBeenCalled();
+    });
+
+    it('should not unmute when no stream changed', async () => {
+      const { mediaPlayerController, loadMedia } = await createStreamPlayer();
+
+      await loadMedia();
+
+      expect(mediaPlayerController.unmute).not.toHaveBeenCalled();
+    });
+
+    it('should not unmute when muted while the new stream loads', async () => {
+      const { controller, mediaPlayerController, changeStream, loadMedia } =
+        await createStreamPlayer({
+          controllerOptions: { autoMuteConditions: ['call'] },
+        });
+      controller.setCallAnswered(true);
+
+      changeStream(false);
+      controller.setCallAnswered(false);
+      await flushPromises();
+      await loadMedia();
+
+      expect(mediaPlayerController.mute).toHaveBeenCalled();
+      expect(mediaPlayerController.unmute).not.toHaveBeenCalled();
+    });
+
+    it('should not unmute when the stream changes during a mute', async () => {
+      const { controller, mediaPlayerController, changeStream, loadMedia } =
+        await createStreamPlayer({
+          controllerOptions: { autoMuteConditions: ['call'] },
+        });
+      controller.setCallAnswered(true);
+
+      controller.setCallAnswered(false);
+      changeStream(false);
+      await flushPromises();
+      await loadMedia();
+
+      expect(mediaPlayerController.unmute).not.toHaveBeenCalled();
+    });
+
+    it('should not unmute when muted before the new stream has a player', async () => {
+      const { controller, mediaPlayerController, changeStream, loadMedia } =
+        await createStreamPlayer({
+          controllerOptions: { autoMuteConditions: ['unselected'] },
+          getMediaPlayerController: vi.fn().mockResolvedValue(null),
+        });
+
+      changeStream(false);
+      await controller.setTarget(1, true);
+      await loadMedia();
+
+      expect(mediaPlayerController.unmute).not.toHaveBeenCalled();
+    });
+
+    it('should not unmute after destroy', async () => {
+      const { controller, mediaPlayerController, changeStream, loadMedia } =
+        await createStreamPlayer();
+
+      changeStream(false);
+      controller.destroy();
+      await loadMedia();
+
+      expect(mediaPlayerController.unmute).not.toHaveBeenCalled();
     });
   });
 

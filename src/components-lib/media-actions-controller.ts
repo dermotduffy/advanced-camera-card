@@ -5,8 +5,9 @@ import type {
   AutoPlayCondition,
   AutoUnmuteCondition,
 } from '../config/schema/common/media-actions.js';
-import type { MediaPlayerElement } from '../types.js';
+import type { MediaLoadedInfoEventDetail, MediaPlayerElement } from '../types.js';
 import { Timer } from '../utils/timer.js';
+import type { LiveStreamChange } from './live/utils/dispatch-stream-change.js';
 import { VisibilityObserver } from './visibility-observer.js';
 
 export interface MediaActionsControllerOptions {
@@ -49,7 +50,12 @@ export class MediaActionsController {
   // loading. Applied by `_applyPendingCallStartAction`.
   private _pendingCallStartAction = false;
 
-  private _eventListeners = new Map<HTMLElement, () => void>();
+  // The children to unmute once their media loads. Players start muted, so when
+  // a camera changes between its streams (e.g. to a substream) the new player
+  // would otherwise lose an unmute the user made on the old one.
+  private _pendingUnmutes = new Set<number>();
+
+  private _eventListeners = new Map<HTMLElement, AbortController>();
   private _children: MediaPlayerElement[] = [];
   private _target: MediaActionsTarget | null = null;
   private _mutationObserver = new MutationObserver(this._mutationHandler.bind(this));
@@ -100,6 +106,7 @@ export class MediaActionsController {
     this._microphoneMuteTimer.stop();
     this._root = null;
     this._removeChildHandlers();
+    this._pendingUnmutes.clear();
     this._children = [];
     this._target = null;
     this._mutationObserver.disconnect();
@@ -223,7 +230,11 @@ export class MediaActionsController {
     }
   }
   private async _mute(index: number): Promise<void> {
+    // A mute overrides an unmute that is waiting for media to load. The stream
+    // may also change while the mute is in progress, so check again afterwards.
+    this._pendingUnmutes.delete(index);
     await (await this._children[index]?.getMediaPlayerController())?.mute();
+    this._pendingUnmutes.delete(index);
   }
 
   private _mutationHandler(
@@ -235,7 +246,28 @@ export class MediaActionsController {
     this._initializeRoot();
   }
 
-  private _mediaLoadedHandler = async (index: number): Promise<void> => {
+  private _streamChangeHandler = (
+    index: number,
+    ev: CustomEvent<LiveStreamChange>,
+  ): void => {
+    if (ev.detail.muted) {
+      this._pendingUnmutes.delete(index);
+    } else {
+      this._pendingUnmutes.add(index);
+    }
+  };
+
+  private _mediaLoadedHandler = async (
+    index: number,
+    ev: CustomEvent<MediaLoadedInfoEventDetail>,
+  ): Promise<void> => {
+    if (this._pendingUnmutes.delete(index)) {
+      // Use the player from the event, rather than waiting for the child to
+      // provide it, to unmute before the card renders the loaded media.
+      // Otherwise the menu briefly shows the media as muted.
+      await ev.detail.info.mediaPlayerController?.unmute();
+    }
+
     if (this._target?.index !== index) {
       return;
     }
@@ -254,8 +286,8 @@ export class MediaActionsController {
   };
 
   private _removeChildHandlers(): void {
-    for (const [child, callback] of this._eventListeners.entries()) {
-      child.removeEventListener('advanced-camera-card:media:loaded', callback);
+    for (const abortController of this._eventListeners.values()) {
+      abortController.abort();
     }
     this._eventListeners.clear();
   }
@@ -288,9 +320,19 @@ export class MediaActionsController {
     ];
 
     for (const [index, child] of this._children.entries()) {
-      const eventListener = () => this._mediaLoadedHandler(index);
-      this._eventListeners.set(child, eventListener);
-      child.addEventListener('advanced-camera-card:media:loaded', eventListener);
+      const abortController = new AbortController();
+      const { signal } = abortController;
+      this._eventListeners.set(child, abortController);
+      child.addEventListener(
+        'advanced-camera-card:media:loaded',
+        (ev) => this._mediaLoadedHandler(index, ev),
+        { signal },
+      );
+      child.addEventListener(
+        'advanced-camera-card:live:stream-change',
+        (ev) => this._streamChangeHandler(index, ev),
+        { signal },
+      );
     }
   }
 

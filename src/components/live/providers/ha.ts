@@ -49,6 +49,7 @@ export class AdvancedCameraCardLiveHA extends LitElement implements MediaPlayer 
   // from the audio intent.
   private _muteController = new HAStreamMuteController(this, {
     getCameraEntityID: () => this.camera?.getConfig()?.camera_entity ?? null,
+    getTargetID: () => this.targetID ?? null,
     getPreferAudioStream: () => this.preferAudioStream,
   });
 
