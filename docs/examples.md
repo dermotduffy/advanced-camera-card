@@ -1,6 +1,135 @@
 # Examples
 
-## Actions on tap
+## Cameras
+
+### Multiple cameras
+
+In this example, the card shows two cameras. Scroll between them with the arrow
+at the side of the card, or open the camera menu.
+
+[](examples/cameras/multiple-cameras.yaml ':include :type=code')
+
+<details>
+  <summary>Screenshot</summary>
+
+![Scrolling to the next camera, then choosing a camera from the menu](https://media.card.camera/examples/cameras/multiple-cameras.avif)
+
+</details>
+
+### Frigate camera without a `camera_entity`
+
+In this example, there is no Home Assistant entity linked to the camera, just a `frigate` camera name:
+
+```yaml
+type: custom:advanced-camera-card
+cameras:
+  - frigate:
+      camera_name: office
+    live_provider: go2rtc
+```
+
+### A go2rtc stream without a `camera_entity`
+
+In this example, there is no Home Assistant entity linked to the camera, just a `go2rtc` stream.
+
+```yaml
+type: custom:advanced-camera-card
+cameras:
+  - live_provider: go2rtc
+    go2rtc:
+      stream: office
+      url: https://my.go2rtc.url:1984
+```
+
+> [!WARNING]
+> Browsers will reject [mixed content](https://developer.mozilla.org/en-US/docs/Web/Security/Defenses/Mixed_content): if you access Home Assistant over `https`, you must also put `go2rtc` behind `https` and use that in the `url` parameter. Alternatively, install
+> [hass-web-proxy-integration](https://github.com/dermotduffy/hass-web-proxy-integration): the card then [proxies](./configuration/cameras/README.md?id=proxy) an `http` `url` (e.g. `http://my-go2rtc:1984`) through Home Assistant. Either way, you may need to set `api.origin: '*'` in your go2rtc configuration.
+
+### Static images
+
+This example fetches a static image every 10 seconds (in this case the latest image saved on the Frigate server for a given camera).
+
+```yaml
+type: custom:advanced-camera-card
+cameras:
+  - camera_entity: camera.office
+view:
+  default: image
+image:
+  src: https://my-frigate-server/api/living_room/latest.jpg
+  refresh_seconds: 10
+```
+
+### Battery-powered cameras
+
+This example limits how often a battery-powered camera is woken up. The live stream still plays as normal: only what the card shows while it starts changes.
+
+- `lazy_unload` stops the stream whenever the camera is out of sight, and the card saves the last frame just before it stops.
+- When the camera is shown again, that preserved frame is shown while the stream loads, instead of waking the camera to retrieve a fresh snapshot. The [status bar](configuration/status-bar.md?id=available-items) shows when the preserved frame was captured.
+- `refresh_seconds: 0` keeps that frame up until the stream plays, instead of replacing it with a snapshot every second. A snapshot is fetched only when there is no frame younger than `preserve_frame_seconds` (e.g. after the page is reloaded).
+
+```yaml
+type: custom:advanced-camera-card
+cameras:
+  - camera_entity: camera.front_door
+    live_provider: ha
+
+    # The placeholder image shown while the live view loads.
+    image:
+      # Show a frame up to 10 mins old.
+      preserve_frame_seconds: 600
+
+      # Don't refresh the placeholder image.
+      refresh_seconds: 0
+live:
+  lazy_unload:
+    - unselected
+    - hidden
+```
+
+See [`preserve_frame_seconds`](configuration/cameras/live-provider.md?id=image) for more details.
+
+### Using dependent cameras with birdseye
+
+The `birdseye` camera has no events of its own. This example shows the events of
+two other cameras when `birdseye` is selected, using
+[`dependencies.cameras`](configuration/cameras/README.md?id=dependencies).
+
+```yaml
+type: custom:advanced-camera-card
+cameras:
+  - camera_entity: camera.office
+  - camera_entity: camera.kitchen
+  - frigate:
+      camera_name: birdseye
+    dependencies:
+      # Or `all_cameras: true` to show events for every other camera.
+      cameras:
+        - camera.office
+        - camera.kitchen
+```
+
+### Remove a camera when an entity state changes
+
+This example removes a camera from the card when an entity is disabled (e.g. a switch controlling power to the camera).
+
+```yaml
+type: custom:advanced-camera-card
+cameras:
+  - camera_entity: camera.office
+  - camera_entity: camera.kitchen
+overrides:
+  - conditions:
+      - condition: state
+        entity: switch.kitchen_camera_power
+        state: 'off'
+    delete:
+      - 'cameras[1]'
+```
+
+## Custom controls
+
+### Actions on tap
 
 You can add actions to the card to be trigger on `tap`, `double_tap`, `hold`, `start_tap` or `end_tap`.
 
@@ -24,117 +153,90 @@ live:
       action: toggle
 ```
 
-## Aspect ratios
+### Conditional elements
+
+You can restrict elements to only show for certain
+[views](configuration/view.md?id=supported-views) using a
+`custom:advanced-camera-card-conditional` element, and control the card itself
+with the `custom:advanced-camera-card-action` action. This example shows an icon
+that toggles the card fullscreen mode, but only in the `live` view.
 
 ```yaml
 type: custom:advanced-camera-card
 cameras:
   - camera_entity: camera.office
-dimensions:
-  aspect_ratio_mode: static
-  aspect_ratio: '4:3'
+elements:
+  - type: custom:advanced-camera-card-conditional
+    conditions:
+      - condition: view
+        views:
+          - live
+    elements:
+      - type: icon
+        icon: mdi:fullscreen
+        style:
+          left: 40px
+          top: 40px
+        tap_action:
+          action: custom:advanced-camera-card-action
+          advanced_camera_card_action: fullscreen
 ```
 
-## Automation
+### State Badges
 
-### Responding to fullscreen
-
-This example will automatically turn on the first configured substream when the
-card is put in fullscreen mode, and turn off the substream when exiting
-fullscreen mode.
-
-> [!WARNING]
-> When fullscreen is entered via a video player's built-in controls (rather than
-> the card's fullscreen menu button), automation actions that replace _that_ video
-> element (e.g. switching substreams from one video to another) will immediately exit fullscreen (as the browser sees the video the user clicked on be destroyed). See the
-> [fullscreen condition](configuration/conditions-triggers.md?id=fullscreen) for details.
+You can add a state badge to the card showing arbitrary entity states. This
+example adds a state badge showing the temperature and hides the label text:
 
 ```yaml
 type: custom:advanced-camera-card
 cameras:
   - camera_entity: camera.office
-    live_provider: image
-    dependencies:
-      cameras:
-        - office_hd
-  - camera_entity: camera.office
-    title: Office HD
-    live_provider: go2rtc
-    id: office_hd
-    capabilities:
-      disable_except:
-        - substream
-        # Optionally allow media on this substream.
-        - clips
-        - recordings
-        - reviews
-        - snapshots
-        # Optionally allow PTZ controls on the substream.
-        - ptz
-automations:
-  # Entering fullscreen: turn the substream on.
-  - triggers:
-      - trigger: fullscreen
-        fullscreen: true
-    actions:
-      - action: custom:advanced-camera-card-action
-        advanced_camera_card_action: substream_on
-  # Exiting fullscreen: turn it off again.
-  - triggers:
-      - trigger: fullscreen
-        fullscreen: false
-    actions:
-      - action: custom:advanced-camera-card-action
-        advanced_camera_card_action: substream_off
+elements:
+  - type: state-badge
+    entity: sensor.office_temperature
+    style:
+      right: '-20px'
+      top: 100px
+      color: rgba(0,0,0,0)
+      opacity: 0.5
 ```
 
-### Fullscreen with display mode and substream switching
+![Picture elements temperature example](images/picture-elements-temperature.png 'Picture elements temperature example :size=400')
 
-This example adds a custom menu button that switches to single display mode,
-activates the HD substream, and enters card fullscreen -- all in a single tap.
-An automation restores the grid layout and substream when fullscreen is exited.
-This is useful in [grid](configuration/live.md) layouts where the card's
-standard fullscreen button would show all cameras rather than a single HD
-stream.
+### Notifications
+
+Show a notification with controls that respond to different interactions. In
+this example, tapping the control navigates to the `clips` (media gallery) view
+and double-tapping navigates to the `clip` (media player) view.
 
 ```yaml
 type: custom:advanced-camera-card
 cameras:
   - camera_entity: camera.office
-    dependencies:
-      cameras:
-        - office_hd
-  - camera_entity: camera.office_hd
-    title: Office HD
-    id: office_hd
-    capabilities:
-      disable_except:
-        - substream
-live:
-  display:
-    mode: grid
 elements:
   - type: custom:advanced-camera-card-menu-icon
-    icon: mdi:fullscreen
-    title: Fullscreen HD
+    icon: mdi:bell
+    title: Show notification
     tap_action:
-      - action: custom:advanced-camera-card-action
-        advanced_camera_card_action: display_mode_select
-        display_mode: single
-      - action: custom:advanced-camera-card-action
-        advanced_camera_card_action: substream_on
-      - action: custom:advanced-camera-card-action
-        advanced_camera_card_action: fullscreen
-automations:
-  - triggers:
-      - trigger: fullscreen
-        fullscreen: false
-    actions:
-      - action: custom:advanced-camera-card-action
-        advanced_camera_card_action: substream_off
-      - action: custom:advanced-camera-card-action
-        advanced_camera_card_action: display_mode_select
-        display_mode: grid
+      action: custom:advanced-camera-card-action
+      advanced_camera_card_action: notification
+      notification:
+        heading:
+          text: Motion detected
+          icon: mdi:motion-sensor
+          severity: medium
+        text: Motion was detected in the office.
+        controls:
+          - icon: mdi:filmstrip
+            tooltip: View clips (tap) / clip (double-tap)
+            actions:
+              tap_action:
+                action: custom:advanced-camera-card-action
+                advanced_camera_card_action: clips
+              double_tap_action:
+                action: custom:advanced-camera-card-action
+                advanced_camera_card_action: clip
+            dismiss: false
 ```
 
 ### Responding to key input
@@ -188,111 +290,83 @@ automations:
         advanced_camera_card_action: clips
 ```
 
-## Battery-powered cameras
+## Dashboard
 
-This example limits how often a battery-powered camera is woken up. The live stream still plays as normal: only what the card shows while it starts changes.
+### URL actions
 
-- `lazy_unload` stops the stream whenever the camera is out of sight, and the card saves the last frame just before it stops.
-- When the camera is shown again, that preserved frame is shown while the stream loads, instead of waking the camera to retrieve a fresh snapshot. The [status bar](configuration/status-bar.md?id=available-items) shows when the preserved frame was captured.
-- `refresh_seconds: 0` keeps that frame up until the stream plays, instead of replacing it with a snapshot every second. A snapshot is fetched only when there is no frame younger than `preserve_frame_seconds` (e.g. after the page is reloaded).
+The card can respond to actions in the query string. See [URL Actions](usage/url-actions.md).
 
-```yaml
-type: custom:advanced-camera-card
-cameras:
-  - camera_entity: camera.front_door
-    live_provider: ha
+> [!NOTE]
+> These examples assume the dashboard URL is `https://ha.mydomain.org/lovelace-test/0` .
 
-    # The placeholder image shown while the live view loads.
-    image:
-      # Show a frame up to 10 mins old.
-      preserve_frame_seconds: 600
+#### Choosing the camera from a separate picture elements card
 
-      # Don't refresh the placeholder image.
-      refresh_seconds: 0
-live:
-  lazy_unload:
-    - unselected
-    - hidden
-```
+In this example, the card will select a given camera when the user navigates from a _separate_ Picture Elements card:
 
-See [`preserve_frame_seconds`](configuration/cameras/live-provider.md?id=image) for more details.
-
-## Cameras
-
-### Multiple cameras
-
-In this example, the card shows two cameras. Scroll between them with the arrow
-at the side of the card, or open the camera menu.
-
-[](examples/cameras/multiple-cameras.yaml ':include :type=code')
-
-<details>
-  <summary>Screenshot</summary>
-
-![Scrolling to the next camera, then choosing a camera from the menu](https://media.card.camera/examples/cameras/multiple-cameras.avif)
-
-</details>
-
-### Frigate camera without a `camera_entity`
-
-In this example, there is no Home Assistant entity linked to the camera, just a `frigate` camera name:
-
-```yaml
-type: custom:advanced-camera-card
-cameras:
-  - frigate:
-      camera_name: office
-    live_provider: go2rtc
-```
-
-### A go2rtc stream without a `camera_entity`
-
-In this example, there is no Home Assistant entity linked to the camera, just a `go2rtc` stream.
-
-```yaml
-type: custom:advanced-camera-card
-cameras:
-  - live_provider: go2rtc
-    go2rtc:
-      stream: office
-      url: https://my.go2rtc.url:1984
-```
-
-> [!WARNING]
-> Browsers will reject [mixed content](https://developer.mozilla.org/en-US/docs/Web/Security/Defenses/Mixed_content): if you access Home Assistant over `https`, you must also put `go2rtc` behind `https` and use that in the `url` parameter. Check [go2rtc proxying](#go2rtc) as an alternative.
-
-## Card Mod
-
-This card allows the use of
-[card-mod](https://github.com/thomasloven/lovelace-card-mod) to style arbitrary
-card contents.
-
-> [!WARNING]
-> Card mod relies on the underlying internal DOM structure to style elements -- as such, while its use is possible, it's not officially supported and zero attempt is made to preserve backwards compatability of the internal DOM between any versions. It may look good, but you're on your own!
-
-This example changes the color and removes the padding around a [Picture
-Elements state
-label](https://www.home-assistant.io/dashboards/picture-elements/#state-label).
+Advanced Camera Card configuration:
 
 ```yaml
 type: custom:advanced-camera-card
 cameras:
   - camera_entity: camera.office
-card_mod:
-  style:
-    advanced-camera-card-elements $:
-      hui-state-label-element $: |
-        div {
-          padding: 0px !important;
-          color: blue;
-        }
+  - camera_entity: camera.kitchen
 ```
 
-## Cast a dashboard
+Picture Elements configuration:
 
-This example will configure an Advanced Camera Card that can cast a dashboard view to a media player, which has a second Advanced Camera Card in panel mode with a low-latency live provider.
+```yaml
+type: picture-elements
+image: https://demo.home-assistant.io/stub_config/floorplan.png
+elements:
+  - type: icon
+    icon: mdi:cctv
+    style:
+      top: 22%
+      left: 30%
+    tap_action:
+      action: navigate
+      navigation_path: /lovelace-test/0?advanced-camera-card-action.camera_select=camera.office
+  - type: icon
+    icon: mdi:cctv
+    style:
+      top: 71%
+      left: 42%
+    tap_action:
+      action: navigate
+      navigation_path: /lovelace-test/0?advanced-camera-card-action.camera_select=camera.kitchen
+```
 
-### Source card
+![Taking card actions via the URL](images/navigate-picture-elements.gif 'Taking card actions via the URL :size=400')
+
+#### Choosing `clips` view on a named card
+
+This example assumes that one card (of potentially multiple Advanced Camera Cards on the dashboard) is configured with a `card_id` parameter:
+
+```yaml
+type: custom:advanced-camera-card
+cameras:
+  - camera_entity: camera.office
+card_id: main
+```
+
+```text
+https://ha.mydomain.org/lovelace-test/0?advanced-camera-card-action.main.clips
+```
+
+#### Selecting a camera in expanded mode via query string
+
+This URL selects the kitchen camera and shows the card in expanded mode.
+
+```text
+https://ha.mydomain.org/lovelace-test/0?advanced-camera-card-action.camera_select=camera.kitchen&advanced-camera-card-action.expand
+```
+
+### Cast a dashboard
+
+This example will configure an Advanced Camera Card that can cast a dashboard view to a media player, which has a second Advanced Camera Card in panel mode with a low-latency live provider. See [Dashboard
+Casting](usage/casting.md?id=dashboard-casting) for a walkthrough.
+
+#### Source card
 
 ```yaml
 type: custom:advanced-camera-card
@@ -306,7 +380,7 @@ cameras:
         view_path: office
 ```
 
-### Dashboard configuration
+#### Dashboard configuration
 
 > [!NOTE]
 > This dashboard is configured at the path `/cast/` (path referred to in `dashboard_path` above).
@@ -326,90 +400,7 @@ views:
             live_provider: go2rtc
 ```
 
-## Conditional elements
-
-You can restrict elements to only show for certain
-[views](configuration/view.md?id=supported-views) using a
-`custom:advanced-camera-card-conditional` element. This example shows a car icon that
-calls a service but only in the `live` view.
-
-```yaml
-type: custom:advanced-camera-card
-cameras:
-  - camera_entity: camera.office
-elements:
-  - type: custom:advanced-camera-card-conditional
-    conditions:
-      - condition: view
-        views:
-          - live
-    elements:
-      - type: icon
-        icon: mdi:car
-        style:
-          background: rgba(255, 255, 255, 0.25)
-          border-radius: 5px
-          right: 25px
-          bottom: 50px
-        tap_action:
-          action: perform-action
-          service: amcrest.ptz_control
-          data:
-            entity_id: camera.kitchen
-            movement: up
-```
-
-## Conditional menu icons
-
-You can have icons conditionally added to the menu based on entity state.
-
-### Show a menu icon based on state
-
-```yaml
-type: custom:advanced-camera-card
-cameras:
-  - camera_entity: camera.office
-elements:
-  - type: conditional
-    conditions:
-      - condition: state
-        entity: light.office_main_lights
-        state: on
-    elements:
-      - type: custom:advanced-camera-card-menu-state-icon
-        entity: light.office
-        tap_action:
-          action: toggle
-```
-
-### Show a menu icon based on camera triggering
-
-This example adds a menu button to optionally activate a siren when the camera is triggered.
-
-```yaml
-type: custom:advanced-camera-card
-cameras:
-  - camera_entity: camera.office
-elements:
-  - type: custom:advanced-camera-card-conditional
-    elements:
-      - type: custom:advanced-camera-card-menu-icon
-        icon: mdi:alarm-bell
-        title: Activate alarm
-        style:
-          color: red
-        tap_action:
-          action: perform-action
-          perform_action: homeassistant.toggle
-          target:
-            entity_id: siren.siren
-    conditions:
-      - condition: triggered
-        triggered:
-          - camera.office
-```
-
-## Doorbell
+## Doorbells and calls
 
 [felipecrs/dahua-vto-on-home-assistant](https://github.com/felipecrs/dahua-vto-on-home-assistant#readme) provides an example on how this card can be used to answer a doorbell in Home Assistant.
 
@@ -648,43 +639,76 @@ menu:
       enabled: true
 ```
 
-## Events from other cameras
+### Show a call button as in progress
 
-`dependencies.cameras` allows events/recordings for other cameras to be shown
-along with the currently selected camera. For example, this can be used to show
-events with the `birdseye` camera (since it will not have events of its own).
-
-### Using dependent cameras with birdseye
-
-This example shows events for two other cameras when `birdseye` is selected.
+This example shows a spinning ring around the call microphone button while the
+office camera's talk session connects, as reported by an entity that is `ready`
+once the camera can hear the caller.
 
 ```yaml
 type: custom:advanced-camera-card
 cameras:
   - camera_entity: camera.office
   - camera_entity: camera.kitchen
-  - frigate:
-      camera_name: birdseye
-    dependencies:
-      cameras:
-        - camera.office
-        - camera.kitchen
+overrides:
+  - conditions:
+      - condition: camera
+        cameras: [camera.office]
+      - condition: microphone
+        muted: false
+      - condition: state
+        entity: sensor.office_talk
+        state_not: ready
+    merge:
+      live.controls.call.buttons.microphone:
+        in_progress: true
 ```
 
-### Using dependent cameras with birdseye for all cameras
+### Trigger fullscreen
 
-This example shows events for _all_ other cameras when `birdseye` is selected.
-This is just a shortcut for naming all other cameras.
+The card cannot automatically natively trigger fullscreen mode without the user
+clicking, since JavaScript (understandably) prevents random websites from
+triggering fullscreen mode without the user having activated it.
+
+This example uses
+[hass-browser_mod](https://github.com/thomasloven/hass-browser_mod) with an
+automation to trigger a popup. Thanks to
+[conorlap@](https://github.com/conorlap) for the following example:
 
 ```yaml
-type: custom:advanced-camera-card
-cameras:
-  - camera_entity: camera.kitchen
-  - camera_entity: camera.sitting_room
-  - frigate:
-      camera_name: birdseye
-    dependencies:
-      all_cameras: true
+alias: >-
+  Doorbell Pressed OR Human Detected - Firefox browser full screen video feed
+  for 15 seconds
+description: ''
+triggers:
+  - trigger: state
+    from: 'off'
+    to: 'on'
+    entity_id:
+      - binary_sensor.frontdoor_person_occupancy
+  - trigger: state
+    entity_id:
+      - binary_sensor.front_door_dahua_button_pressed
+    to: 'on'
+conditions: []
+actions:
+  - action: browser_mod.popup
+    data:
+      size: wide
+      timeout: 15000
+      content:
+        type: custom:advanced-camera-card
+        cameras:
+          - camera_entity: camera.frontdoor
+            live_provider: ha
+        menu:
+          style: none
+        status_bar:
+          style: none
+    target:
+      device_id:
+        - d0e93101edfg44y3yt35y5y45y54y
+mode: single
 ```
 
 ## Folders
@@ -696,18 +720,6 @@ These examples create folders that can be viewed in the
 > Having difficulty configuring your folders? Consult the [Worked
 > Examples](./configuration/folders.md?id=worked-examples) in the [`folders`
 > documentation](./configuration/folders.md?id=worked-examples).
-
-### Home Assistant default root
-
-This example creates a folder at the Home Assistant media root.
-
-```yaml
-type: custom:advanced-camera-card
-cameras:
-  - camera_entity: camera.office
-folders:
-  - type: ha
-```
 
 ### Folder within the Home Assistant default root
 
@@ -727,6 +739,35 @@ folders:
             - type: title
               title: 'Frigate'
         - {}
+```
+
+> [!TIP]
+> A path step can also select an exact media item by its `id`, e.g.
+> `- id: 'media-source://frigate'`.
+
+### Folder URLs
+
+This example uses the `url` parameter to establish the root of the query. Within
+that folder, it looks for a sub-folder that matches the regular expression
+`Clips.*`, and within that looks for a folder that matches the regular
+expression `Person.*`. The resulting media will be the contents of that folder
+(if found).
+
+```yaml
+type: custom:advanced-camera-card
+cameras:
+  - camera_entity: camera.office
+folders:
+  - type: ha
+    ha:
+      url: https://my-ha-instance.local/media-browser/browser/app%2Cmedia-source%3A%2F%2Ffrigate
+      path:
+        - matchers:
+            - type: title
+              regexp: 'Clips.*'
+        - matchers:
+            - type: title
+              regexp: 'Person.*'
 ```
 
 ### Folder date parsing and matching
@@ -762,83 +803,6 @@ folders:
               format: 'HH:mm:ss'
 ```
 
-#### Folder date matching by `template`
-
-This example dynamically includes media from two subfolders, one for today and
-one for yesterday both in `%Y/%-m/%d`
-[format](https://www.man7.org/linux/man-pages/man3/strftime.3.html).
-[Templating](https://www.home-assistant.io/docs/configuration/templating/#time)
-is used to dynamically refer to "today" and "yesterday".
-
-> [!TIP]
-> Using a `date` matcher (as above) should be preferred for matching dates, this
-> example is included for illustration.
-
-```yaml
-type: custom:advanced-camera-card
-cameras:
-  - camera_entity: camera.office
-folders:
-  - type: ha
-    ha:
-      url: https://my-ha-instance.local/media-browser/browser/app%2Cmedia-source%3A%2F%2Freolink/playlist%2Cmedia-source%3A%2F%2Freolink%2FCAM%7C01J8XAATNH77WE5D654K07KY1F%7C0
-      path:
-        - matchers:
-            - type: title
-              title: 'Low resolution'
-        - matchers:
-            - type: or
-              matchers:
-                - type: template
-                  value_template: "{{ acc.media.title == now().strftime('%Y/%-m/%d') }}"
-                - type: template
-                  value_template: "{{ acc.media.title == (now() - dt.timedelta(days=1)) | timestamp_custom('%Y/%-m/%d') }}"
-        - {}
-```
-
-### Folder Paths
-
-This example starts with the `media-source://frigate` folder, and looks for a
-precisely titled `Clips [my-instance]` folder within that. The resulting media
-will be the contents of that folder (if found).
-
-```yaml
-type: custom:advanced-camera-card
-cameras:
-  - camera_entity: camera.office
-folders:
-  - type: ha
-    ha:
-      path:
-        - id: 'media-source://frigate'
-        - title: 'Clips [my-instance]'
-```
-
-### Folder URLs
-
-This example uses the `url` parameter to establish the root of the query. Within
-that folder, it looks for a sub-folder that matches the regular expression
-`Clips.*`, and within that looks for a folder that matches the regular
-expression `Person.*`. The resulting media will be the contents of that folder
-(if found).
-
-```yaml
-type: custom:advanced-camera-card
-cameras:
-  - camera_entity: camera.office
-folders:
-  - type: ha
-    ha:
-      url: https://my-ha-instance.local/media-browser/browser/app%2Cmedia-source%3A%2F%2Ffrigate
-      path:
-        - matchers:
-            - type: title
-              regexp: 'Clips.*'
-        - matchers:
-            - type: title
-              regexp: 'Person.*'
-```
-
 ### Folder thumbnails
 
 Home Assistant does not generate thumbnails for media files, so a folder of
@@ -859,91 +823,6 @@ folders:
   - type: ha
     ha:
       # Open HA -> Media, navigate into the desired folder and copy its URL here.
-      url: https://my-ha-instance.local/media-browser/browser/app%2Cmedia-source%3A%2F%2Fmedia_source/directory%2Cmedia-source%3A%2F%2Fmedia_source%2Flocal%2Ffront-door
-      path:
-        - parsers:
-            - type: thumbnail
-```
-
-#### Thumbnail with a different name to the media
-
-As above, but where the thumbnail has an extra suffix, e.g.
-`2026-08-28_14-30-00.mp4` and `2026-08-28_14-30-00_thumb.jpg`. A regular
-expression reduces each title to a value the card compares: `(?<value>.+?)` is
-the part that is kept, `(?:_thumb)?` discards a `_thumb` suffix if the title has
-one, and `\.[^.]+$` discards the file extension. Both titles above reduce to
-`2026-08-28_14-30-00`, so the card matches them to one another.
-
-That value is only ever compared between titles: no file is named
-`2026-08-28_14-30-00`, and both files keep their own names. Because the
-extension is discarded rather than compared, the card uses whichever of the
-matched media Home Assistant reports as an image, whatever its file type.
-
-```yaml
-type: custom:advanced-camera-card
-cameras:
-  - camera_entity: camera.office
-folders:
-  - type: ha
-    ha:
-      url: https://my-ha-instance.local/media-browser/browser/app%2Cmedia-source%3A%2F%2Fmedia_source/directory%2Cmedia-source%3A%2F%2Fmedia_source%2Flocal%2Ffront-door
-      path:
-        - parsers:
-            - type: thumbnail
-              regexp: '^(?<value>.+?)(?:_thumb)?\.[^.]+$'
-```
-
-Where the thumbnail keeps the media extension instead, e.g. `front-door.mp4` and
-`front-door.mp4.jpg`, `[^.]+` keeps everything up to the first `.`, so both
-titles yield `front-door`.
-
-```yaml
-type: custom:advanced-camera-card
-cameras:
-  - camera_entity: camera.office
-folders:
-  - type: ha
-    ha:
-      url: https://my-ha-instance.local/media-browser/browser/app%2Cmedia-source%3A%2F%2Fmedia_source/directory%2Cmedia-source%3A%2F%2Fmedia_source%2Flocal%2Ffront-door
-      path:
-        - parsers:
-            - type: thumbnail
-              regexp: '^(?<value>[^.]+)'
-```
-
-#### A folder of images
-
-Each image is shown as its _own_ thumbnail, without any other configuration.
-
-> [!WARNING]
-> If the images are large, they will be slower to load than purpose-made
-> thumbnails.
-
-```yaml
-type: custom:advanced-camera-card
-cameras:
-  - camera_entity: camera.office
-folders:
-  - type: ha
-    ha:
-      url: https://my-ha-instance.local/media-browser/browser/app%2Cmedia-source%3A%2F%2Fmedia_source/directory%2Cmedia-source%3A%2F%2Fmedia_source%2Flocal%2Fbirds
-      path:
-        - parsers:
-            - type: thumbnail
-```
-
-#### Folders with a thumbnail
-
-Folders are matched in the same way as media, so a folder named `2026-08-28`
-alongside an image named `2026-08-28.jpg` is shown with that image.
-
-```yaml
-type: custom:advanced-camera-card
-cameras:
-  - camera_entity: camera.office
-folders:
-  - type: ha
-    ha:
       url: https://my-ha-instance.local/media-browser/browser/app%2Cmedia-source%3A%2F%2Fmedia_source/directory%2Cmedia-source%3A%2F%2Fmedia_source%2Flocal%2Ffront-door
       path:
         - parsers:
@@ -974,91 +853,9 @@ folders:
                 regex_replace('\.[^.]+$', '.jpg') }}
 ```
 
-#### Thumbnails in a single flat directory
-
-Thumbnails named after the media file, all kept in one directory. The template
-builds the media source ID from the media title rather than rewriting its ID.
-
-```yaml
-type: custom:advanced-camera-card
-cameras:
-  - camera_entity: camera.office
-folders:
-  - type: ha
-    ha:
-      url: https://my-ha-instance.local/media-browser/browser/app%2Cmedia-source%3A%2F%2Fmedia_source/directory%2Cmedia-source%3A%2F%2Fmedia_source%2Flocal%2Ffront-door
-      path:
-        - parsers:
-            - type: thumbnail
-              value_template: >-
-                media-source://media_source/local/thumbs/{{ acc.media.title |
-                regex_replace('\.[^.]+$', '.jpg') }}
-```
-
-#### Thumbnails in a subfolder of the media
-
-Thumbnails kept in a `thumbnails` folder inside the media folder, e.g.
-`front-door/clip.mp4` and `front-door/thumbnails/clip.jpg`. The card browses
-`front-door`, so it would also show the `thumbnails` folder. A matcher excludes
-the thumbnail folder, and the card still uses the images within it as
-thumbnails.
-
-```yaml
-type: custom:advanced-camera-card
-cameras:
-  - camera_entity: camera.office
-folders:
-  - type: ha
-    ha:
-      url: https://my-ha-instance.local/media-browser/browser/app%2Cmedia-source%3A%2F%2Fmedia_source/directory%2Cmedia-source%3A%2F%2Fmedia_source%2Flocal%2Ffront-door
-      path:
-        - matchers:
-            - type: template
-              value_template: "{{ acc.media.title != 'thumbnails' }}"
-          parsers:
-            - type: thumbnail
-              value_template: >-
-                media-source://media_source/local/front-door/thumbnails/{{
-                acc.media.title | regex_replace('\.[^.]+$', '.jpg') }}
-```
-
-#### Thumbnails served by a webserver
-
-A template may render an ordinary URL instead of a media source ID.
-
-```yaml
-type: custom:advanced-camera-card
-cameras:
-  - camera_entity: camera.office
-folders:
-  - type: ha
-    ha:
-      url: https://my-ha-instance.local/media-browser/browser/app%2Cmedia-source%3A%2F%2Fmedia_source/directory%2Cmedia-source%3A%2F%2Fmedia_source%2Flocal%2Ffront-door
-      path:
-        - parsers:
-            - type: thumbnail
-              value_template: >-
-                https://thumbs.mydomain.io/{{ acc.media.title |
-                regex_replace('\.[^.]+$', '.jpg') }}
-```
-
-#### One fixed image for a whole folder
-
-A `value_template` that contains no template at all is used as-is.
-
-```yaml
-type: custom:advanced-camera-card
-cameras:
-  - camera_entity: camera.office
-folders:
-  - type: ha
-    ha:
-      url: https://my-ha-instance.local/media-browser/browser/app%2Cmedia-source%3A%2F%2Fmedia_source/directory%2Cmedia-source%3A%2F%2Fmedia_source%2Flocal%2Ffront-door
-      path:
-        - parsers:
-            - type: thumbnail
-              value_template: media-source://media_source/local/branding/front-door.jpg
-```
+See [Parser `thumbnail`](./configuration/folders.md?id=thumbnail-examples) for
+other layouts, e.g. thumbnails with a different name, in a subfolder of the
+media, or served by a webserver.
 
 ### Show a folder as a camera's default media
 
@@ -1090,63 +887,294 @@ folders:
         # Match every item in the folder and parse its start time.
         - parsers:
             - type: startdate
+          # Optionally keep only some items, e.g. clips whose title mentions a
+          # person or vehicle detection.
+          # matchers:
+          #   - type: title
+          #     regexp: Person|Vehicle
 ```
 
-### Show only matching items as a camera's default media
+> [!TIP]
+> The card can only show folders that the Home Assistant media browser exposes.
+> If your integration lists every recording in one folder, a [`title`
+> matcher](./configuration/folders.md?id=matchers) (commented out above) keeps
+> only the items you care about.
 
-The card can only point at folders the Home Assistant Media browser actually
-exposes. If your integration surfaces a single flat list of recordings rather
-than a dedicated folder per event type, you can add a [`title`
-matcher](./configuration/folders.md?id=matchers) to keep only the items you care
-about (in this example clips whose title mentions `Person` or `Vehicle`).
+## Layout and appearance
+
+### Aspect ratios
+
+This example gives the card a fixed `4:3` shape, regardless of the shape of the
+camera's video.
 
 ```yaml
 type: custom:advanced-camera-card
 cameras:
-  - camera_entity: camera.reolink_doorbell
-    media:
-      type: folder
-      folders:
-        - reolink-detections
-folders:
-  - id: reolink-detections
-    type: ha
-    ha:
-      url: https://my-ha-instance.local/media-browser/browser/app%2Cmedia-source%3A%2F%2Freolink/playlist%2Cmedia-source%3A%2F%2Freolink%2FCAM%7C01J8XAATNH77WE5D654K07KY1F%7C0
-      path:
-        - matchers:
-            # Keep only clips whose title mentions a person or vehicle detection.
-            - type: title
-              regexp: Person|Vehicle
-          parsers:
-            - type: startdate
+  - camera_entity: camera.office
+    # Optionally stretch the video to fill the card, rather than fitting the
+    # whole video inside it.
+    # dimensions:
+    #   layout:
+    #     fit: fill
+dimensions:
+  aspect_ratio_mode: static
+  aspect_ratio: '4:3'
 ```
 
-## `go2rtc`
+### Convert a landscape camera to a portrait live view
 
-This example will use a custom `go2rtc` server, automatically proxying the video
-stream via the Home Assistant process if
-[hass-web-proxy-integration](https://github.com/dermotduffy/hass-web-proxy-integration)
-is detected. See [proxying](./configuration/cameras/README.md?id=proxy).
+Take the left-hand side (position with x == `0`) and use that as the basis of a `9:16` (i.e. portrait) live view.
 
 ```yaml
 type: custom:advanced-camera-card
 cameras:
-  - live_provider: go2rtc
-    go2rtc:
-      stream: office
-      # This would normally risk mixed content issues with browsers (accessing
-      # `http` content over a `https` connection to Home Assistant is often
-      # forbidden by browsers). In this scenario, since hass-web-proxy-integration
-      # has been installed separately by the user, the video will be automatically
-      # proxied.
-      url: http://my-go2rtc:1984
+  - camera_entity: camera.office
+    dimensions:
+      aspect_ratio: '9:16'
+      layout:
+        fit: cover
+        position:
+          x: 0
 ```
+
+### Change grid behavior in full screen
+
+This example will always render 5 columns in fullscreen mode in both the live
+and media viewer views, and will not enlarge the selected item. The [normal auto-layout behavior](configuration/grid-layout-algorithm.md) will be used outside of fullscreen mode.
+
+```yaml
+type: custom:advanced-camera-card
+cameras:
+  - camera_entity: camera.office
+overrides:
+  - conditions:
+      - condition: fullscreen
+        fullscreen: true
+      - condition: display_mode
+        display_mode: grid
+    merge:
+      live:
+        display:
+          grid_columns: 5
+          grid_selected_width_factor: 1
+      media_viewer:
+        display:
+          grid_columns: 5
+          grid_selected_width_factor: 1
+```
+
+### Pre-defining camera zoom and pan
+
+This example changes the default [zoom/pan settings for a camera](./configuration/cameras/README.md?id=layout-configuration) to always zoom in on a given area:
+
+```yaml
+type: custom:advanced-camera-card
+cameras:
+  - camera_entity: camera.office
+    dimensions:
+      layout:
+        zoom: 3
+        pan:
+          x: 20
+          'y': 80
+```
+
+[](configuration/common/y-key-warning.md ':include')
+
+### Different zoom settings in media viewer vs `live`
+
+This example uses different settings for the media viewer and `live` view, by overriding the camera configuration:
+
+```yaml
+type: custom:advanced-camera-card
+cameras:
+  - camera_entity: camera.office
+    dimensions:
+      layout:
+        zoom: 2
+overrides:
+  - conditions:
+      - condition: view
+        views:
+          - media
+    set:
+      'cameras[0].dimensions.layout':
+        zoom: 3
+        pan:
+          x: 100
+          'y': 100
+# Or turn off zooming in the media viewer altogether.
+# media_viewer:
+#   zoomable: false
+```
+
+### Automatically zoom based on state
+
+This example automatically zooms in and out based on the state of an entity:
+
+```yaml
+type: custom:advanced-camera-card
+cameras:
+  - camera_entity: camera.living_room
+    live_provider: go2rtc
+automations:
+  # Door opens: zoom in.
+  - triggers:
+      - trigger: state
+        entity_id: binary_sensor.door_contact
+        to: 'on'
+    actions:
+      - action: custom:advanced-camera-card-action
+        advanced_camera_card_action: ptz_digital
+        target_id: camera.living_room
+        absolute:
+          zoom: 4
+          pan:
+            x: 38
+            'y': 20
+  # Door closes: zoom back out.
+  - triggers:
+      - trigger: state
+        entity_id: binary_sensor.door_contact
+        to: 'off'
+    actions:
+      - action: custom:advanced-camera-card-action
+        advanced_camera_card_action: ptz_digital
+        target_id: camera.living_room
+```
+
+![Zoom automation example](images/zoom-automation.gif 'Zoom automation example :size=400')
+
+### Custom border radius
+
+This example shows how to customize the border radius for both the card and buttons to create a cohesive squared-off look:
+
+```yaml
+type: custom:advanced-camera-card
+cameras:
+  - camera_entity: camera.office
+view:
+  theme:
+    overrides:
+      # Set a custom border radius for the card
+      '--advanced-camera-card-border-radius': '4px'
+
+      # Match the button border radius to complement the card
+      '--advanced-camera-card-button-border-radius': '4px'
+```
+
+### Card Mod
+
+This card allows the use of
+[card-mod](https://github.com/thomasloven/lovelace-card-mod) to style arbitrary
+card contents.
 
 > [!WARNING]
-> You may need to set `api.origin: '*'` in your go2rtc configuration.
+> Card mod relies on the underlying internal DOM structure to style elements -- as such, while its use is possible, it's not officially supported and zero attempt is made to preserve backwards compatability of the internal DOM between any versions. It may look good, but you're on your own!
 
-## Human interaction
+This example changes the color and removes the padding around a [Picture
+Elements state
+label](https://www.home-assistant.io/dashboards/picture-elements/#state-label).
+
+```yaml
+type: custom:advanced-camera-card
+cameras:
+  - camera_entity: camera.office
+card_mod:
+  style:
+    advanced-camera-card-elements $:
+      hui-state-label-element $: |
+        div {
+          padding: 0px !important;
+          color: blue;
+        }
+```
+
+## Live viewing
+
+### Substreams
+
+The card supports configuring 'substreams' (alternative live views) a given
+camera through the use of [camera dependencies](configuration/cameras/README.md?id=dependencies).
+
+This example shows two substreams for a single live camera, and uses the 'HD' icon.
+
+```yaml
+type: custom:advanced-camera-card
+cameras:
+  - camera_entity: camera.office
+    live_provider: image
+    dependencies:
+      cameras:
+        - office_hd
+  - camera_entity: camera.office
+    title: Office HD
+    live_provider: go2rtc
+    id: office_hd
+    capabilities:
+      disable_except:
+        # This camera serves only as a substream.
+        - substream
+        # Also allow PTZ controls on the substream.
+        - ptz
+menu:
+  buttons:
+    substreams:
+      icon: mdi:high-definition
+```
+
+### Responding to fullscreen
+
+This example will automatically turn on the first configured substream when the
+card is put in fullscreen mode, and turn off the substream when exiting
+fullscreen mode.
+
+> [!WARNING]
+> When fullscreen is entered via a video player's built-in controls (rather than
+> the card's fullscreen menu button), automation actions that replace _that_ video
+> element (e.g. switching substreams from one video to another) will immediately exit fullscreen (as the browser sees the video the user clicked on be destroyed). See the
+> [fullscreen condition](configuration/conditions-triggers.md?id=fullscreen) for details.
+
+```yaml
+type: custom:advanced-camera-card
+cameras:
+  - camera_entity: camera.office
+    live_provider: image
+    dependencies:
+      cameras:
+        - office_hd
+  - camera_entity: camera.office
+    title: Office HD
+    live_provider: go2rtc
+    id: office_hd
+    capabilities:
+      disable_except:
+        - substream
+        # Optionally allow media on this substream.
+        - clips
+        - recordings
+        - reviews
+        - snapshots
+        # Optionally allow PTZ controls on the substream.
+        - ptz
+automations:
+  # Entering fullscreen: turn the substream on.
+  - triggers:
+      - trigger: fullscreen
+        fullscreen: true
+    actions:
+      - action: custom:advanced-camera-card-action
+        advanced_camera_card_action: substream_on
+  # Exiting fullscreen: turn it off again.
+  - triggers:
+      - trigger: fullscreen
+        fullscreen: false
+    actions:
+      - action: custom:advanced-camera-card-action
+        advanced_camera_card_action: substream_off
+```
+
+### Human interaction
 
 This example will automatically use a HD live substream when
 the mouse cursor interacts with the card.
@@ -1183,420 +1211,93 @@ automations:
         advanced_camera_card_action: substream_off
 ```
 
-## Media layout
+### Fullscreen with display mode and substream switching
 
-These examples change how the media fits and is positioned within the card dimensions.
-
-### Stretch a camera into a 4:4 square
-
-```yaml
-type: custom:advanced-camera-card
-cameras:
-  - camera_entity: camera.landing
-    dimensions:
-      aspect_ratio: '4:4'
-      layout:
-        fit: fill
-```
-
-### Convert a landscape camera to a portrait live view
-
-Take the left-hand side (position with x == `0`) and use that as the basis of a `9:16` (i.e. portrait) live view.
+This example adds a custom menu button that switches to single display mode,
+activates the HD substream, and enters card fullscreen -- all in a single tap.
+An automation restores the grid layout and substream when fullscreen is exited.
+This is useful in [grid](configuration/live.md) layouts where the card's
+standard fullscreen button would show all cameras rather than a single HD
+stream.
 
 ```yaml
 type: custom:advanced-camera-card
 cameras:
   - camera_entity: camera.office
-    dimensions:
-      aspect_ratio: '9:16'
-      layout:
-        fit: cover
-        position:
-          x: 0
-```
-
-## Menu alignment
-
-This example moves the fullscreen button into its own group aligned to the
-`left`, enables the `image` button and orders it furthest to the `right`.
-
-```yaml
-type: custom:advanced-camera-card
-cameras:
-  - camera_entity: camera.office
-menu:
-  alignment: right
-  buttons:
-    image:
-      enabled: true
-      priority: 100
-    fullscreen:
-      alignment: opposing
-```
-
-## Menu icons
-
-You can add custom icons to the menu with arbitrary actions. This example adds
-an icon that navigates the browser to the releases page for this card:
-
-```yaml
-type: custom:advanced-camera-card
-cameras:
-  - camera_entity: camera.office
+    dependencies:
+      cameras:
+        - office_hd
+  - camera_entity: camera.office_hd
+    title: Office HD
+    id: office_hd
+    capabilities:
+      disable_except:
+        - substream
+live:
+  display:
+    mode: grid
 elements:
   - type: custom:advanced-camera-card-menu-icon
-    icon: mdi:book
-    tap_action:
-      action: url
-      url_path: https://github.com/dermotduffy/advanced-camera-card/releases
-```
-
-## Menu state icons
-
-You can add custom state icons to the menu to show the state of an entity and
-complete arbitrary actions. This example adds an icon that represents the state
-of the `light.office_main_lights` entity, that toggles the light on double
-click.
-
-```yaml
-type: custom:advanced-camera-card
-cameras:
-  - camera_entity: camera.office
-elements:
-  - type: custom:advanced-camera-card-menu-state-icon
-    entity: light.office_main_lights
-    tap_action:
-      action: toggle
-```
-
-## Multiple actions
-
-This example shows how to configure multiple actions for a single Advanced Camera Card user interaction, in this case both selecting a different camera and changing the view on `tap`. Note that multiple actions are not supported on stock Picture Elements, see [actions](configuration/actions/README.md) for more information.
-
-```yaml
-type: custom:advanced-camera-card
-cameras:
-  - camera_entity: camera.office
-elements:
-  - type: custom:advanced-camera-card-menu-icon
-    icon: mdi:chair-rolling
+    icon: mdi:fullscreen
+    title: Fullscreen HD
     tap_action:
       - action: custom:advanced-camera-card-action
-        advanced_camera_card_action: camera_select
-        camera: camera.office
+        advanced_camera_card_action: display_mode_select
+        display_mode: single
       - action: custom:advanced-camera-card-action
-        advanced_camera_card_action: live
-```
-
-## Multiple providers
-
-Cameras can be repeated with different providers (note the required use of `id`
-to provide a separate unambiguous way of referring to that camera, since the
-`camera_entity` is shared between the two cameras).
-
-```yaml
-type: custom:advanced-camera-card
-cameras:
-  - camera_entity: camera.office
-    live_provider: jsmpeg
-    title: Office (JSMPEG)
-  - camera_entity: camera.office
-    live_provider: webrtc-card
-    title: Office (WebRTC)
-    id: office-webrtc
-```
-
-## Notifications
-
-Show a notification with controls that respond to different interactions. In
-this example, tapping the control navigates to the `clips` (media gallery) view
-and double-tapping navigates to the `clip` (media player) view.
-
-```yaml
-type: custom:advanced-camera-card
-cameras:
-  - camera_entity: camera.office
-elements:
-  - type: custom:advanced-camera-card-menu-icon
-    icon: mdi:bell
-    title: Show notification
-    tap_action:
-      action: custom:advanced-camera-card-action
-      advanced_camera_card_action: notification
-      notification:
-        heading:
-          text: Motion detected
-          icon: mdi:motion-sensor
-          severity: medium
-        text: Motion was detected in the office.
-        controls:
-          - icon: mdi:filmstrip
-            tooltip: View clips (tap) / clip (double-tap)
-            actions:
-              tap_action:
-                action: custom:advanced-camera-card-action
-                advanced_camera_card_action: clips
-              double_tap_action:
-                action: custom:advanced-camera-card-action
-                advanced_camera_card_action: clip
-            dismiss: false
-```
-
-## Overriding configuration
-
-You can override card configuration when certain [conditions](configuration/conditions-triggers.md) are met.
-
-### Change menu position based on HA state
-
-```yaml
-type: custom:advanced-camera-card
-cameras:
-  - camera_entity: camera.office
-overrides:
-  - conditions:
-      - condition: state
-        entity: light.office_main_lights
-        state: 'on'
-    merge:
-      menu:
-        position: bottom
-```
-
-### Change default view based on HA state
-
-This example changes the default card view from `live` to `image` depending on
-the value of the `binary_sensor.alarm_armed` sensor. The override alone will
-only change the _default_ when the card next is requested to change to the
-default view. By also including the `view.default_reset.entities` parameter, we
-ask the card to trigger a card update based on that entity -- which causes it to
-use the new overriden default immediately.
-
-```yaml
-type: custom:advanced-camera-card
-cameras:
-  - camera_entity: camera.office
-view:
-  default: live
-  default_reset:
-    entities:
-      - binary_sensor.alarm_armed
-overrides:
-  - conditions:
-      - condition: state
-        entity: binary_sensor.alarm_armed
-        state: 'off'
-    merge:
-      view:
-        default: image
-```
-
-### Change grid behavior in full screen
-
-This example will always render 5 columns in fullscreen mode in both the live
-and media viewer views, and will not enlarge the selected item. The [normal auto-layout behavior](configuration/grid-layout-algorithm.md) will be used outside of fullscreen mode.
-
-```yaml
-type: custom:advanced-camera-card
-cameras:
-  - camera_entity: camera.office
-overrides:
-  - conditions:
-      - condition: fullscreen
-        fullscreen: true
-      - condition: display_mode
+        advanced_camera_card_action: substream_on
+      - action: custom:advanced-camera-card-action
+        advanced_camera_card_action: fullscreen
+automations:
+  - triggers:
+      - trigger: fullscreen
+        fullscreen: false
+    actions:
+      - action: custom:advanced-camera-card-action
+        advanced_camera_card_action: substream_off
+      - action: custom:advanced-camera-card-action
+        advanced_camera_card_action: display_mode_select
         display_mode: grid
-    merge:
-      live:
-        display:
-          grid_columns: 5
-          grid_selected_width_factor: 1
-      media_viewer:
-        display:
-          grid_columns: 5
-          grid_selected_width_factor: 1
 ```
 
-### Change menu style when expanded
+### Video control from menu
 
-This example changes the menu style to `overlay` in expanded mode in order to
-take advantage of the extra horizontal space of the dialog/popup.
+Disable the stock video controls and add menu button equivalents.
 
 ```yaml
 type: custom:advanced-camera-card
 cameras:
   - camera_entity: camera.office
+live:
+  controls:
+    builtin: false
+media_viewer:
+  controls:
+    builtin: false
 menu:
-  style: hidden
-overrides:
-  - conditions:
-      - condition: expand
-        expand: true
-    merge:
-      menu:
-        style: overlay
+  buttons:
+    play:
+      enabled: true
+    mute:
+      enabled: true
 ```
 
-### Hide menu in fullscreen
+### Disable status bar
 
-This example disables the menu unless the card is in fullscreen mode, and uses a
-card-wide action to enable fullscreen mode on `double_tap`.
+This example disables the status bar.
 
 ```yaml
 type: custom:advanced-camera-card
 cameras:
   - camera_entity: camera.office
-view:
-  actions:
-    double_tap_action:
-      action: custom:advanced-camera-card-action
-      advanced_camera_card_action: fullscreen
-overrides:
-  - conditions:
-      - condition: fullscreen
-        fullscreen: true
-    merge:
-      menu:
-        style: none
-```
-
-### Remove a camera when an entity state changes
-
-This example removes a camera from the card when an entity is disabled (e.g. a switch controlling power to the camera).
-
-```yaml
-type: custom:advanced-camera-card
-cameras:
-  - camera_entity: camera.office
-  - camera_entity: camera.kitchen
-overrides:
-  - conditions:
-      - condition: state
-        entity: switch.kitchen_camera_power
-        state: off
-    delete:
-      - 'cameras[1]'
-```
-
-### Show a call button as in progress
-
-This example shows a spinning ring around the call microphone button while the
-office camera's talk session connects, as reported by an entity that is `ready`
-once the camera can hear the caller.
-
-```yaml
-type: custom:advanced-camera-card
-cameras:
-  - camera_entity: camera.office
-  - camera_entity: camera.kitchen
-overrides:
-  - conditions:
-      - condition: camera
-        cameras: [camera.office]
-      - condition: microphone
-        muted: false
-      - condition: state
-        entity: sensor.office_talk
-        state_not: ready
-    merge:
-      live.controls.call.buttons.microphone:
-        in_progress: true
-```
-
-### Show a menu button as in progress
-
-This example shows a spinning ring around a gate button in the menu while the
-gate opens or closes.
-
-```yaml
-type: custom:advanced-camera-card
-cameras:
-  - camera_entity: camera.driveway
-elements:
-  - type: custom:advanced-camera-card-menu-state-icon
-    entity: cover.gate
-    icon: mdi:gate
-    tap_action:
-      action: toggle
-overrides:
-  - conditions:
-      - condition: state
-        entity: cover.gate
-        state: [opening, closing]
-    merge:
-      'elements[0]':
-        in_progress: true
-```
-
-### Disable PTZ controls in the Home Assistant Companion App
-
-This example disables the PTZ controls when the card is viewed on the Companion app:
-
-```yaml
-type: custom:advanced-camera-card
-cameras:
-  - camera_entity: camera.office
-overrides:
-  - conditions:
-      - condition: user_agent
-        companion: true
-    set:
-      live.controls.ptz.mode: 'off'
-```
-
-## PTZ control
-
-The card supports using PTZ controls to conveniently control pan, tilt and zoom
-for cameras. If you're using a Frigate camera, and Frigate itself shows PTZ
-controls, this should work straight out of the box without any extra
-configuration:
-
-```yaml
-type: custom:advanced-camera-card
-cameras:
-  - camera_entity: camera.office
-```
-
-If you're using a non-Frigate camera, or Frigate itself does not support the PTZ
-controls on your camera but Home Assistant does, you can still manually
-configure actions for the card to perform for each PTZ control:
-
-```yaml
-type: custom:advanced-camera-card
-cameras:
-  - camera_entity: camera.office
-    ptz:
-      actions_left:
-        action: perform-action
-        perform_action: homeassistant.toggle
-        target:
-          entity_id: switch.camera_move_left
-```
-
-See the full [Camera PTZ Configuration](./configuration/live.md?id=ptz) for more information.
-
-## `screen` conditions
-
-These examples show altering the card configuration based on device or viewport properties.
-
-### Change menu position when orientation changes
-
-```yaml
-type: custom:advanced-camera-card
-cameras:
-  - camera_entity: camera.office
-  - camera_entity: camera.kitchen
-menu:
-  style: overlay
-overrides:
-  - conditions:
-      - condition: screen
-        media_query: '(orientation: landscape)'
-    merge:
-      menu:
-        position: left
+status_bar:
+  style: none
 ```
 
 ### Hide menu & controls when viewport width &lt;= 300 (e.g. PIP mode)
+
+This example hides the menu, the next and previous controls, and the
+thumbnails when the card is shown in a small window, e.g. picture-in-picture.
 
 ```yaml
 type: custom:advanced-camera-card
@@ -1618,61 +1319,54 @@ overrides:
             mode: none
 ```
 
-## State Badges
+### Trigger `live`
 
-You can add a state badge to the card showing arbitrary entity states. This
-example adds a state badge showing the temperature and hides the label text:
-
-```yaml
-type: custom:advanced-camera-card
-cameras:
-  - camera_entity: camera.office
-elements:
-  - type: state-badge
-    entity: sensor.office_temperature
-    style:
-      right: '-20px'
-      top: 100px
-      color: rgba(0,0,0,0)
-      opacity: 0.5
-```
-
-![Picture elements temperature example](images/picture-elements-temperature.png 'Picture elements temperature example :size=400')
-
-## Static images
-
-This example fetches a static image every 10 seconds (in this case the latest image saved on the Frigate server for a given camera).
+This example changes to `live` when any camera is triggered, and changes back to
+the `default` view when it is no longer triggered.
 
 ```yaml
 type: custom:advanced-camera-card
 cameras:
+  # This is a Frigate camera which will automatically
+  # be triggered when events occur.
   - camera_entity: camera.office
+  - camera_entity: camera.kitchen
 view:
-  default: image
-image:
-  src: https://my-friage-server/api/living_room/latest.jpg
-  refresh_seconds: 10
+  triggers:
+    show_trigger_status: true
+    filter_selected_camera: false
+    actions:
+      trigger: live
+      untrigger: default
 ```
 
-## Status bar
+### Show a camera when a door opens
 
-### Disable status bar
-
-This example disables the status bar.
+This example triggers a camera when a door opens or motion is detected and
+changes to `live` while the camera is triggered.
 
 ```yaml
 type: custom:advanced-camera-card
 cameras:
-  - camera_entity: camera.office
-status_bar:
-  style: none
+  # This is a Frigate camera which will only be triggered
+  # by motion entity changes or a door being opened.
+  - camera_entity: camera.kitchen
+    triggers:
+      occupancy: false
+      motion: true
+      entities:
+        - binary_sensor.kitchen_door_opened
+      media_events: []
+view:
+  triggers:
+    actions:
+      trigger: live
+      untrigger: default
 ```
 
 ### Dynamic status bar contents
 
 This example shows an icon and a message on the status bar when a camera is triggered, replacing the existing contents of the status bar through the use of `exclusive`.
-
-![Dynamic Status Messages](images/dynamic-status.gif 'Dynamic Status Messages :size=400')
 
 ```yaml
 type: custom:advanced-camera-card
@@ -1707,18 +1401,163 @@ automations:
         status_bar_action: reset
 ```
 
-## Submenus
+![Dynamic Status Messages](images/dynamic-status.gif 'Dynamic Status Messages :size=400')
 
-You can add submenus to the menu -- buttons that when pressed reveal a dropdown submenu of configurable options.
+### Change default view based on HA state
+
+This example changes the default card view from `live` to `image` depending on
+the value of the `binary_sensor.alarm_armed` sensor. The override alone will
+only change the _default_ when the card next is requested to change to the
+default view. By also including the `view.default_reset.entities` parameter, we
+ask the card to trigger a card update based on that entity -- which causes it to
+use the new overriden default immediately.
+
+```yaml
+type: custom:advanced-camera-card
+cameras:
+  - camera_entity: camera.office
+view:
+  default: live
+  default_reset:
+    entities:
+      - binary_sensor.alarm_armed
+overrides:
+  - conditions:
+      - condition: state
+        entity: binary_sensor.alarm_armed
+        state: 'off'
+    merge:
+      view:
+        default: image
+```
+
+## Menu
+
+### Menu icons
+
+You can add custom icons to the menu with arbitrary actions. An icon may take a
+single action, or a list of actions that are all handled: this example adds an
+icon that selects the office camera and changes to the `live` view on `tap`.
+
+```yaml
+type: custom:advanced-camera-card
+cameras:
+  - camera_entity: camera.kitchen
+  - camera_entity: camera.office
+elements:
+  - type: custom:advanced-camera-card-menu-icon
+    icon: mdi:chair-rolling
+    tap_action:
+      - action: custom:advanced-camera-card-action
+        advanced_camera_card_action: camera_select
+        camera: camera.office
+      - action: custom:advanced-camera-card-action
+        advanced_camera_card_action: live
+```
+
+### Menu state icons
+
+You can add custom state icons to the menu to show the state of an entity and
+complete arbitrary actions. This example adds an icon that represents the state
+of the `light.office_main_lights` entity, that toggles the light on double
+click.
+
+```yaml
+type: custom:advanced-camera-card
+cameras:
+  - camera_entity: camera.office
+elements:
+  - type: custom:advanced-camera-card-menu-state-icon
+    entity: light.office_main_lights
+    tap_action:
+      action: toggle
+```
+
+### Show a menu icon based on state
+
+You can have icons conditionally added to the menu based on entity state. This
+example shows a state icon for the office lights only while they are on.
+
+```yaml
+type: custom:advanced-camera-card
+cameras:
+  - camera_entity: camera.office
+elements:
+  - type: conditional
+    conditions:
+      - condition: state
+        entity: light.office_main_lights
+        state: 'on'
+    elements:
+      - type: custom:advanced-camera-card-menu-state-icon
+        entity: light.office_main_lights
+        tap_action:
+          action: toggle
+```
+
+### Show a menu icon based on camera triggering
+
+This example adds a menu button to optionally activate a siren when the camera is triggered.
+
+```yaml
+type: custom:advanced-camera-card
+cameras:
+  - camera_entity: camera.office
+elements:
+  - type: custom:advanced-camera-card-conditional
+    elements:
+      - type: custom:advanced-camera-card-menu-icon
+        icon: mdi:alarm-bell
+        title: Activate alarm
+        style:
+          color: red
+        tap_action:
+          action: perform-action
+          perform_action: homeassistant.toggle
+          target:
+            entity_id: siren.siren
+    conditions:
+      - condition: triggered
+        triggered:
+          - camera.office
+```
+
+### Show a menu button as in progress
+
+This example shows a spinning ring around a gate button in the menu while the
+gate opens or closes.
+
+```yaml
+type: custom:advanced-camera-card
+cameras:
+  - camera_entity: camera.driveway
+elements:
+  - type: custom:advanced-camera-card-menu-state-icon
+    entity: cover.gate
+    icon: mdi:gate
+    tap_action:
+      action: toggle
+overrides:
+  - conditions:
+      - condition: state
+        entity: cover.gate
+        state: [opening, closing]
+    merge:
+      'elements[0]':
+        in_progress: true
+```
 
 ### Basic submenu
 
-[](examples/submenus/basic-submenu.yaml ':include :type=code')
+You can add submenus to the menu -- buttons that when pressed reveal a dropdown
+submenu of configurable options.
+
+[](examples/menu/basic-submenu.yaml ':include :type=code')
 
 <details>
   <summary>Screenshot</summary>
 
-![Toggling the lights from the submenu, then entering and leaving fullscreen](https://media.card.camera/examples/submenus/basic-submenu.avif)
+![Toggling the lights from the submenu, then entering and leaving fullscreen](https://media.card.camera/examples/menu/basic-submenu.avif)
 
 </details>
 
@@ -1729,12 +1568,12 @@ lights, and a state icon for each light that is yellow while it is on. Only the
 selected camera's submenu and icons are shown. `permanent: true` keeps them in
 view while the menu is closed.
 
-[](examples/submenus/conditional-submenu.yaml ':include :type=code')
+[](examples/menu/conditional-submenu.yaml ':include :type=code')
 
 <details>
   <summary>Screenshot</summary>
 
-![A submenu of lights for each camera](https://media.card.camera/examples/submenus/conditional-submenu.avif)
+![A submenu of lights for each camera](https://media.card.camera/examples/menu/conditional-submenu.avif)
 
 </details>
 
@@ -1782,409 +1621,114 @@ elements:
         title: Party!
 ```
 
-## Substreams
+### Menu alignment
 
-The card supports configuring 'substreams' (alternative live views) a given
-camera through the use of [camera dependencies](configuration/cameras/README.md?id=dependencies).
-
-This example shows two substreams for a single live camera, and uses the 'HD' icon.
+This example moves the fullscreen button into its own group aligned to the
+`left`, enables the `image` button and orders it furthest to the `right`.
 
 ```yaml
 type: custom:advanced-camera-card
 cameras:
   - camera_entity: camera.office
-    live_provider: image
-    dependencies:
-      cameras:
-        - office_hd
-  - camera_entity: camera.office
-    title: Office HD
-    live_provider: go2rtc
-    id: office_hd
-    capabilities:
-      disable_except:
-        # This camera serves only as a substream.
-        - substream
-        # Also allow PTZ controls on the substream.
-        - ptz
 menu:
+  alignment: right
   buttons:
-    substreams:
-      icon: mdi:high-definition
-```
-
-## Templates in actions
-
-### Accessing Home Assistant state
-
-Perhaps the most common usage of templates is to access Home Assistant state
-values. In the below example a fictitious service `homeassistant.service` is
-called with data that refers to the current state of the `light.sunroom_ceiling`
-entity.
-
-```yaml
-tap_action:
-  action: perform-action
-  perform_action: homeassistant.service
-  data:
-    key: '{{ hass.states["light.sunroom_ceiling"].state }}'
-```
-
-See [Stock Templates](./configuration/templates.md?id=stock-templates).
-
-### Accessing Advanced Camera Card state
-
-In this example, the currently selected camera and
-[view](./configuration/view.md) are passed as data to a fictitious service
-`homeassistant.service`.
-
-```yaml
-tap_action:
-  action: perform-action
-  perform_action: homeassistant.service
-  data:
-    camera: '{{ acc.camera }}'
-    view: '{{ acc.view }}'
-```
-
-See [Custom Templates](./configuration/templates.md?id=custom-templates).
-
-### Accessing Trigger state
-
-In this example, an [automation](./configuration/automations.md) is triggered,
-and values associated with the triggering are included in the action.
-
-```yaml
-automations:
-  - triggers:
-      - trigger: camera
-    actions:
-      - action: perform-action
-        perform_action: homeassistant.service
-        data:
-          from_camera: '{{ trigger.from_acc.camera }}'
-          to_camera: '{{ trigger.to_acc.camera }}'
-```
-
-See [Trigger Templates](./configuration/templates.md?id=triggers).
-
-## Theme
-
-### Custom border radius
-
-This example shows how to customize the border radius for both the card and buttons to create a cohesive squared-off look:
-
-```yaml
-type: custom:advanced-camera-card
-cameras:
-  - camera_entity: camera.office
-view:
-  theme:
-    overrides:
-      # Set a custom border radius for the card
-      '--advanced-camera-card-border-radius': '4px'
-
-      # Match the button border radius to complement the card
-      '--advanced-camera-card-button-border-radius': '4px'
-```
-
-## Trigger actions
-
-You can control the card itself with the `custom:advanced-camera-card-action` action.
-This example shows an icon that toggles the card fullscreen mode.
-
-```yaml
-type: custom:advanced-camera-card
-cameras:
-  - camera_entity: camera.office
-elements:
-  - type: icon
-    icon: mdi:fullscreen
-    style:
-      left: 40px
-      top: 40px
-    tap_action:
-      action: custom:advanced-camera-card-action
-      advanced_camera_card_action: fullscreen
-```
-
-## Trigger fullscreen
-
-The card cannot automatically natively trigger fullscreen mode without the user
-clicking, since Javascript (understandbly) prevents random websites from
-triggering fullscreen mode without the user having activated it.
-
-This example uses
-[hass-browser_mod](https://github.com/thomasloven/hass-browser_mod) with an
-automation to trigger a popup. Thanks to
-[conorlap@](https://github.com/conorlap) for the following example:
-
-```yaml
-alias: >-
-  Doorbell Pressed OR Human Detected - Firefox browser full screen video feed
-  for 15 seconds
-description: ''
-trigger:
-  - platform: state
-    from: 'off'
-    to: 'on'
-    entity_id:
-      - binary_sensor.frontdoor_person_occupancy
-  - platform: state
-    entity_id:
-      - binary_sensor.front_door_dahua_button_pressed
-    to: 'on'
-condition: []
-action:
-  - service: browser_mod.popup
-    data:
-      size: wide
-      timeout: 15000
-      content:
-        type: custom:advanced-camera-card
-        aspect_ratio: 55%
-        cameras:
-          - camera_entity: camera.frontdoor
-            live_provider: ha
-        menu:
-          style: none
-        live:
-          controls:
-            title:
-              mode: none
-    target:
-      device_id:
-        - d0e93101edfg44y3yt35y5y45y54y
-mode: single
-```
-
-## Trigger `live`
-
-This example will change to `live` when a camera is triggered, using different
-trigger conditions per camera. It will change back to the `default` view when
-untriggered.
-
-```yaml
-type: custom:advanced-camera-card
-cameras:
-  # This is a Frigate camera which will automatically
-  # be triggered when events occur.
-  - camera_entity: camera.office
-  # This is a Frigate camera which will only be triggered
-  # by motion entity changes or a door being opened.
-  - camera_entity: camera.kitchen
-    triggers:
-      occupancy: false
-      motion: true
-      entities:
-        - binary_sensor.kitchen_door_opened
-      media_events: []
-view:
-  triggers:
-    show_trigger_status: true
-    filter_selected_camera: false
-    actions:
-      trigger: live
-      untrigger: default
-```
-
-## Video control from menu
-
-Disable the stock video controls and add menu button equivalents.
-
-```yaml
-type: custom:advanced-camera-card
-cameras:
-  - camera_entity: camera.office
-live:
-  controls:
-    builtin: false
-media_viewer:
-  controls:
-    builtin: false
-menu:
-  buttons:
-    play:
+    image:
       enabled: true
-    mute:
-      enabled: true
+      priority: 100
+    fullscreen:
+      alignment: opposing
 ```
 
-## URL actions
+### Change menu position when orientation changes
 
-The card can respond to actions in the query string. See [URL Actions](usage/url-actions.md).
-
-> [!NOTE]
-> These examples assume the dashboard URL is `https://ha.mydomain.org/lovelace-test/0` .
-
-### Choosing `clips` view on a named card
-
-This example assumes that one card (of potentially multiple Advanced Camera Cards on the dashboard) is configured with a `card_id` parameter:
-
-```yaml
-type: custom:advanced-camera-card
-cameras:
-  - camera_entity: camera.office
-card_id: main
-```
-
-```text
-https://ha.mydomain.org/lovelace-test/0?advanced-camera-card-action.main.clips
-```
-
-### Choosing the camera from a separate picture elements card
-
-In this example, the card will select a given camera when the user navigates from a _separate_ Picture Elements card:
-
-Advanced Camera Card configuration:
+This example moves the menu to the left of the card when the screen is in
+landscape orientation.
 
 ```yaml
 type: custom:advanced-camera-card
 cameras:
   - camera_entity: camera.office
   - camera_entity: camera.kitchen
-```
-
-Picture Elements configuration:
-
-```yaml
-type: picture-elements
-image: https://demo.home-assistant.io/stub_config/floorplan.png
-elements:
-  - type: icon
-    icon: mdi:cctv
-    style:
-      top: 22%
-      left: 30%
-    tap_action:
-      action: navigate
-      navigation_path: /lovelace-test/0?advanced-camera-card-action.camera_select=camera.office
-  - type: icon
-    icon: mdi:cctv
-    style:
-      top: 71%
-      left: 42%
-    tap_action:
-      action: navigate
-      navigation_path: /lovelace-test/0?advanced-camera-card-action.camera_select=camera.kitchen
-```
-
-![Taking card actions via the URL](images/navigate-picture-elements.gif 'Taking card actions via the URL :size=400')
-
-### Selecting a camera in expanded mode via query string
-
-```text
-https://ha.mydomain.org/lovelace-test/0?advanced-camera-card-action.camera_select=kitchen&advanced_camera_card_action-action.expand
-```
-
-## WebRTC Card configuration
-
-```yaml
-type: custom:advanced-camera-card
-cameras:
-  - camera_entity: camera.office
-    live_provider: webrtc-card
-    webrtc_card:
-      ui: true
-```
-
-## Zoom
-
-[](configuration/common/y-key-warning.md ':include')
-
-### Pre-defining camera zoom and pan
-
-This example changes the default [zoom/pan settings for a camera](./configuration/cameras/README.md?id=layout-configuration) to always zoom in on a given area:
-
-```yaml
-type: custom:advanced-camera-card
-cameras:
-  - camera_entity: camera.office
-    dimensions:
-      layout:
-        zoom: 3
-        pan:
-          x: 20
-          'y': 80
-```
-
-### Disable zooming in media views
-
-This example prevents zooming on the media viewer but keeps it on in other views (e.g. `live` view):
-
-```yaml
-type: custom:advanced-camera-card
-cameras:
-  - camera_entity: camera.office
-    dimensions:
-      layout:
-        zoom: 3
-        pan:
-          x: 20
-          'y': 80
-media_viewer:
-  zoomable: false
-```
-
-### Different zoom settings in media viewer vs `live`
-
-This example uses different settings for the media viewer and `live` view, by overriding the camera configuration:
-
-```yaml
-type: custom:advanced-camera-card
-cameras:
-  - camera_entity: camera.office
-    dimensions:
-      layout:
-        zoom: 2
+menu:
+  style: overlay
 overrides:
   - conditions:
-      - condition: view
-        views:
-          - media
-    set:
-      'cameras[0].dimensions.layout':
-        zoom: 3
-        pan:
-          x: 100
-          'y': 100
+      - condition: screen
+        media_query: '(orientation: landscape)'
+    merge:
+      menu:
+        position: left
 ```
 
-### Automatically zoom based on state
+### Change menu style in fullscreen or expanded mode
 
-This example automatically zooms in and out based on the state of an entity:
+This example hides the menu in fullscreen mode, so a double tap on the card
+enters and leaves fullscreen. In
+[expanded mode](configuration/actions/custom/README.md?id=expand) it uses the
+`overlay` style, to take advantage of the extra horizontal space of the
+dialog/popup.
 
 ```yaml
 type: custom:advanced-camera-card
 cameras:
-  - camera_entity: camera.living_room
-    live_provider: go2rtc
-debug:
-  logging: true
-automations:
-  # Door opens: zoom in.
-  - triggers:
-      - trigger: state
-        entity_id: binary_sensor.door_contact
-        to: 'on'
-    actions:
-      - action: custom:advanced-camera-card-action
-        advanced_camera_card_action: ptz_digital
-        target_id: camera.living_room
-        absolute:
-          zoom: 4
-          pan:
-            x: 38
-            'y': 20
-  # Door closes: zoom back out.
-  - triggers:
-      - trigger: state
-        entity_id: binary_sensor.door_contact
-        to: 'off'
-    actions:
-      - action: custom:advanced-camera-card-action
-        advanced_camera_card_action: ptz_digital
-        target_id: camera.living_room
+  - camera_entity: camera.office
+menu:
+  style: hidden
+view:
+  actions:
+    double_tap_action:
+      action: custom:advanced-camera-card-action
+      advanced_camera_card_action: fullscreen
+overrides:
+  - conditions:
+      - condition: fullscreen
+        fullscreen: true
+    merge:
+      menu:
+        style: none
+  - conditions:
+      - condition: expand
+        expand: true
+    merge:
+      menu:
+        style: overlay
 ```
 
-![Zoom automation example](images/zoom-automation.gif 'Zoom automation example :size=400')
+## PTZ
+
+### PTZ control
+
+If you're using a non-Frigate camera, or Frigate itself does not support the PTZ
+controls on your camera but Home Assistant does, you can still manually
+configure actions for the card to perform for each PTZ control:
+
+```yaml
+type: custom:advanced-camera-card
+cameras:
+  - camera_entity: camera.office
+    ptz:
+      actions_left:
+        action: perform-action
+        perform_action: homeassistant.toggle
+        target:
+          entity_id: switch.camera_move_left
+```
+
+See the full [Camera PTZ Configuration](./configuration/live.md?id=ptz) for more information.
+
+### Disable PTZ controls in the Home Assistant Companion App
+
+This example disables the PTZ controls when the card is viewed on the Companion app:
+
+```yaml
+type: custom:advanced-camera-card
+cameras:
+  - camera_entity: camera.office
+overrides:
+  - conditions:
+      - condition: user_agent
+        companion: true
+    set:
+      live.controls.ptz.mode: 'off'
+```
