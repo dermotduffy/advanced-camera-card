@@ -78,7 +78,6 @@ export const getMenuPositionOptions = (): HASelectSelectorOption[] => [
   { value: 'bottom', label: localize('config.menu.positions.bottom') },
 ];
 
-// The microphone button alone carries a `type` (momentary vs toggle).
 const getMicrophoneTypeSchema = (): HAFormSchema => ({
   name: 'type',
   label: localize('config.menu.buttons.type'),
@@ -87,6 +86,27 @@ const getMicrophoneTypeSchema = (): HAFormSchema => ({
     { value: 'toggle', label: localize('config.menu.buttons.types.toggle') },
   ]),
 });
+
+const getSubstreamsTypeSchema = (): HAFormSchema => ({
+  name: 'type',
+  label: localize('config.menu.buttons.type'),
+  selector: createSelectSelector([
+    { value: 'list', label: localize('config.menu.buttons.types.list') },
+    { value: 'toggle', label: localize('config.menu.buttons.types.toggle') },
+  ]),
+});
+
+// The settings that only particular buttons have.
+const getMenuButtonExtraSchema = (button: string): HAFormSchema[] => {
+  switch (button) {
+    case 'microphone':
+      return [getMicrophoneTypeSchema()];
+    case 'substreams':
+      return [getSubstreamsTypeSchema()];
+    default:
+      return [];
+  }
+};
 
 const getMenuButtonUnavailableSchema = (): HAFormSchema => ({
   name: 'unavailable',
@@ -97,10 +117,7 @@ const getMenuButtonUnavailableSchema = (): HAFormSchema => ({
   ]),
 });
 
-const getMenuButtonSchema = (
-  button: string,
-  extraSchema: HAFormSchema[] = [],
-): HAFormExpandableSchema => ({
+const getMenuButtonSchema = (button: string): HAFormExpandableSchema => ({
   name: button,
   type: 'expandable',
   title: localize(`config.menu.buttons.${button}`),
@@ -170,7 +187,7 @@ const getMenuButtonSchema = (
         },
       ],
     },
-    ...extraSchema,
+    ...getMenuButtonExtraSchema(button),
   ],
 });
 
@@ -225,10 +242,6 @@ export const getMenuSectionForms = (): EditorForm[] => [
   },
   {
     basePath: ['menu', 'buttons'],
-    schema: MENU_BUTTONS.map((button) =>
-      button === 'microphone'
-        ? getMenuButtonSchema(button, [getMicrophoneTypeSchema()])
-        : getMenuButtonSchema(button),
-    ),
+    schema: MENU_BUTTONS.map(getMenuButtonSchema),
   },
 ];

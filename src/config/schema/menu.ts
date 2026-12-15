@@ -69,7 +69,10 @@ export const menuConfigDefault = {
     set_review: { ...visibleButtonDefault },
     screenshot: { ...hiddenButtonDefault },
     snapshots: { ...hiddenButtonDefault },
-    substreams: { ...visibleButtonDefault },
+    substreams: {
+      ...visibleButtonDefault,
+      type: 'toggle' as const,
+    },
     timeline: { ...visibleButtonDefault },
   },
   position: 'top' as const,
@@ -132,7 +135,13 @@ export const menuConfigSchema = z
         set_review: visibleButtonSchema.default(menuConfigDefault.buttons.set_review),
         screenshot: hiddenButtonSchema.default(menuConfigDefault.buttons.screenshot),
         snapshots: hiddenButtonSchema.default(menuConfigDefault.buttons.snapshots),
-        substreams: visibleButtonSchema.default(menuConfigDefault.buttons.substreams),
+        substreams: visibleButtonSchema
+          .extend({
+            type: z
+              .enum(['list', 'toggle'])
+              .default(menuConfigDefault.buttons.substreams.type),
+          })
+          .default(menuConfigDefault.buttons.substreams),
         timeline: visibleButtonSchema.default(menuConfigDefault.buttons.timeline),
       })
       .default(menuConfigDefault.buttons),

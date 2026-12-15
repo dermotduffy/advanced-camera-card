@@ -1906,6 +1906,35 @@ menu:
       icon: mdi:high-definition
 ```
 
+### Choosing a substream from a list
+
+With a single substream, the menu button toggles between the two streams. This
+example instead shows both streams in a list, each with its own title and icon,
+with the current stream selected. The menu button shows the icon of the current
+stream.
+
+```yaml
+type: custom:advanced-camera-card
+cameras:
+  - camera_entity: camera.office_sd
+    title: Standard quality
+    icon: mdi:standard-definition
+    dependencies:
+      cameras:
+        - office_hd
+  - camera_entity: camera.office_hd
+    title: High quality
+    icon: mdi:high-definition
+    id: office_hd
+    capabilities:
+      disable_except:
+        - substream
+menu:
+  buttons:
+    substreams:
+      type: list
+```
+
 ## Templates in actions
 
 ### Accessing Home Assistant state
