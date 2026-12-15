@@ -26,8 +26,8 @@ interface ExampleOptions {
  * Show the running test's example as a card, and return the card.
  *
  * The example's configuration is the YAML file in the docs whose path matches
- * the test's: `tests/e2e/examples/submenus/basic-submenu.e2e.test.ts` shows
- * `docs/examples/submenus/basic-submenu.yaml`.
+ * the test's: `tests/e2e/examples/menu/basic-submenu.e2e.test.ts` shows
+ * `docs/examples/menu/basic-submenu.yaml`.
  */
 export const showExample = async (
   page: Page,

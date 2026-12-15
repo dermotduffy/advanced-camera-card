@@ -79,14 +79,11 @@ Pan around a large camera view to only show part of the video feed in the card a
 ## Multiple cameras
 
 Scroll through your live cameras, or choose from a menu. Seamlessly supports
-cameras of different dimensions, and custom submenus per camera.
+cameras of different dimensions.
 
 ![](https://media.card.camera/examples/cameras/multiple-cameras.avif 'Scrolling to the next camera, then choosing a camera from the menu')
 
-![](https://media.card.camera/examples/submenus/conditional-submenu.avif 'A submenu of lights for each camera')
-
-See the [multiple cameras](examples.md?id=multiple-cameras) and
-[conditional submenu](examples.md?id=conditional-submenu) examples.
+See the [multiple cameras](examples.md?id=multiple-cameras) example.
 
 ## PTZ
 
@@ -114,7 +111,11 @@ See the [multiple cameras](examples.md?id=multiple-cameras) and
 
 ## Submenus
 
-![](images/submenu.gif 'Configurable submenus :size=400')
+Add submenus to the menu, e.g. a submenu of lights for each camera.
+
+![](https://media.card.camera/examples/menu/conditional-submenu.avif 'A submenu of lights for each camera')
+
+See the [conditional submenu](examples.md?id=conditional-submenu) example.
 
 ## Submenus with `select` entities
 

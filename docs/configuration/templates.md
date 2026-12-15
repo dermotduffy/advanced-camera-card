@@ -26,8 +26,16 @@ supported.
 > [open an issue](https://github.com/dermotduffy/advanced-camera-card/issues) to
 > request it.
 
-See [an example](../examples.md?id=accessing-home-assistant-state) that
-accesses Home Assistant state.
+For example, this action passes the state of the `light.office_main_lights` entity
+to a fictitious `homeassistant.service` action:
+
+```yaml
+tap_action:
+  action: perform-action
+  perform_action: homeassistant.service
+  data:
+    key: '{{ hass.states["light.office_main_lights"].state }}'
+```
 
 ## Custom Templates
 
@@ -39,8 +47,17 @@ Custom template values must be prefixed with `acc`.
 | `view`   | The current [view](./view.md?id=supported-views). |
 | `config` | The current card configuration.                   |
 
-See [an example](../examples.md?id=accessing-advanced-camera-card-state) that
-accesses Advanced Camera Card state.
+For example, this action passes the currently selected camera and view to a
+fictitious `homeassistant.service` action:
+
+```yaml
+tap_action:
+  action: perform-action
+  perform_action: homeassistant.service
+  data:
+    camera: '{{ acc.camera }}'
+    view: '{{ acc.view }}'
+```
 
 ### Media Matching
 
@@ -88,5 +105,17 @@ carry the card state before and after the change:
 | `trigger.from_acc` | The card state before the change, with `camera`, `view` and `config` (e.g. `trigger.from_acc.camera`). |
 | `trigger.to_acc`   | The card state after the change, with `camera`, `view` and `config` (e.g. `trigger.to_acc.camera`).    |
 
-See [an example](../examples.md?id=accessing-trigger-state) that accesses
-trigger state.
+For example, this [automation](./automations.md) passes the camera before and after
+a camera change to a fictitious `homeassistant.service` action:
+
+```yaml
+automations:
+  - triggers:
+      - trigger: camera
+    actions:
+      - action: perform-action
+        perform_action: homeassistant.service
+        data:
+          from_camera: '{{ trigger.from_acc.camera }}'
+          to_camera: '{{ trigger.to_acc.camera }}'
+```
