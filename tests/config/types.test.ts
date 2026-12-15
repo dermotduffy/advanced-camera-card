@@ -421,6 +421,7 @@ describe('config defaults', () => {
             permanent: false,
             priority: 50,
             state_color: true,
+            type: 'toggle',
           },
           timeline: {
             alignment: 'matching',

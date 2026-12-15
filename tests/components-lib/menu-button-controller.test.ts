@@ -333,6 +333,155 @@ describe('MenuButtonController', () => {
       });
     });
 
+    describe('should list streams when configured', () => {
+      const ACTIVE_STYLE = {
+        color: 'var(--advanced-camera-card-menu-button-active-color)',
+      };
+
+      const getListButton = (options?: {
+        stream?: string;
+        icons?: Record<string, string>;
+        button?: { icon?: string; type?: 'list' | 'toggle' };
+        substreams?: string[];
+      }): MenuItem | undefined => {
+        const substreams = options?.substreams ?? ['camera-2'];
+        const cameraManager = createCameraManager();
+        vi.mocked(cameraManager.getStore).mockReturnValue(
+          createStore([
+            {
+              // The camera need not be usable as a substream itself.
+              cameraID: 'camera-1',
+              capabilities: createCapabilities({ live: true, menu: true }),
+              config: createCameraConfig({ dependencies: { cameras: substreams } }),
+            },
+            ...substreams.map((cameraID) => ({
+              cameraID,
+              capabilities: createCapabilities({ substream: true }),
+            })),
+          ]),
+        );
+        mock<CameraManager>(cameraManager).getCameraMetadata.mockImplementation(
+          (cameraID: string): CameraManagerCameraMetadata => ({
+            title: `title-${cameraID}`,
+            icon: {
+              icon: options?.icons?.[cameraID],
+              entity: `entity-${cameraID}`,
+              fallback: 'mdi:video',
+            },
+          }),
+        );
+
+        return calculateButtons(controller, {
+          cameraManager,
+          config: createConfig({
+            menu: { buttons: { substreams: { type: 'list', ...options?.button } } },
+          }),
+          view: createView({
+            camera: 'camera-1',
+            ...(options?.stream && {
+              context: {
+                live: { overrides: new Map([['camera-1', options.stream]]) },
+              },
+            }),
+          }),
+        }).find((button) => button.title === 'Substream(s)');
+      };
+
+      const icons = { 'camera-1': 'mdi:one', 'camera-2': 'mdi:two' };
+
+      it.each([
+        { name: 'the camera itself', stream: undefined, selected: 'camera-1' },
+        { name: 'the substream', stream: 'camera-2', selected: 'camera-2' },
+      ])('with $name selected', ({ stream, selected }) => {
+        expect(getListButton({ stream, icons })).toEqual({
+          alignment: 'matching',
+          state_color: true,
+          permanent: false,
+          icon: selected === 'camera-1' ? 'mdi:one' : 'mdi:two',
+          title: 'Substream(s)',
+          style: {},
+          enabled: true,
+          priority: 50,
+          type: 'custom:advanced-camera-card-menu-submenu',
+          items: [
+            { cameraID: 'camera-1', icon: 'mdi:one' },
+            { cameraID: 'camera-2', icon: 'mdi:two' },
+          ].map(({ cameraID, icon }) => ({
+            enabled: true,
+            icon,
+            entity: `entity-${cameraID}`,
+            state_color: true,
+            title: `title-${cameraID}`,
+            selected: cameraID === selected,
+            tap_action: {
+              action: 'fire-dom-event',
+              advanced_camera_card_action: 'substream_on',
+              stream: cameraID,
+            },
+          })),
+        });
+      });
+
+      it('with the default icon when the current stream has none', () => {
+        expect(getListButton()).toMatchObject({
+          icon: 'mdi:video-input-component',
+          style: {},
+        });
+        expect(getListButton({ stream: 'camera-2' })).toMatchObject({
+          icon: 'mdi:video-input-component',
+          style: ACTIVE_STYLE,
+        });
+      });
+
+      it('with the icon configured for the button over that of the stream', () => {
+        expect(
+          getListButton({ stream: 'camera-2', icons, button: { icon: 'mdi:cow' } }),
+        ).toMatchObject({ icon: 'mdi:cow', style: ACTIVE_STYLE });
+      });
+
+      it('with the icon of the current stream for multiple dependencies', () => {
+        expect(
+          getListButton({
+            stream: 'camera-2',
+            icons,
+            substreams: ['camera-2', 'camera-3'],
+          }),
+        ).toMatchObject({ icon: 'mdi:two', style: {} });
+      });
+
+      it('with an unchanged icon for multiple dependencies when not configured', () => {
+        expect(
+          getListButton({
+            stream: 'camera-2',
+            icons,
+            button: { type: 'toggle' },
+            substreams: ['camera-2', 'camera-3'],
+          }),
+        ).toMatchObject({ icon: 'mdi:video-input-component', style: ACTIVE_STYLE });
+      });
+    });
+
+    it('should not list streams without a dependency', () => {
+      const cameraManager = createCameraManager();
+      vi.mocked(cameraManager.getStore).mockReturnValue(
+        createStore([
+          {
+            cameraID: 'camera-1',
+            capabilities: createCapabilities({ substream: true }),
+          },
+        ]),
+      );
+
+      const buttons = calculateButtons(controller, {
+        cameraManager,
+        config: createConfig({ menu: { buttons: { substreams: { type: 'list' } } } }),
+      });
+
+      expect(buttons).not.toContainEqual(
+        expect.objectContaining({ title: 'Substream(s)' }),
+      );
+    });
+
     it('should have a substream button with a substream unselected and multiple dependencies', () => {
       const cameraManager = createCameraManager();
       vi.mocked(cameraManager.getStore).mockReturnValue(

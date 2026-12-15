@@ -55,6 +55,7 @@ menu:
 | `screenshot`   | The `screenshot` menu button: take a screenshot of the loaded media (e.g. a still from a video).                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `set_review`   | The `set_review` button: toggle the review status of the media being displayed (e.g. mark it as reviewed or unreviewed).                                                                                                                                                                                                                                                                                                                                                                              |
 | `snapshots`    | The `snapshots` view menu button: brings the user to the `snapshots` view on tap and the most-recent `snapshot` view on hold.                                                                                                                                                                                                                                                                                                                                                                         |
+| `substreams`   | The `substreams` menu button: changes between the live view of the camera and its [substreams](cameras/README.md?id=dependencies). Will only appear in the `live` view, for a camera that has substreams. See [additional options](#additional-options-substreams).                                                                                                                                                                                                                                   |
 | `timeline`     | The `timeline` menu button: show the event timeline.                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 
 ### Options for each button
@@ -112,6 +113,19 @@ menu:
 | Option | Default     | Description                                                                                                                                                                 |
 | ------ | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `type` | `momentary` | When `momentary` the button must be continually held down to talk, when `toggle` pressing the button will enable the microphone and it must be pressed again to disable it. |
+
+### Additional options: `substreams`
+
+```yaml
+menu:
+  buttons:
+    substreams:
+      # [...]
+```
+
+| Option | Default  | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ------ | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `type` | `toggle` | How to choose between two streams (the camera and a single substream). When `toggle` pressing the button switches to the other stream, when `list` pressing the button opens a submenu of both streams with the current stream selected. With `list` the button also shows the `icon` of the current stream, if that [camera](cameras/README.md) has one and the button has no `icon` of its own. A camera with more than one substream always uses a submenu. |
 
 ## `style`
 
@@ -327,6 +341,7 @@ menu:
       unavailable: hidden
       alignment: matching
       icon: mdi:video-input-component
+      type: toggle
     timeline:
       priority: 50
       enabled: true

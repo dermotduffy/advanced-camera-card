@@ -604,6 +604,7 @@
         "timeline": "Timeline",
         "type": "Button type",
         "types": {
+          "list": "List",
           "momentary": "Momentary",
           "toggle": "Toggle"
         },

@@ -360,9 +360,9 @@ export class MenuButtonController {
       const streams = [view.camera, ...substreams];
       const substreamAwareCameraID = getStreamCameraID(view);
 
-      if (streams.length === 2) {
-        // If there are only two dependencies (the main camera, and 1 other)
-        // then use a button not a menu to toggle.
+      if (streams.length === 2 && config.menu.buttons.substreams.type === 'toggle') {
+        // With only two streams (the main camera, and 1 other) a button can
+        // toggle between them, so a menu is only used when asked for.
         return {
           icon: MENU_BUTTON_DETAILS.substreams.icon,
           title: localize(MENU_BUTTON_DETAILS.substreams.localizationKey),
@@ -378,7 +378,7 @@ export class MenuButtonController {
             ? createSubstreamOffAction()
             : createSubstreamOnAction(),
         };
-      } else if (streams.length > 2) {
+      } else if (streams.length > 1) {
         const menuItems = Array.from(streams, (streamID) => {
           const metadata = cameraManager.getCameraMetadata(streamID) ?? undefined;
           return {
@@ -392,13 +392,24 @@ export class MenuButtonController {
           };
         });
 
+        // A list button shows the icon of the current stream, unless the user
+        // configured an icon for the button itself.
+        const streamIcon =
+          config.menu.buttons.substreams.type === 'list' &&
+          !config.menu.buttons.substreams.icon &&
+          substreamAwareCameraID
+            ? cameraManager.getCameraMetadata(substreamAwareCameraID)?.icon.icon
+            : null;
+
         return {
           icon: MENU_BUTTON_DETAILS.substreams.icon,
           title: localize(MENU_BUTTON_DETAILS.substreams.localizationKey),
           ...config.menu.buttons.substreams,
+          ...(streamIcon && { icon: streamIcon }),
           style: this._getStyle(
             config.menu.buttons.substreams,
-            substreamAwareCameraID !== view.camera
+            // The icon of the stream already tells the streams apart.
+            !streamIcon && substreamAwareCameraID !== view.camera
               ? this._getEmphasizedStyle()
               : undefined,
           ),
