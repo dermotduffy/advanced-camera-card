@@ -400,11 +400,15 @@ export const waitForMediaViewerMedia = async (
  * is within it, so that is what a real pointer can reach.
  */
 export const clickNextPreviousMedia = async (
-  root: ParentNode,
+  card: MountedCard,
   side: 'left' | 'right',
 ): Promise<void> => {
+  // Wait for the viewer to resize to fit its first media: a control that moves
+  // between the press and the release of a click never receives the click.
+  await card.events.waitForFirst('advanced-camera-card:media:loaded');
+
   const control = deepQuery(
-    root,
+    card.card,
     `advanced-camera-card-next-previous-control[slot="${side}"]`,
   );
   const clickable = control ? deepQuery(control, '.controls') : null;

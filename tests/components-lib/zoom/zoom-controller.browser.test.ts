@@ -1,4 +1,4 @@
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { ZoomController } from '../../../src/components-lib/zoom/zoom-controller';
 import { waitForFrame } from '../../browser/dom';
@@ -102,6 +102,72 @@ describe('ZoomController', () => {
     await flushPromises();
     await waitForFrame();
     expect(element.style.transform).toBe('scale(2) translate(200px, 150px)');
+  });
+
+  describe('when Panzoom applies its start pan late', () => {
+    // Panzoom applies its start pan from a timer, which a busy browser can run
+    // several animation frames late. Faking `setTimeout` holds that timer until
+    // the test runs it.
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const applyStartPan = async (): Promise<void> => {
+      vi.runOnlyPendingTimers();
+
+      // Panzoom writes a pan on the next animation frame.
+      await waitForFrame();
+    };
+
+    it('should keep the pan of new settings', async () => {
+      const element = createElement(400, 300);
+      const controller = new ZoomController(element);
+      activate(controller);
+      await waitForFrame();
+
+      // The controller zooms on the first frame and pans on the second.
+      controller.setSettings(TOP_LEFT_AT_TWICE_SIZE);
+      await waitForFrame();
+      await waitForFrame();
+      expect(element.style.transform).toBe('scale(2) translate(100px, 75px)');
+
+      await applyStartPan();
+      expect(element.style.transform).toBe('scale(2) translate(100px, 75px)');
+    });
+
+    it('should keep the pan of a wheel zoom', async () => {
+      const element = createElement(400, 300);
+      activate(new ZoomController(element));
+
+      // The browser reports the element's first size after the first frame's
+      // callbacks, so the wheel zoom waits for the second frame.
+      await waitForFrame();
+      await waitForFrame();
+
+      // Zooming in on a point away from the center also pans.
+      const { left, top } = element.getBoundingClientRect();
+      element.dispatchEvent(
+        new WheelEvent('wheel', {
+          bubbles: true,
+          ctrlKey: true,
+          deltaY: -100,
+          clientX: left + 50,
+          clientY: top + 50,
+        }),
+      );
+      await waitForFrame();
+      const transform = element.style.transform;
+      const { e: panX, f: panY } = new DOMMatrix(transform);
+      expect(panX).toBeGreaterThan(1);
+      expect(panY).toBeGreaterThan(1);
+
+      await applyStartPan();
+      expect(element.style.transform).toBe(transform);
+    });
   });
 
   it('should not animate a configured zoom applied right after a wheel zoom', async () => {

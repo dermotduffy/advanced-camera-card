@@ -101,7 +101,7 @@ describe('AdvancedCameraCardViewerCarousel', () => {
     // Opened on the older event, so there is a newer one to move on to.
     const card = await mountViewer(EVENTS, { thumbnail: 1 });
 
-    await clickNextPreviousMedia(card.card, 'right');
+    await clickNextPreviousMedia(card, 'right');
 
     await waitForMediaViewerMedia(card, 'clip.webm?event=newer');
     expect(getSelectedThumbnail(card.card)).toBe(getThumbnails(card.card)[1]);
@@ -152,9 +152,9 @@ describe('AdvancedCameraCardViewerCarousel', () => {
     ]);
 
     // Go the next, then previous: should have only asked for 'older' once.
-    await clickNextPreviousMedia(card.card, 'right');
+    await clickNextPreviousMedia(card, 'right');
     await waitForMediaViewerMedia(card, 'clip.webm?event=newer');
-    await clickNextPreviousMedia(card.card, 'left');
+    await clickNextPreviousMedia(card, 'left');
     await waitForMediaViewerMedia(card, 'clip.webm?event=older');
 
     expect(resolvedContentIDs()).toEqual([
@@ -323,7 +323,7 @@ describe('AdvancedCameraCardViewerCarousel', () => {
     // `auto_play` covers the selected media, so the clip starts on its own.
     await card.events.waitForFirst('advanced-camera-card:media:play');
 
-    await clickNextPreviousMedia(card.card, 'right');
+    await clickNextPreviousMedia(card, 'right');
 
     // Leaving a clip playing behind the one on screen would have two videos
     // running at once, and the user hearing the one they cannot see.
