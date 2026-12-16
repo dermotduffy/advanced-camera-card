@@ -201,9 +201,7 @@ export class Camera<
       return;
     }
 
-    // `device_class` lives on state attributes (not the registry entry), so
-    // narrow by `device_id` + domain first and filter by device_class against
-    // `hass.states` second.
+    // `device_class` lives on state attributes, not on the registry entry.
     const doorbells = Object.values(hass.entities)
       .filter(
         (ent) =>
