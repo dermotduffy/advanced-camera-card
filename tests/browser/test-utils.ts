@@ -17,7 +17,7 @@ import { createLogAction } from '../../src/utils/action';
 import { isRecord, isTruthy } from '../../src/utils/basic';
 import { fireAdvancedCameraCardEvent } from '../../src/utils/fire-advanced-camera-card-event';
 import { Timer } from '../../src/utils/timer';
-import { clickElement, deepQuery, deepQueryAll, holdElement } from './dom';
+import { clickElement, deepQuery, deepQueryAll, holdElement, hoverElement } from './dom';
 import { FakeHASS, type FakeEntityOptions } from './fake-hass';
 import { createFixtureURL, SNAPSHOT_FIXTURE_FILENAME } from './fixtures';
 import { defineHAElementStubs } from './ha-element-stubs';
@@ -328,6 +328,36 @@ export const clickThumbnail = async (
   );
 
   await clickElement(thumbnail);
+};
+
+/**
+ * Hover a thumbnail and wait for its controls to slide into place, ready to be
+ * clicked.
+ */
+export const hoverThumbnail = async (
+  card: MountedCard,
+  index: number,
+): Promise<void> => {
+  const thumbnail = getThumbnails(card.card)[index];
+  if (!thumbnail) {
+    throw new Error(`There is no thumbnail at index ${index} to hover`);
+  }
+
+  await hoverElement(thumbnail);
+
+  // Wait for the controls to stop moving, so that a click on one lands the first
+  // time. Playwright retries a click on a moving control and scrolls the page as
+  // it does, after which WebKit may decide the pointer has left the thumbnail
+  // and re-hide the controls.
+  await card.waitForRender(() => {
+    const controls = deepQuery(thumbnail, '.controls');
+
+    // A CSS transform holds the controls out of place until they have finished
+    // sliding in.
+    return controls && new DOMMatrix(getComputedStyle(controls).transform).isIdentity
+      ? true
+      : null;
+  }, `the controls of thumbnail ${index} to slide into place`);
 };
 
 export const holdThumbnail = async (root: ParentNode, index: number): Promise<void> => {

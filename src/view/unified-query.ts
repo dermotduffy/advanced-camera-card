@@ -66,13 +66,13 @@ export interface DefaultQueryTarget {
 }
 
 interface UnifiedQueryOptions {
-  nodes?: QueryNode[];
+  nodes?: readonly QueryNode[];
   defaultFor?: DefaultQueryTarget | null;
   span?: QuerySpan | null;
 }
 
 export class UnifiedQuery {
-  private _nodes: QueryNode[];
+  private readonly _nodes: readonly QueryNode[];
 
   // The view and camera whose default media this query asks for, regardless of
   // its time range or number of results. Null for any other query (e.g. one that
@@ -80,7 +80,7 @@ export class UnifiedQuery {
   private readonly _defaultFor: DefaultQueryTarget | null;
 
   // The results the query returns, or null for all of them.
-  private _span: QuerySpan | null;
+  private readonly _span: QuerySpan | null;
 
   constructor(options?: UnifiedQueryOptions) {
     this._nodes = options?.nodes ? [...options.nodes] : [];
@@ -104,12 +104,7 @@ export class UnifiedQuery {
     return new UnifiedQuery({ nodes: this._nodes.map(transform), span: this._span });
   }
 
-  public addNode(node: QueryNode): this {
-    this._nodes.push(node);
-    return this;
-  }
-
-  public getNodes(): QueryNode[] {
+  public getNodes(): readonly QueryNode[] {
     return this._nodes;
   }
 

@@ -34,7 +34,7 @@ actually occurring.
 
 Extended Advanced Camera Card behavior supports a list of actions instead of a single
 action, all of which will be handled. See [an example of multiple
-actions](../../examples.md?id=multiple-actions).
+actions](../../examples.md?id=menu-icons).
 
 ## Card and view actions <!-- {docsify-ignore} -->
 

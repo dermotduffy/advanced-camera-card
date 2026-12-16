@@ -229,7 +229,7 @@ cameras:
 
 [](../common/y-key-warning.md ':include')
 
-See [media layout examples](../../examples.md?id=media-layout).
+See [layout examples](../../examples.md?id=layout-and-appearance).
 
 #### Layout **Visualizations**
 

@@ -165,7 +165,9 @@ live:
 > [!WARNING]
 > PTZ control precision is affected by latency at multiple points: the command round-trip to the camera, the camera's own response time, and the delay before movement is visible in the live stream. Additionally, cameras that only support relative movement may move in non-smooth discrete steps, while continuous movement cameras may overshoot the intended position before a stop command arrives.
 
-To configure the PTZ _actions_ taken for a particular camera, see [Camera PTZ Settings](./cameras/README.md?id=ptz).
+If Frigate shows PTZ controls for a Frigate camera, the card will show them too
+without any additional configuration. To configure the PTZ _actions_ taken for a
+particular camera, see [Camera PTZ Settings](./cameras/README.md?id=ptz).
 
 ### `thumbnails`
 

@@ -50,7 +50,7 @@ const isArray = <T>(value: T | readonly T[]): value is readonly T[] =>
  * @param value: A value (which may be an array).
  * @returns An array.
  */
-export const arrayify = <T>(value?: T | readonly T[]): readonly T[] => {
+export const arrayify = <T>(value?: T | readonly T[] | null): readonly T[] => {
   if (!value) {
     return [];
   }

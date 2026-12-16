@@ -2,7 +2,7 @@ import { assert, describe, expect, it } from 'vitest';
 
 import type { FrigateReview } from '../../../src/camera-manager/frigate/types';
 import type { CameraMediaReviewedFilter } from '../../../src/config/schema/cameras';
-import { clickElement, deepQuery, hoverElement } from '../../browser/dom';
+import { clickElement, deepQuery } from '../../browser/dom';
 import {
   createTestFrigateEvent,
   createTestFrigateReview,
@@ -15,6 +15,7 @@ import {
   clickThumbnail,
   createStillImageCameraConfig,
   getThumbnails,
+  hoverThumbnail,
   setMediaFilter,
   waitForThumbnails,
 } from '../../browser/test-utils';
@@ -93,7 +94,7 @@ describe('AdvancedCameraCardThumbnailFeature', () => {
 
     expect(deepQuery(card.card, 'advanced-camera-card-effect-check')).toBeNull();
 
-    await hoverElement(getThumbnails(card.card)[0]);
+    await hoverThumbnail(card, 0);
     await clickElement(getReviewControl(card));
 
     await card.waitForSelector('advanced-camera-card-effect-check');
@@ -108,7 +109,7 @@ describe('AdvancedCameraCardThumbnailFeature', () => {
       'advanced-camera-card-icon.info',
     );
     assert(info);
-    await hoverElement(getThumbnails(card.card)[0]);
+    await hoverThumbnail(card, 0);
     await clickElement(info);
 
     const control = await card.waitForRender(
@@ -128,7 +129,7 @@ describe('AdvancedCameraCardThumbnailFeature', () => {
 
     expect(getReviewControl(card).classList.contains('active')).toBe(false);
 
-    await hoverElement(getThumbnails(card.card)[0]);
+    await hoverThumbnail(card, 0);
     await clickElement(getReviewControl(card));
 
     await card.waitForRender(
@@ -179,7 +180,7 @@ describe('AdvancedCameraCardThumbnailFeature', () => {
       'advanced-camera-card-icon.info',
     );
     assert(info);
-    await hoverElement(getThumbnails(card.card)[0]);
+    await hoverThumbnail(card, 0);
     await clickElement(info);
 
     const star = await card.waitForRender(
@@ -212,7 +213,7 @@ describe('AdvancedCameraCardThumbnailFeature', () => {
     await setMediaFilter(card, 'Favorite', 'favorite');
     await waitForThumbnails(card, 2);
 
-    await hoverElement(getThumbnails(card.card)[0]);
+    await hoverThumbnail(card, 0);
     await clickElement(getFavoriteControls(card)[0]);
 
     await waitForThumbnails(card, 1);

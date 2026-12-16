@@ -105,11 +105,6 @@ export const clickElement = async (element: Element): Promise<void> =>
 export const hoverElement = async (element: Element): Promise<void> =>
   await userEvent.hover(element);
 
-export const waitForTransition = (element: Element): Promise<void> =>
-  new Promise<void>((resolve) =>
-    element.addEventListener('transitionend', () => resolve(), { once: true }),
-  );
-
 export const waitForFrame = async (): Promise<void> =>
   await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
