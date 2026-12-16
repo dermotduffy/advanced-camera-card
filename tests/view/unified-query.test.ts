@@ -64,68 +64,68 @@ describe('UnifiedQuery', () => {
       expect(query.hasNodes()).toBe(true);
     });
 
-    it('should copy the array of nodes it is given', () => {
+    it('should keep its nodes when the array it was given changes', () => {
       const nodes = [createEventQuery('front')];
       const query = new UnifiedQuery({ nodes });
 
-      query.addNode(createEventQuery('back'));
+      nodes.push(createEventQuery('back'));
 
-      expect(nodes).toHaveLength(1);
-    });
-
-    it('should add node', () => {
-      const query = new UnifiedQuery();
-      query.addNode(createEventQuery('front'));
-      expect(query.getMediaQueries()).toHaveLength(1);
+      expect(query.getNodes()).toEqual([createEventQuery('front')]);
     });
 
     it('should allow multiple nodes for same camera', () => {
-      const query = new UnifiedQuery();
-      query.addNode(createEventQuery('front'));
-      query.addNode(createReviewQuery('front'));
-      query.addNode(createRecordingQuery('front'));
+      const query = new UnifiedQuery({
+        nodes: [
+          createEventQuery('front'),
+          createReviewQuery('front'),
+          createRecordingQuery('front'),
+        ],
+      });
       expect(query.getMediaQueries()).toHaveLength(3);
     });
   });
 
   describe('lookup methods', () => {
     it('should get queries by folder', () => {
-      const query = new UnifiedQuery();
-      query.addNode(createEventQuery('front'));
-      query.addNode(createFolderQuery('clips'));
-      query.addNode(createFolderQuery('recordings'));
+      const query = new UnifiedQuery({
+        nodes: [
+          createEventQuery('front'),
+          createFolderQuery('clips'),
+          createFolderQuery('recordings'),
+        ],
+      });
 
       const clipsQueries = query.getFolderQueries('clips');
       expect(clipsQueries).toHaveLength(1);
     });
 
     it('should return true when a folder query matches the folder ID', () => {
-      const query = new UnifiedQuery();
-      query.addNode(createFolderQuery('clips'));
+      const query = new UnifiedQuery({ nodes: [createFolderQuery('clips')] });
 
       expect(query.hasFolderQueries('clips')).toBe(true);
     });
 
     it('should return false when no folder query matches the folder ID', () => {
-      const query = new UnifiedQuery();
-      query.addNode(createFolderQuery('clips'));
+      const query = new UnifiedQuery({ nodes: [createFolderQuery('clips')] });
 
       expect(query.hasFolderQueries('recordings')).toBe(false);
     });
 
     it('should return true when any folder query exists and no folder ID is given', () => {
-      const query = new UnifiedQuery();
-      query.addNode(createFolderQuery('clips'));
+      const query = new UnifiedQuery({ nodes: [createFolderQuery('clips')] });
 
       expect(query.hasFolderQueries()).toBe(true);
     });
 
     it('should get all media types', () => {
-      const query = new UnifiedQuery();
-      query.addNode(createEventQuery('front', { hasClip: true }));
-      query.addNode(createEventQuery('back', { hasSnapshot: true }));
-      query.addNode(createRecordingQuery('garage'));
-      query.addNode(createReviewQuery('office'));
+      const query = new UnifiedQuery({
+        nodes: [
+          createEventQuery('front', { hasClip: true }),
+          createEventQuery('back', { hasSnapshot: true }),
+          createRecordingQuery('garage'),
+          createReviewQuery('office'),
+        ],
+      });
 
       const types = query.getAllMediaTypes();
       expect(types.size).toBe(4);
@@ -136,9 +136,12 @@ describe('UnifiedQuery', () => {
     });
 
     it('should ignore non-media nodes in getAllMediaTypes', () => {
-      const query = new UnifiedQuery();
-      query.addNode(createEventQuery('front', { hasClip: true }));
-      query.addNode(createFolderQuery('clips'));
+      const query = new UnifiedQuery({
+        nodes: [
+          createEventQuery('front', { hasClip: true }),
+          createFolderQuery('clips'),
+        ],
+      });
 
       const types = query.getAllMediaTypes();
       expect(types.size).toBe(1);
@@ -146,11 +149,14 @@ describe('UnifiedQuery', () => {
     });
 
     it('should ignore unhandled media types in getAllMediaTypes', () => {
-      const query = new UnifiedQuery();
-      query.addNode({
-        source: QuerySource.Camera,
-        type: QueryType.RecordingSegments,
-        cameraIDs: new Set(['camera1']),
+      const query = new UnifiedQuery({
+        nodes: [
+          {
+            source: QuerySource.Camera,
+            type: QueryType.RecordingSegments,
+            cameraIDs: new Set(['camera1']),
+          },
+        ],
       });
 
       const types = query.getAllMediaTypes();
@@ -158,26 +164,25 @@ describe('UnifiedQuery', () => {
     });
 
     it('should filter media queries by camera ID', () => {
-      const query = new UnifiedQuery();
-      query.addNode(createEventQuery('front'));
-      query.addNode(createEventQuery('back'));
+      const query = new UnifiedQuery({
+        nodes: [createEventQuery('front'), createEventQuery('back')],
+      });
 
       expect(query.getMediaQueries({ cameraID: 'front' })).toHaveLength(1);
       expect(query.getMediaQueries({ cameraID: 'garage' })).toHaveLength(0);
     });
 
     it('should filter media queries by type', () => {
-      const query = new UnifiedQuery();
-      query.addNode(createEventQuery('front'));
-      query.addNode(createRecordingQuery('front'));
+      const query = new UnifiedQuery({
+        nodes: [createEventQuery('front'), createRecordingQuery('front')],
+      });
 
       expect(query.getMediaQueries({ type: QueryType.Event })).toHaveLength(1);
       expect(query.getMediaQueries({ type: QueryType.Recording })).toHaveLength(1);
     });
 
     it('should check hasMediaQueriesOfType', () => {
-      const query = new UnifiedQuery();
-      query.addNode(createEventQuery('front'));
+      const query = new UnifiedQuery({ nodes: [createEventQuery('front')] });
 
       expect(query.hasMediaQueriesOfType(QueryType.Event)).toBe(true);
       expect(query.hasMediaQueriesOfType(QueryType.Review)).toBe(false);
@@ -245,10 +250,13 @@ describe('UnifiedQuery', () => {
 
   describe('camera operations', () => {
     it('should get all camera IDs', () => {
-      const query = new UnifiedQuery();
-      query.addNode(createEventQuery('front'));
-      query.addNode(createReviewQuery('back'));
-      query.addNode(createFolderQuery('clips'));
+      const query = new UnifiedQuery({
+        nodes: [
+          createEventQuery('front'),
+          createReviewQuery('back'),
+          createFolderQuery('clips'),
+        ],
+      });
 
       const cameraIDs = query.getAllCameraIDs();
       expect(cameraIDs.size).toBe(2);
@@ -259,13 +267,14 @@ describe('UnifiedQuery', () => {
 
   describe('clone', () => {
     it('should create deep clone', () => {
-      const query = new UnifiedQuery();
-      query.addNode(
-        createEventQuery('front', {
-          what: new Set(['person']),
-          where: new Set(['driveway']),
-        }),
-      );
+      const query = new UnifiedQuery({
+        nodes: [
+          createEventQuery('front', {
+            what: new Set(['person']),
+            where: new Set(['driveway']),
+          }),
+        ],
+      });
 
       const cloned = query.clone();
 
@@ -293,8 +302,7 @@ describe('UnifiedQuery', () => {
     });
 
     it('should clone path arrays', () => {
-      const query = new UnifiedQuery();
-      query.addNode(createFolderQuery('clips'));
+      const query = new UnifiedQuery({ nodes: [createFolderQuery('clips')] });
 
       const cloned = query.clone();
 
@@ -317,40 +325,43 @@ describe('UnifiedQuery', () => {
 
   describe('equality', () => {
     it('should return true for equal queries', () => {
-      const query1 = new UnifiedQuery();
-      query1.addNode(
-        createEventQuery('front', {
-          what: new Set(['person']),
-        }),
-      );
+      const query1 = new UnifiedQuery({
+        nodes: [
+          createEventQuery('front', {
+            what: new Set(['person']),
+          }),
+        ],
+      });
 
-      const query2 = new UnifiedQuery();
-      query2.addNode(
-        createEventQuery('front', {
-          what: new Set(['person']),
-        }),
-      );
+      const query2 = new UnifiedQuery({
+        nodes: [
+          createEventQuery('front', {
+            what: new Set(['person']),
+          }),
+        ],
+      });
 
       expect(query1.isEqual(query2)).toBe(true);
     });
 
     it('should return false for different node counts', () => {
-      const query1 = new UnifiedQuery();
-      query1.addNode(createEventQuery('front'));
+      const query1 = new UnifiedQuery({ nodes: [createEventQuery('front')] });
 
-      const query2 = new UnifiedQuery();
-      query2.addNode(createEventQuery('front'));
-      query2.addNode(createEventQuery('back'));
+      const query2 = new UnifiedQuery({
+        nodes: [createEventQuery('front'), createEventQuery('back')],
+      });
 
       expect(query1.isEqual(query2)).toBe(false);
     });
 
     it('should return false for different node values', () => {
-      const query1 = new UnifiedQuery();
-      query1.addNode(createEventQuery('front', { hasClip: true }));
+      const query1 = new UnifiedQuery({
+        nodes: [createEventQuery('front', { hasClip: true })],
+      });
 
-      const query2 = new UnifiedQuery();
-      query2.addNode(createEventQuery('front', { hasClip: false }));
+      const query2 = new UnifiedQuery({
+        nodes: [createEventQuery('front', { hasClip: false })],
+      });
 
       expect(query1.isEqual(query2)).toBe(false);
     });
@@ -382,19 +393,21 @@ describe('UnifiedQuery', () => {
     });
 
     it('should handle Set comparison correctly', () => {
-      const query1 = new UnifiedQuery();
-      query1.addNode(
-        createEventQuery('front', {
-          what: new Set(['person', 'car']),
-        }),
-      );
+      const query1 = new UnifiedQuery({
+        nodes: [
+          createEventQuery('front', {
+            what: new Set(['person', 'car']),
+          }),
+        ],
+      });
 
-      const query2 = new UnifiedQuery();
-      query2.addNode(
-        createEventQuery('front', {
-          what: new Set(['car', 'person']), // Same values, different order
-        }),
-      );
+      const query2 = new UnifiedQuery({
+        nodes: [
+          createEventQuery('front', {
+            what: new Set(['car', 'person']), // Same values, different order
+          }),
+        ],
+      });
 
       expect(query1.isEqual(query2)).toBe(true);
     });
@@ -402,11 +415,9 @@ describe('UnifiedQuery', () => {
 
   describe('isSupersetOf', () => {
     it('should return true for identical queries', () => {
-      const query1 = new UnifiedQuery();
-      query1.addNode(createEventQuery('front'));
+      const query1 = new UnifiedQuery({ nodes: [createEventQuery('front')] });
 
-      const query2 = new UnifiedQuery();
-      query2.addNode(createEventQuery('front'));
+      const query2 = new UnifiedQuery({ nodes: [createEventQuery('front')] });
 
       expect(query1.isSupersetOf(query2)).toBe(true);
     });
@@ -483,80 +494,79 @@ describe('UnifiedQuery', () => {
     });
 
     it('should return true when superset contains all nodes', () => {
-      const superset = new UnifiedQuery();
-      superset.addNode(createEventQuery('front'));
-      superset.addNode(createEventQuery('back'));
+      const superset = new UnifiedQuery({
+        nodes: [createEventQuery('front'), createEventQuery('back')],
+      });
 
-      const subset = new UnifiedQuery();
-      subset.addNode(createEventQuery('front'));
+      const subset = new UnifiedQuery({ nodes: [createEventQuery('front')] });
 
       expect(superset.isSupersetOf(subset)).toBe(true);
     });
 
     it('should return false when target has node not in source', () => {
-      const query1 = new UnifiedQuery();
-      query1.addNode(createEventQuery('front'));
+      const query1 = new UnifiedQuery({ nodes: [createEventQuery('front')] });
 
-      const query2 = new UnifiedQuery();
-      query2.addNode(createEventQuery('front'));
-      query2.addNode(createEventQuery('back'));
+      const query2 = new UnifiedQuery({
+        nodes: [createEventQuery('front'), createEventQuery('back')],
+      });
 
       expect(query1.isSupersetOf(query2)).toBe(false);
     });
 
     it('should return true when time range is wider', () => {
-      const superset = new UnifiedQuery();
-      superset.addNode(
-        createEventQuery('front', {
-          start: new Date('2024-01-01'),
-          end: new Date('2024-01-31'),
-        }),
-      );
+      const superset = new UnifiedQuery({
+        nodes: [
+          createEventQuery('front', {
+            start: new Date('2024-01-01'),
+            end: new Date('2024-01-31'),
+          }),
+        ],
+      });
 
-      const subset = new UnifiedQuery();
-      subset.addNode(
-        createEventQuery('front', {
-          start: new Date('2024-01-10'),
-          end: new Date('2024-01-20'),
-        }),
-      );
+      const subset = new UnifiedQuery({
+        nodes: [
+          createEventQuery('front', {
+            start: new Date('2024-01-10'),
+            end: new Date('2024-01-20'),
+          }),
+        ],
+      });
 
       expect(superset.isSupersetOf(subset)).toBe(true);
     });
 
     it('should return false when superset time range is narrower', () => {
-      const narrower = new UnifiedQuery();
-      narrower.addNode(
-        createEventQuery('front', {
-          start: new Date('2024-01-10'),
-          end: new Date('2024-01-20'),
-        }),
-      );
+      const narrower = new UnifiedQuery({
+        nodes: [
+          createEventQuery('front', {
+            start: new Date('2024-01-10'),
+            end: new Date('2024-01-20'),
+          }),
+        ],
+      });
 
-      const wider = new UnifiedQuery();
-      wider.addNode(
-        createEventQuery('front', {
-          start: new Date('2024-01-01'),
-          end: new Date('2024-01-31'),
-        }),
-      );
+      const wider = new UnifiedQuery({
+        nodes: [
+          createEventQuery('front', {
+            start: new Date('2024-01-01'),
+            end: new Date('2024-01-31'),
+          }),
+        ],
+      });
 
       expect(narrower.isSupersetOf(wider)).toBe(false);
     });
 
     it('should handle null times correctly', () => {
-      const query1 = new UnifiedQuery();
-      query1.addNode(createEventQuery('front'));
+      const query1 = new UnifiedQuery({ nodes: [createEventQuery('front')] });
 
-      const query2 = new UnifiedQuery();
-      query2.addNode(createEventQuery('front'));
+      const query2 = new UnifiedQuery({ nodes: [createEventQuery('front')] });
 
       expect(query1.isSupersetOf(query2)).toBe(true);
     });
 
     it('should return true for empty target query', () => {
-      const superset = new UnifiedQuery();
-      superset.addNode(createEventQuery('front'));
+      const superset = new UnifiedQuery({ nodes: [createEventQuery('front')] });
 
       const empty = new UnifiedQuery();
 
@@ -564,16 +574,13 @@ describe('UnifiedQuery', () => {
     });
 
     it('should support folder nodes', () => {
-      const superset = new UnifiedQuery();
-      superset.addNode(createFolderQuery('f1'));
+      const superset = new UnifiedQuery({ nodes: [createFolderQuery('f1')] });
 
-      const subset = new UnifiedQuery();
-      subset.addNode(createFolderQuery('f1'));
+      const subset = new UnifiedQuery({ nodes: [createFolderQuery('f1')] });
 
       expect(superset.isSupersetOf(subset)).toBe(true);
 
-      const nonSubset = new UnifiedQuery();
-      nonSubset.addNode(createFolderQuery('f2'));
+      const nonSubset = new UnifiedQuery({ nodes: [createFolderQuery('f2')] });
       expect(superset.isSupersetOf(nonSubset)).toBe(false);
     });
 

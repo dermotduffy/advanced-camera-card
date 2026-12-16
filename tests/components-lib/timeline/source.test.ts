@@ -118,14 +118,12 @@ const createTestCameraManager = (): CameraManager => {
 
 describe('TimelineDataSource', () => {
   // Create camera-based query with events for two cameras
-  const cameraEventsQuery = new UnifiedQuery();
   const eventQuery1: EventQuery = {
     source: QuerySource.Camera,
     type: QueryType.Event,
     cameraIDs: new Set(['camera-1']),
     hasClip: true,
   };
-  cameraEventsQuery.addNode(eventQuery1);
 
   const eventQuery2: EventQuery = {
     source: QuerySource.Camera,
@@ -133,26 +131,24 @@ describe('TimelineDataSource', () => {
     cameraIDs: new Set(['camera-2']),
     hasSnapshot: true,
   };
-  cameraEventsQuery.addNode(eventQuery2);
+  const cameraEventsQuery = new UnifiedQuery({ nodes: [eventQuery1, eventQuery2] });
 
   // Create camera-based query with reviews for one camera
-  const reviewQuery = new UnifiedQuery();
   const reviewQueryNode: ReviewQuery = {
     source: QuerySource.Camera,
     type: QueryType.Review,
     cameraIDs: new Set(['camera-1']),
   };
-  reviewQuery.addNode(reviewQueryNode);
+  const reviewQuery = new UnifiedQuery({ nodes: [reviewQueryNode] });
 
   // Create folder-based query
-  const folderQuery = new UnifiedQuery();
   const folderPath: FolderPathLevel[] = [{}];
   const folderQueryNode: FolderQuery = {
     source: QuerySource.Folder,
     folder: folder,
     path: folderPath,
   };
-  folderQuery.addNode(folderQueryNode);
+  const folderQuery = new UnifiedQuery({ nodes: [folderQueryNode] });
 
   // Helper to create a TimelineDataSource with a shape query
   const createSource = (
@@ -232,12 +228,9 @@ describe('TimelineDataSource', () => {
 
     it('should use folder id if folder has no title', () => {
       const folder = createFolder({ id: 'folder-1' });
-      const testQuery = new UnifiedQuery();
       const folderPath: FolderPathLevel[] = [{}];
-      testQuery.addNode({
-        source: QuerySource.Folder,
-        folder: folder,
-        path: folderPath,
+      const testQuery = new UnifiedQuery({
+        nodes: [{ source: QuerySource.Folder, folder: folder, path: folderPath }],
       });
 
       const source = createSource(
@@ -1202,14 +1195,13 @@ describe('TimelineDataSource', () => {
       const cameraManager = createTestCameraManager();
       vi.mocked(cameraManager.executeMediaQueries).mockResolvedValue([]);
 
-      const clipsQuery = new UnifiedQuery();
       const queryNode: EventQuery = {
         source: QuerySource.Camera,
         type: QueryType.Event,
         cameraIDs: new Set(['camera-1']),
         hasClip: true,
       };
-      clipsQuery.addNode(queryNode);
+      const clipsQuery = new UnifiedQuery({ nodes: [queryNode] });
 
       const source = createSource(
         cameraManager,
@@ -1235,14 +1227,13 @@ describe('TimelineDataSource', () => {
       const cameraManager = createTestCameraManager();
       vi.mocked(cameraManager.executeMediaQueries).mockResolvedValue([]);
 
-      const snapshotsQuery = new UnifiedQuery();
       const queryNode: EventQuery = {
         source: QuerySource.Camera,
         type: QueryType.Event,
         cameraIDs: new Set(['camera-1']),
         hasSnapshot: true,
       };
-      snapshotsQuery.addNode(queryNode);
+      const snapshotsQuery = new UnifiedQuery({ nodes: [queryNode] });
 
       const source = createSource(
         cameraManager,
