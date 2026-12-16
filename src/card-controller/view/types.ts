@@ -62,8 +62,14 @@ export interface NewQueryViewFactoryOptions extends ViewFactoryOptions {
 
 // The kind of query to run again after a failure.
 export type QueryRetry =
+  // Run the query the view already has again, with the same options.
   | { type: 'existing'; queryExecutorOptions?: QueryExecutorOptions }
-  | { type: 'extend'; direction: QueryExtendDirection };
+
+  // Fetch the next media beyond the results shown, in the same direction.
+  | { type: 'extend'; direction: QueryExtendDirection }
+
+  // Rebuild the view's default query for the cameras that are ready now.
+  | { type: 'new' };
 
 export interface ViewManagerEpoch {
   manager: ViewManagerInterface;

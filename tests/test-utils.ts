@@ -600,9 +600,7 @@ export const createCardAPI = (): CardController => {
   api.getTemplateManager.mockReturnValue(mock<TemplateManager>());
   api.getCameraTriggersManager.mockReturnValue(mock<CameraTriggersManager>());
   api.getViewItemManager.mockReturnValue(mock<ViewItemManager>());
-  const viewManager = mock<ViewManager>();
-  vi.mocked(viewManager.handleCameraLifecycleChange).mockResolvedValue();
-  api.getViewManager.mockReturnValue(viewManager);
+  api.getViewManager.mockReturnValue(mock<ViewManager>());
 
   return api;
 };

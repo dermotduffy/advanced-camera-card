@@ -35,7 +35,7 @@ describe('ViewQueryExecutor', () => {
       });
 
       const options = { allowCached: true };
-      const modifiers = await viewQueryExecutor.getQueryModifiers(view, options);
+      const modifiers = await viewQueryExecutor.getQueryModifiers(view.query, options);
 
       applyViewModifiers(view, modifiers);
 
@@ -50,7 +50,7 @@ describe('ViewQueryExecutor', () => {
       const view = createView();
 
       const options = {};
-      const modifiers = await viewQueryExecutor.getQueryModifiers(view, options);
+      const modifiers = await viewQueryExecutor.getQueryModifiers(view.query, options);
 
       expect(modifiers).toBeNull();
 
@@ -69,7 +69,7 @@ describe('ViewQueryExecutor', () => {
           query: new UnifiedQuery({ nodes: [createEventQuery('camera.office')] }),
         });
 
-        await new ViewQueryExecutor(api).getQueryModifiers(view, { allowCached });
+        await new ViewQueryExecutor(api).getQueryModifiers(view.query, { allowCached });
 
         expect(api.getCameraManager().executeMediaQueries).toHaveBeenCalledWith(
           expect.anything(),
@@ -85,7 +85,7 @@ describe('ViewQueryExecutor', () => {
       const query = new UnifiedQuery();
       const view = createView({ query });
 
-      const modifiers = await viewQueryExecutor.getQueryModifiers(view, {
+      const modifiers = await viewQueryExecutor.getQueryModifiers(view.query, {
         rejectResults: () => true,
       });
 
@@ -119,7 +119,7 @@ describe('ViewQueryExecutor', () => {
         query,
       });
 
-      const modifiers = await viewQueryExecutor.getQueryModifiers(view, {
+      const modifiers = await viewQueryExecutor.getQueryModifiers(view.query, {
         selectResult: { id: 'test-id' },
       });
 
@@ -155,7 +155,7 @@ describe('ViewQueryExecutor', () => {
         query,
       });
 
-      const modifiers = await viewQueryExecutor.getQueryModifiers(view, {
+      const modifiers = await viewQueryExecutor.getQueryModifiers(view.query, {
         selectResult: { func: (item) => item.getID() === 'test-id' },
       });
 
@@ -192,7 +192,7 @@ describe('ViewQueryExecutor', () => {
         query,
       });
 
-      const modifiers = await viewQueryExecutor.getQueryModifiers(view, {
+      const modifiers = await viewQueryExecutor.getQueryModifiers(view.query, {
         selectResult: { time: { time: now } },
       });
 
@@ -231,7 +231,7 @@ describe('ViewQueryExecutor', () => {
 
       applyViewModifiers(
         view,
-        await new ViewQueryExecutor(api).getQueryModifiers(view, { selectResult }),
+        await new ViewQueryExecutor(api).getQueryModifiers(view.query, { selectResult }),
       );
       return view.queryResults?.getSelectedResult()?.getID();
     };

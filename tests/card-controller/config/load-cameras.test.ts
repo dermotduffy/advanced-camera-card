@@ -156,7 +156,7 @@ describe('setCamerasFromConfig', () => {
     vi.mocked(
       api.getCameraTriggersManager().handleCameraLifecycleChange,
     ).mockResolvedValue(true);
-    vi.mocked(api.getViewManager().handleCameraLifecycleChange).mockResolvedValue();
+    vi.mocked(api.getViewManager().requestDefaultQueryRebuild).mockResolvedValue();
 
     await setCamerasFromConfig(api);
 
@@ -170,7 +170,7 @@ describe('setCamerasFromConfig', () => {
     expect(
       api.getCameraTriggersManager().handleCameraLifecycleChange,
     ).toHaveBeenCalledWith('one');
-    expect(api.getViewManager().handleCameraLifecycleChange).toHaveBeenCalled();
+    expect(api.getViewManager().requestDefaultQueryRebuild).toHaveBeenCalled();
   });
 
   it('should update the card but not handle readiness for non-ready states', async () => {
@@ -193,7 +193,7 @@ describe('setCamerasFromConfig', () => {
     expect(
       api.getCameraTriggersManager().handleCameraLifecycleChange,
     ).not.toHaveBeenCalled();
-    expect(api.getViewManager().handleCameraLifecycleChange).not.toHaveBeenCalled();
+    expect(api.getViewManager().requestDefaultQueryRebuild).not.toHaveBeenCalled();
   });
 
   it('should contain a callback failure without rejecting', async () => {
@@ -207,7 +207,7 @@ describe('setCamerasFromConfig', () => {
     vi.mocked(
       api.getCameraTriggersManager().handleCameraLifecycleChange,
     ).mockRejectedValue(new Error('callback failed'));
-    vi.mocked(api.getViewManager().handleCameraLifecycleChange).mockRejectedValue(
+    vi.mocked(api.getViewManager().requestDefaultQueryRebuild).mockRejectedValue(
       new Error('callback failed'),
     );
 

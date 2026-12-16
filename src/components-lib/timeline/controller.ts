@@ -670,7 +670,20 @@ export class TimelineController {
     query: UnifiedQuery,
     window: TimelineWindow,
   ): UnifiedQuery {
-    return UnifiedQueryTransformer.rebuildQuery(query, getTimelineQueryRange(window));
+    const windowedQuery = UnifiedQueryTransformer.rebuildQuery(
+      query,
+      getTimelineQueryRange(window),
+    );
+
+    if (this._mini) {
+      return windowedQuery;
+    }
+
+    // Moving the window changes only the time range, not which media the query
+    // asks for, so the card may still rebuild the query to include cameras
+    // added later (e.g. slow-to-initialize cameras) -- as such, persist the
+    // 'defaultFor'.
+    return windowedQuery.clone({ defaultFor: query.getDefaultFor() });
   }
 
   private _timelineRangeChangedHandler = async (properties: {
@@ -701,6 +714,11 @@ export class TimelineController {
     const query = this._applyWindowToQuery(view.query, properties);
 
     if (this._alreadyHasAcceptableMediaQuery(query)) {
+      const manager = this._viewManagerEpoch?.manager;
+
+      if (properties.byUser && manager?.getView()?.context?.timeline?.window) {
+        manager.setViewWithMergedContext(this._getTimelineContext());
+      }
       return;
     }
 
@@ -983,7 +1001,11 @@ export class TimelineController {
       return null;
     }
 
-    const defaultWindow = this._getDefaultStartEnd();
+    // Open on the view's window, as the user may have moved the timeline before
+    // the card recreated it (e.g. to add a camera).
+    const initialWindow =
+      this._viewManagerEpoch?.manager.getView()?.context?.timeline?.window ??
+      this._getDefaultStartEnd();
     const stack = this._timelineConfig.style === 'stack';
     // Configuration for the Timeline, see:
     // https://visjs.github.io/vis-timeline/docs/timeline/#Configuration_Options
@@ -1020,8 +1042,8 @@ export class TimelineController {
       },
       selectable: true,
       stack: stack,
-      start: defaultWindow.start,
-      end: defaultWindow.end,
+      start: initialWindow.start,
+      end: initialWindow.end,
       groupHeightMode: 'auto',
       tooltip: {
         followMouse: true,

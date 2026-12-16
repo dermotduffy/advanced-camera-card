@@ -58,39 +58,42 @@ export const createExtendedSpan = (
       // e.g. the newest 50 results plus 20 newer ones are the newest 70.
       { ...span, before: span.before + count };
 
-// The view and camera the card derived a query for (camera is null for a query
-// derived for no single camera).
-export interface QueryOrigin {
+// The view and camera that a query is the default for, with a null camera when
+// the query covers no single camera (e.g. in a grid, or with only a folder).
+export interface DefaultQueryTarget {
   view: AdvancedCameraCardView;
   camera: string | null;
 }
 
 interface UnifiedQueryOptions {
   nodes?: QueryNode[];
-  origin?: QueryOrigin | null;
+  defaultFor?: DefaultQueryTarget | null;
   span?: QuerySpan | null;
 }
 
 export class UnifiedQuery {
   private _nodes: QueryNode[];
-  // Null for a query the card did not derive itself (e.g. one the user chose).
-  private _origin: QueryOrigin | null;
+
+  // The view and camera whose default media this query asks for, regardless of
+  // its time range or number of results. Null for any other query (e.g. one that
+  // the user filtered).
+  private readonly _defaultFor: DefaultQueryTarget | null;
 
   // The results the query returns, or null for all of them.
   private _span: QuerySpan | null;
 
   constructor(options?: UnifiedQueryOptions) {
     this._nodes = options?.nodes ? [...options.nodes] : [];
-    this._origin = options?.origin ?? null;
+    this._defaultFor = options?.defaultFor ?? null;
     this._span = options?.span ?? null;
   }
 
-  public getOrigin(): QueryOrigin | null {
-    return this._origin;
+  public getDefaultFor(): DefaultQueryTarget | null {
+    return this._defaultFor;
   }
 
-  public setOrigin(origin: QueryOrigin): void {
-    this._origin = origin;
+  public isDefaultFor(target: DefaultQueryTarget): boolean {
+    return isEqual(this._defaultFor, target);
   }
 
   public getSpan(): QuerySpan | null {
@@ -181,15 +184,15 @@ export class UnifiedQuery {
     return types;
   }
 
-  public clone(): UnifiedQuery {
-    return this.cloneWithSpan(this._span);
-  }
-
-  public cloneWithSpan(span: QuerySpan | null): UnifiedQuery {
+  /**
+   * Clone the query, replacing any of the options given.
+   */
+  public clone(options?: Omit<UnifiedQueryOptions, 'nodes'>): UnifiedQuery {
     return new UnifiedQuery({
       nodes: cloneDeep(this._nodes),
-      origin: this._origin,
-      span,
+      defaultFor: this._defaultFor,
+      span: this._span,
+      ...options,
     });
   }
 

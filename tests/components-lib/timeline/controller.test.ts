@@ -34,6 +34,7 @@ import { QueryResults } from '../../../src/view/query-results';
 import {
   createLastSpan,
   UnifiedQuery,
+  type DefaultQueryTarget,
   type QuerySpan,
 } from '../../../src/view/unified-query';
 import { createCameraManager, createStore } from '../../camera-manager/test-utils';
@@ -79,7 +80,7 @@ interface TestHarness {
   controllerOptions: TimelineControllerOptions;
   timeline: ExtendedTimeline;
   manager: ViewManagerInterface;
-  trigger: (event: string, ...args: unknown[]) => void;
+  trigger: (event: string, ...args: unknown[]) => unknown;
 }
 
 const createHarness = async (options?: {
@@ -89,10 +90,12 @@ const createHarness = async (options?: {
   style?: 'ribbon' | 'stack';
   span?: QuerySpan;
   loading?: boolean;
+  window?: TimelineWindow;
+  defaultFor?: DefaultQueryTarget;
 }): Promise<TestHarness> => {
   stubMatchMedia().mockReturnValue({ matches: true });
 
-  const handlers = new Map<string, (...args: unknown[]) => void>();
+  const handlers = new Map<string, (...args: unknown[]) => unknown>();
   const selection: string[] = [];
 
   const timeline = mock<ExtendedTimeline>();
@@ -120,6 +123,7 @@ const createHarness = async (options?: {
 
   const query = new UnifiedQuery({
     nodes: [createReviewQuery(CAMERA_ID)],
+    defaultFor: options?.defaultFor,
     span: options?.span,
   });
 
@@ -146,7 +150,10 @@ const createHarness = async (options?: {
         results: options?.media ?? [],
         selectedIndex: 0,
       }),
-      ...(options?.loading && { context: { loading: { query: 1 } } }),
+      context: {
+        ...(options?.loading && { loading: { query: 1 } }),
+        ...(options?.window && { timeline: { window: options.window } }),
+      },
     }),
   );
   await controller.setView(mock<ViewManagerEpoch>({ manager: manager }));
@@ -157,9 +164,8 @@ const createHarness = async (options?: {
     controllerOptions,
     timeline,
     manager,
-    trigger: (event: string, ...args: unknown[]): void => {
-      handlers.get(event)?.(...args);
-    },
+    trigger: (event: string, ...args: unknown[]): unknown =>
+      handlers.get(event)?.(...args),
   };
 };
 
@@ -527,21 +533,108 @@ describe('TimelineController', () => {
     });
   });
 
-  it("should fetch the media of a window the user pans to even when the view's query has a span", async () => {
-    const harness = await createHarness({ span: createLastSpan(50) });
+  describe('should handle the window changing', () => {
+    const newWindow: TimelineWindow = {
+      start: add(WINDOW.start, { minutes: -10 }),
+      end: add(WINDOW.end, { minutes: -10 }),
+    };
 
-    // The view's results are recent enough to reuse.
-    vi.mocked(harness.cameraManager.areMediaQueriesResultsFresh).mockReturnValue(true);
-    expect(harness.manager.setViewByParametersWithExistingQuery).not.toHaveBeenCalled();
+    it("should fetch the media of a window the user pans to even when the view's query has a span", async () => {
+      const harness = await createHarness({ span: createLastSpan(50) });
 
-    harness.trigger('rangechanged', {
-      ...WINDOW,
-      byUser: true,
-      event: new Event('pointerup'),
+      // The view's results are recent enough to reuse.
+      vi.mocked(harness.cameraManager.areMediaQueriesResultsFresh).mockReturnValue(true);
+      expect(
+        harness.manager.setViewByParametersWithExistingQuery,
+      ).not.toHaveBeenCalled();
+
+      harness.trigger('rangechanged', {
+        ...WINDOW,
+        byUser: true,
+        event: new Event('pointerup'),
+      });
+
+      await vi.waitFor(() =>
+        expect(harness.manager.setViewByParametersWithExistingQuery).toHaveBeenCalled(),
+      );
     });
 
-    await vi.waitFor(() =>
-      expect(harness.manager.setViewByParametersWithExistingQuery).toHaveBeenCalled(),
+    describe('when the view already has the media', () => {
+      const createHarnessWithMedia = async (
+        options?: Parameters<typeof createHarness>[0],
+      ): Promise<TestHarness> => {
+        const harness = await createHarness(options);
+        vi.mocked(harness.cameraManager.areMediaQueriesResultsFresh).mockReturnValue(
+          true,
+        );
+        return harness;
+      };
+
+      it("should update only the view's window when the user moves the timeline", async () => {
+        const harness = await createHarnessWithMedia({ window: WINDOW });
+        vi.mocked(harness.timeline.getWindow).mockReturnValue(newWindow);
+
+        await harness.trigger('rangechanged', { ...newWindow, byUser: true });
+
+        expect(harness.manager.setViewWithMergedContext).toHaveBeenCalledWith({
+          timeline: { window: newWindow },
+        });
+        expect(
+          harness.manager.setViewByParametersWithExistingQuery,
+        ).not.toHaveBeenCalled();
+      });
+
+      it("should not change the view's window when the user did not move the timeline", async () => {
+        const harness = await createHarnessWithMedia({ mini: false, window: WINDOW });
+
+        await harness.trigger('rangechanged', { ...newWindow, byUser: false });
+
+        expect(harness.manager.setViewWithMergedContext).not.toHaveBeenCalled();
+      });
+
+      it("should not set the view's window when the user moves the timeline but the view has no window", async () => {
+        const harness = await createHarnessWithMedia();
+
+        await harness.trigger('rangechanged', { ...newWindow, byUser: true });
+
+        expect(harness.manager.setViewWithMergedContext).not.toHaveBeenCalled();
+      });
+    });
+
+    describe("when the view's query is the default", () => {
+      const defaultFor: DefaultQueryTarget = { view: 'timeline', camera: CAMERA_ID };
+
+      it.each([
+        ['should keep it the default in a timeline view', false, true],
+        ['should not keep it the default in a mini timeline', true, false],
+      ])('%s', async (_name, mini, expected) => {
+        const harness = await createHarness({ mini, defaultFor });
+
+        await harness.trigger('rangechanged', { ...newWindow, byUser: true });
+
+        const query = vi.mocked(harness.manager.setViewByParametersWithExistingQuery)
+          .mock.lastCall?.[0]?.params?.query;
+        assert(query);
+        expect(query.isDefaultFor(defaultFor)).toBe(expected);
+      });
+    });
+  });
+
+  it("should show the view's window when the timeline is recreated", async () => {
+    const window: TimelineWindow = {
+      start: add(WINDOW.start, { days: -3 }),
+      end: add(WINDOW.end, { days: -3 }),
+    };
+    const harness = await createHarness({ window });
+
+    harness.controller.setOptions({
+      ...harness.controllerOptions,
+      cameraManagerEpoch: { manager: createCameraManager() },
+    });
+    harness.controller.setTimelineElement(document.createElement('div'));
+
+    expect(timelineConstructor.mock.lastCall?.at(-1)).toEqual(
+      expect.objectContaining(window),
     );
   });
 

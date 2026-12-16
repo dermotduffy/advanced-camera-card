@@ -2268,19 +2268,4 @@ describe('CameraManager', () => {
 
     expect(manager.getStore().getCameraCount()).toBe(0);
   });
-
-  it('should not remove its cameras synchronously on destroy', async () => {
-    const api = createCardAPI();
-    const engine = mock<CameraManagerEngine>();
-    vi.mocked(api.getHASSManager().getHASS).mockReturnValue(createHASS());
-    const manager = await createCameraManager(api, engine);
-
-    const destroyed = manager.destroy();
-
-    expect(manager.getStore().getCameraCount()).toBe(1);
-
-    await destroyed;
-
-    expect(manager.getStore().getCameraCount()).toBe(0);
-  });
 });

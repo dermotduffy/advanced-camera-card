@@ -2,6 +2,7 @@ import { MEDIA_CHUNK_SIZE_DEFAULT } from '../../const';
 import { findBestMediaTimeIndex } from '../../utils/find-best-media-time-index';
 import { QueryResults } from '../../view/query-results';
 import type { QueryExtendDirection } from '../../view/types';
+import type { UnifiedQuery } from '../../view/unified-query';
 import { UnifiedQueryRunner } from '../../view/unified-query-runner';
 import type { View } from '../../view/view';
 import type { CardViewAPI } from '../types';
@@ -22,10 +23,10 @@ export class ViewQueryExecutor {
   }
 
   public async getQueryModifiers(
-    view: View,
+    query: UnifiedQuery | null,
     queryExecutorOptions?: QueryExecutorOptions,
   ): Promise<ViewModifier[] | null> {
-    if (!view.query) {
+    if (!query) {
       return null;
     }
 
@@ -35,7 +36,7 @@ export class ViewQueryExecutor {
       this._api.getConditionStateManager(),
     );
 
-    const items = await runner.execute(view.query, {
+    const items = await runner.execute(query, {
       allowCached: queryExecutorOptions?.allowCached,
     });
 
@@ -45,7 +46,7 @@ export class ViewQueryExecutor {
     // sort key, as the newest result may be far from the key. However,
     // `_applyResultSelection` below may still select the result at the
     // reference.
-    const span = view.query.getSpan();
+    const span = query.getSpan();
     if (span && span.reference !== 'last') {
       results.resetSelectedResult();
     }

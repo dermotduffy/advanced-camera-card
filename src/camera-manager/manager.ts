@@ -12,13 +12,12 @@ import type {
   PTZPanTiltAction,
 } from '../config/schema/actions/custom/ptz.js';
 import type { Rotation } from '../config/schema/cameras.js';
-import { MEDIA_CHUNK_SIZE_DEFAULT } from '../const.js';
+import type { Limited } from '../query-source.js';
 import type { Endpoint } from '../types.js';
 import { arrayify, errorToConsole, isTruthy, setify } from '../utils/basic.js';
 import { Generation } from '../utils/concurrency/generation.js';
 import { log } from '../utils/debug.js';
-import { ViewItemClassifier } from '../view/item-classifier.js';
-import type { ViewItem, ViewMedia } from '../view/item.js';
+import type { ViewMedia } from '../view/item.js';
 import type { ViewItemCapabilities } from '../view/types.js';
 import type { Camera } from './camera.js';
 import { Capabilities } from './capabilities.js';
@@ -118,11 +117,6 @@ export class QueryResultClassifier {
   ): queryResults is ReviewQueryResults {
     return queryResults?.type === QueryResultsType.Review;
   }
-}
-
-interface ExtendedMediaQueryResult<T extends MediaQuery> {
-  queries: T[];
-  results: ViewItem[];
 }
 
 interface SetCamerasOptions {
@@ -240,24 +234,15 @@ export class CameraManager {
       return;
     }
 
-    if (
-      (await this._commitInitializedCamera(camera, generation)) &&
-      this._generation.isCurrent(generation)
-    ) {
-      this._lifecycleCallback?.(camera.getID(), {
-        status: CameraLifecycleStatus.Ready,
-      });
-    }
+    await this._commitInitializedCamera(camera, generation);
   }
 
-  // Returns whether the camera became ready. A camera that could not initialize
-  // fully is still served; a camera that throws while subscribing is marked
-  // failed and left unsubscribed.
+  // The manager still serves a camera that could not initialize fully, but marks
+  // a camera that throws while subscribing as failed and leaves it unsubscribed.
   private async _commitInitializedCamera(
     camera: Camera,
     generation: number,
-  ): Promise<boolean> {
-    let ready = false;
+  ): Promise<void> {
     await this._storeCommits.add(() => {
       if (!this._generation.isCurrent(generation)) {
         return;
@@ -278,10 +263,7 @@ export class CameraManager {
         status: CameraLifecycleStatus.Ready,
       });
       this._triggerOrResolveCameraInitializationIssue(camera);
-      ready = true;
     });
-
-    return ready;
   }
 
   private _triggerOrResolveCameraInitializationIssue(camera: Camera): void {
@@ -566,7 +548,7 @@ export class CameraManager {
   }
 
   public async executeMediaQueries<T extends MediaQuery>(
-    queries: T[],
+    queries: Limited<T>[],
     engineOptions?: EngineOptions,
   ): Promise<ViewMedia[] | null> {
     return this._convertQueryResultsToMedia(
@@ -606,94 +588,6 @@ export class CameraManager {
     }
 
     return Array.from(groups.values());
-  }
-
-  public async extendMediaQueries<T extends MediaQuery>(
-    queries: T[],
-    results: ViewItem[],
-    direction: 'earlier' | 'later',
-    engineOptions?: EngineOptions,
-  ): Promise<ExtendedMediaQueryResult<T> | null> {
-    const hass = this._api.getHASSManager().getHASS();
-    if (!hass) {
-      return null;
-    }
-
-    const getTimeFromResults = (want: 'earliest' | 'latest'): Date | null => {
-      let output: Date | null = null;
-      for (const result of results) {
-        if (!ViewItemClassifier.isMedia(result)) {
-          continue;
-        }
-        const startTime = result.getStartTime();
-        if (
-          startTime &&
-          (!output ||
-            (want === 'earliest' && startTime < output) ||
-            (want === 'latest' && startTime > output))
-        ) {
-          output = startTime;
-        }
-      }
-      return output;
-    };
-
-    const chunkSize =
-      this._api.getConfigManager().getCardWideConfig()?.performance?.features
-        .media_chunk_size ?? MEDIA_CHUNK_SIZE_DEFAULT;
-
-    // The queries associated with the chunk to fetch.
-    const newChunkQueries: T[] = [];
-
-    // The re-constituted combined query.
-    const extendedQueries: T[] = [];
-
-    for (const query of queries) {
-      const newChunkQuery = { ...query };
-
-      /* v8 ignore else: the else path cannot be reached -- @preserve */
-      if (direction === 'later') {
-        const latestResult = getTimeFromResults('latest');
-        if (latestResult) {
-          newChunkQuery.start = latestResult;
-          delete newChunkQuery.end;
-        }
-      } else if (direction === 'earlier') {
-        const earliestResult = getTimeFromResults('earliest');
-        if (earliestResult) {
-          newChunkQuery.end = earliestResult;
-          delete newChunkQuery.start;
-        }
-      }
-      newChunkQuery.limit = chunkSize;
-
-      extendedQueries.push({
-        ...query,
-        limit: (query.limit ?? 0) + chunkSize,
-      });
-      newChunkQueries.push(newChunkQuery);
-    }
-
-    const newChunkMedia = this._convertQueryResultsToMedia(
-      await this._handleQuery(newChunkQueries, engineOptions),
-    );
-
-    if (!newChunkMedia.length) {
-      return null;
-    }
-
-    const outputMedia = sortItems(results.concat(newChunkMedia));
-
-    // If the media did not _ACTUALLY_ get longer, there is no new media despite
-    // the increased limit, so just return null.
-    if (outputMedia.length === results.length) {
-      return null;
-    }
-
-    return {
-      queries: extendedQueries,
-      results: outputMedia,
-    };
   }
 
   public async getMediaDownloadPath(media: ViewMedia): Promise<Endpoint | null> {

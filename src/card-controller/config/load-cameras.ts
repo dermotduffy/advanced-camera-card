@@ -61,7 +61,7 @@ export const setCamerasFromConfig = async (
           .catch(() => {});
         api
           .getViewManager()
-          .handleCameraLifecycleChange()
+          .requestDefaultQueryRebuild()
           .catch(() => {});
       }
       api.getCardElementManager().update();

@@ -206,7 +206,7 @@ describe('UnifiedQuery', () => {
         span: createLastSpan(50),
       });
 
-      const cloned = query.cloneWithSpan(createQuerySpan(referenceTime));
+      const cloned = query.clone({ span: createQuerySpan(referenceTime) });
 
       expect(cloned.getSpan()).toEqual(createQuerySpan(referenceTime));
       expect(cloned.getNodes()).toEqual(query.getNodes());
@@ -216,44 +216,63 @@ describe('UnifiedQuery', () => {
 
     it('should clone without a span', () => {
       expect(
-        new UnifiedQuery({ span: createLastSpan(50) }).cloneWithSpan(null).getSpan(),
+        new UnifiedQuery({ span: createLastSpan(50) }).clone({ span: null }).getSpan(),
       ).toBeNull();
     });
   });
 
-  describe('origin', () => {
-    const origin = { view: 'clips' as const, camera: 'camera.office' };
+  describe('default query target', () => {
+    const target = { view: 'clips' as const, camera: 'camera.office' };
 
-    it('should have no origin by default', () => {
-      expect(new UnifiedQuery().getOrigin()).toBeNull();
+    it('should not be a default query unless given a target', () => {
+      expect(new UnifiedQuery().isDefaultFor(target)).toBe(false);
     });
 
-    it('should take an origin on construction', () => {
-      expect(new UnifiedQuery({ origin }).getOrigin()).toEqual(origin);
+    it('should be the default query for the target given on construction', () => {
+      expect(new UnifiedQuery({ defaultFor: target }).isDefaultFor(target)).toBe(true);
     });
 
-    it('should set an origin', () => {
-      const query = new UnifiedQuery();
+    it('should not be the default query for another target', () => {
+      const query = new UnifiedQuery({ defaultFor: target });
 
-      query.setOrigin(origin);
-
-      expect(query.getOrigin()).toEqual(origin);
+      expect(query.isDefaultFor({ ...target, camera: 'camera.kitchen' })).toBe(false);
     });
 
-    it('should keep the origin when cloned', () => {
-      const query = new UnifiedQuery({ origin });
-
-      expect(query.clone().getOrigin()).toEqual(origin);
-      expect(query.cloneWithSpan(createLastSpan(50)).getOrigin()).toEqual(origin);
-    });
-
-    it('should lose the origin when its nodes are transformed', () => {
+    it('should be the default query for the target it is cloned with', () => {
       const query = new UnifiedQuery({
         nodes: [createEventQuery('camera.office')],
-        origin,
+        span: createLastSpan(50),
       });
 
-      expect(query.mapNodes((node) => node).getOrigin()).toBeNull();
+      const cloned = query.clone({ defaultFor: target });
+
+      expect(cloned.isDefaultFor(target)).toBe(true);
+      expect(cloned.isEqual(query)).toBe(true);
+      expect(query.isDefaultFor(target)).toBe(false);
+    });
+
+    it('should stay the default query when cloned', () => {
+      const query = new UnifiedQuery({ defaultFor: target });
+
+      expect(query.clone().isDefaultFor(target)).toBe(true);
+      expect(query.clone({ span: createLastSpan(50) }).isDefaultFor(target)).toBe(true);
+    });
+
+    it('should no longer be the default query when its nodes are transformed', () => {
+      const query = new UnifiedQuery({
+        nodes: [createEventQuery('camera.office')],
+        defaultFor: target,
+      });
+
+      expect(query.mapNodes((node) => node).isDefaultFor(target)).toBe(false);
+    });
+
+    it('should return the target given on construction', () => {
+      expect(new UnifiedQuery({ defaultFor: target }).getDefaultFor()).toEqual(target);
+    });
+
+    it('should return no target when none is given', () => {
+      expect(new UnifiedQuery().getDefaultFor()).toBeNull();
     });
   });
 
