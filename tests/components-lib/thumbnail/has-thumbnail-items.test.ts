@@ -17,8 +17,9 @@ const createEpoch = (view: View): ViewManagerEpoch => {
 };
 
 const createSubfolderView = (): View => {
-  const query = new UnifiedQuery();
-  query.addNode({ source: QuerySource.Folder, folder: createFolder(), path: [{}, {}] });
+  const query = new UnifiedQuery({
+    nodes: [{ source: QuerySource.Folder, folder: createFolder(), path: [{}, {}] }],
+  });
   return createView({ query });
 };
 

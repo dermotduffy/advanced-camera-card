@@ -104,14 +104,13 @@ describe('ViewQueryExecutor', () => {
         vi.mocked(cameraManager.executeMediaQueries).mockResolvedValue([media]);
       }
 
-      const query = new UnifiedQuery();
       const eventQuery: EventQuery = {
         source: QuerySource.Camera,
         type: QueryType.Event,
         cameraIDs: new Set(['camera.office']),
         hasClip: true,
       };
-      query.addNode(eventQuery);
+      const query = new UnifiedQuery({ nodes: [eventQuery] });
 
       const view = new View({
         view: 'clips',
@@ -140,14 +139,13 @@ describe('ViewQueryExecutor', () => {
         vi.mocked(cameraManager.executeMediaQueries).mockResolvedValue([media]);
       }
 
-      const query = new UnifiedQuery();
       const eventQuery: EventQuery = {
         source: QuerySource.Camera,
         type: QueryType.Event,
         cameraIDs: new Set(['camera.office']),
         hasClip: true,
       };
-      query.addNode(eventQuery);
+      const query = new UnifiedQuery({ nodes: [eventQuery] });
 
       const view = new View({
         view: 'clips',
@@ -177,14 +175,13 @@ describe('ViewQueryExecutor', () => {
         vi.mocked(cameraManager.executeMediaQueries).mockResolvedValue([media]);
       }
 
-      const query = new UnifiedQuery();
       const eventQuery: EventQuery = {
         source: QuerySource.Camera,
         type: QueryType.Event,
         cameraIDs: new Set(['camera.office']),
         hasClip: true,
       };
-      query.addNode(eventQuery);
+      const query = new UnifiedQuery({ nodes: [eventQuery] });
 
       const view = new View({
         view: 'clips',

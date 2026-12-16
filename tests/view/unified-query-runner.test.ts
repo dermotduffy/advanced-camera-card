@@ -39,9 +39,9 @@ describe('UnifiedQueryRunner', () => {
       cameraManager.executeMediaQueries.mockResolvedValue([cameraItem]);
       foldersManager.expandFolder.mockResolvedValue([folderItem]);
 
-      const query = new UnifiedQuery();
-      query.addNode(createEventQuery('camera1'));
-      query.addNode(createFolderQuery('f1'));
+      const query = new UnifiedQuery({
+        nodes: [createEventQuery('camera1'), createFolderQuery('f1')],
+      });
 
       const results = await runner.execute(query);
 
@@ -85,10 +85,13 @@ describe('UnifiedQueryRunner', () => {
         .mockResolvedValueOnce([f1Old, f1New])
         .mockResolvedValueOnce([f2Old, f2New]);
 
-      const query = new UnifiedQuery();
-      query.addNode(createEventQuery('camera1'));
-      query.addNode(createFolderQuery('f1'));
-      query.addNode(createFolderQuery('f2'));
+      const query = new UnifiedQuery({
+        nodes: [
+          createEventQuery('camera1'),
+          createFolderQuery('f1'),
+          createFolderQuery('f2'),
+        ],
+      });
 
       expect(await runner.execute(query)).toEqual([f2Old, f1Old, f2New, camera, f1New]);
     });
@@ -308,9 +311,9 @@ describe('UnifiedQueryRunner', () => {
       cameraManager.executeMediaQueries.mockResolvedValue(null);
       foldersManager.expandFolder.mockResolvedValue(null);
 
-      const query = new UnifiedQuery();
-      query.addNode(createEventQuery('camera1'));
-      query.addNode(createFolderQuery('f1'));
+      const query = new UnifiedQuery({
+        nodes: [createEventQuery('camera1'), createFolderQuery('f1')],
+      });
 
       const results = await runner.execute(query);
 
@@ -325,8 +328,7 @@ describe('UnifiedQueryRunner', () => {
         mock<ConditionStateManagerReadonlyInterface>(),
       );
 
-      const query = new UnifiedQuery();
-      query.addNode(createEventQuery('camera1'));
+      const query = new UnifiedQuery({ nodes: [createEventQuery('camera1')] });
 
       await runner.execute(query, { allowCached: false });
 
@@ -350,9 +352,9 @@ describe('UnifiedQueryRunner', () => {
         mock<ConditionStateManagerReadonlyInterface>(),
       );
 
-      const query = new UnifiedQuery();
-      query.addNode(createEventQuery('camera1'));
-      query.addNode(createFolderQuery('f1'));
+      const query = new UnifiedQuery({
+        nodes: [createEventQuery('camera1'), createFolderQuery('f1')],
+      });
 
       expect(runner.areResultsFresh(new Date(), query)).toBe(true);
     });
