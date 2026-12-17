@@ -940,10 +940,12 @@ cameras:
 ### Responsive doorbell for a panel dashboard
 
 This example fills a [panel](https://www.home-assistant.io/dashboards/panel/)
-dashboard on a wall-mounted tablet: in landscape the media is centered with the
-menu overlaid on it. In portrait the menu moves outside the card and the media
-is pinned right under it (`position.y: 0`) instead of floating in the middle,
-and on portrait phones the menu buttons shrink further.
+dashboard on a wall-mounted tablet, with `y: 0` pinning the media right under
+the menu and leaving any letterbox space at the bottom. The menu overlays the
+media on small landscape tablets, where the letterbox bars are tiny, and sits
+outside it whenever the screen has a bar to spare: in portrait, and on landscape
+screens that are at least 700px tall and no wider than 16:9. Portrait phones get
+smaller buttons.
 
 ```yaml
 type: custom:advanced-camera-card
@@ -951,18 +953,19 @@ cameras:
   - camera_entity: camera.doorbell
     dimensions:
       layout:
-        fit: contain
         position:
-          x: 50
-          'y': 50
-dimensions:
-  # No aspect ratio is enforced in any view, which suits a panel dashboard.
-  aspect_ratio_mode: unconstrained
+          'y': 0
 menu:
   style: overlay
-  position: top
   button_size: 85
 overrides:
+  - conditions:
+      - condition: screen
+        media_query: '(orientation: landscape) and (min-height: 700px) and (max-aspect-ratio: 16/9)'
+    merge:
+      menu:
+        style: outside
+        button_size: 56
   - conditions:
       - condition: screen
         media_query: '(orientation: portrait)'
@@ -970,8 +973,6 @@ overrides:
       menu:
         style: outside
         button_size: 56
-    set:
-      'cameras[0].dimensions.layout.position.y': 0
   - conditions:
       - condition: screen
         media_query: '(orientation: portrait) and (max-width: 480px)'

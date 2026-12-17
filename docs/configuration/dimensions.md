@@ -34,7 +34,7 @@ dimensions:
 - `[W]/[H]` or `[W]:[H]`: Any arbitrary aspect-ratio.
 
 > [!NOTE]
-> When in a [Panel View](https://www.home-assistant.io/dashboards/panel/) the aspect-ratio of the card are pegged to the exact size of the panel. As such, static aspect-ratio parameters will have no effect. To choose where the media sits, use [`fit: contain` and `position`](./cameras/README.md?id=layout-configuration) (together with `aspect_ratio_mode: unconstrained`, which suits panel dashboards), as in the [responsive doorbell example](../examples.md?id=responsive-doorbell-for-a-panel-dashboard).
+> When in a [Panel View](https://www.home-assistant.io/dashboards/panel/) the aspect-ratio of the card are pegged to the exact size of the panel. As such, static aspect-ratio parameters will have no effect. In a panel view, the default `fit: contain` plus [`position`](./cameras/README.md?id=layout-configuration) is enough to choose where the media sits, as in the [responsive doorbell example](../examples.md?id=responsive-doorbell-for-a-panel-dashboard).
 
 ## Fully expanded reference
 
