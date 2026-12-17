@@ -943,10 +943,11 @@ This example fills a [panel](https://www.home-assistant.io/dashboards/panel/)
 dashboard on a wall-mounted tablet, with `y: 0` pinning the media right under
 the menu and leaving any letterbox space at the bottom. The menu overlays the
 media on small landscape tablets, where the letterbox bars are tiny, and sits
-outside it whenever the screen has a bar to spare: in portrait, and on landscape
-screens that are at least 700px tall and no wider than 16:9. Portrait phones get
-smaller buttons. These thresholds assume a 16:9 video and a card that fills the
-screen.
+outside it on screens that usually have a bar to spare: in portrait, and on
+landscape screens that are at least 700px tall and no wider than 16:9. Portrait
+phones get smaller buttons. The thresholds are a rule of thumb for a 16:9 video:
+`media_query` measures the whole screen, while a panel card is shorter by the
+height of the dashboard header.
 
 ```yaml
 type: custom:advanced-camera-card
@@ -981,6 +982,8 @@ overrides:
       menu:
         button_size: 44
 ```
+
+[](configuration/common/y-key-warning.md ':include')
 
 ### Change grid behavior in full screen
 

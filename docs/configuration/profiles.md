@@ -63,7 +63,7 @@ Principles used in the selection of options set by `low-performance` profile mod
 - Get 'out of the box' performance similar to the basic "Home Assistant Picture Glance" card.
 - Do not break the visual aesthetic of the card.
 
-The profile also sets `live.auto_mute`, `media_viewer.auto_mute`, `media_viewer.auto_pause` and `media_viewer.auto_play` to `[]`, which turns off those automatic media actions. For example, the inbound audio of a [two-way audio](../usage/2-way-audio.md) call is not muted when the call ends. To bring that back, set `live.auto_mute: [call]` in your own configuration.
+The profile also sets `live.auto_mute`, `media_viewer.auto_mute`, `media_viewer.auto_pause` and `media_viewer.auto_play` to `[]`, which turns off those automatic media actions. For example, a video in the media viewer is no longer paused when it is unselected or the browser tab is hidden, and the inbound audio of a [two-way audio](../usage/2-way-audio.md) call is not muted when the call ends. To bring one back, set that option in your own configuration, for example `live.auto_mute: [call]`.
 
 See the [source code](https://github.com/dermotduffy/advanced-camera-card/blob/main/src/config/profiles/low-performance.ts) for an exhaustive list of defaults set by this profile.
 
