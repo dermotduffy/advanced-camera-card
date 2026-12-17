@@ -937,6 +937,49 @@ cameras:
           x: 0
 ```
 
+### Responsive doorbell for a panel dashboard
+
+This example fills a [panel](https://www.home-assistant.io/dashboards/panel/)
+dashboard on a wall-mounted tablet: in landscape the media is centered with the
+menu overlaid on it. In portrait the menu moves outside the card and the media
+is pinned right under it (`position.y: 0`) instead of floating in the middle,
+and on phones the menu buttons shrink further.
+
+```yaml
+type: custom:advanced-camera-card
+cameras:
+  - camera_entity: camera.doorbell
+    dimensions:
+      layout:
+        fit: contain
+        position:
+          x: 50
+          'y': 50
+dimensions:
+  # Use the whole panel in any orientation, instead of a fixed aspect ratio.
+  aspect_ratio_mode: unconstrained
+menu:
+  style: overlay
+  position: top
+  button_size: 85
+overrides:
+  - conditions:
+      - condition: screen
+        media_query: '(orientation: portrait)'
+    merge:
+      menu:
+        style: outside
+        button_size: 56
+    set:
+      'cameras[0].dimensions.layout.position.y': 0
+  - conditions:
+      - condition: screen
+        media_query: '(orientation: portrait) and (max-width: 480px)'
+    merge:
+      menu:
+        button_size: 44
+```
+
 ### Change grid behavior in full screen
 
 This example will always render 5 columns in fullscreen mode in both the live

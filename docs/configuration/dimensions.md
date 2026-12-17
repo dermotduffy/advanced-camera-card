@@ -34,7 +34,7 @@ dimensions:
 - `[W]/[H]` or `[W]:[H]`: Any arbitrary aspect-ratio.
 
 > [!NOTE]
-> When in a [Panel View](https://www.home-assistant.io/dashboards/panel/) the aspect-ratio of the card are pegged to the exact size of the panel. As such, static aspect-ratio parameters will have no effect.
+> When in a [Panel View](https://www.home-assistant.io/dashboards/panel/) the aspect-ratio of the card are pegged to the exact size of the panel. As such, static aspect-ratio parameters will have no effect. To use the whole panel in both portrait and landscape, set `aspect_ratio_mode: unconstrained` and position the media within it with [`fit: contain` and `position`](./cameras/README.md?id=layout-configuration), as in the [responsive doorbell example](../examples.md?id=responsive-doorbell-for-a-panel-dashboard).
 
 ## Fully expanded reference
 
