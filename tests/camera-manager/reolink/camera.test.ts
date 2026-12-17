@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import type { CameraManagerEngine } from '../../../src/camera-manager/engine';
@@ -409,6 +409,47 @@ describe('ReolinkCamera', () => {
           zoomIn: ['continuous'],
           zoomOut: ['continuous'],
         });
+      });
+
+      it('should search only among Reolink buttons, numbers and selects', async () => {
+        const entityRegistryManager = new EntityRegistryManagerMock([
+          cameraEntity,
+          buttonEntityPTZLeft,
+          selectEntityPTZ,
+          numberEntityZoom,
+          createRegistryEntity({
+            entity_id: 'button.other_integration_ptz_left',
+            unique_id: '85270002TS7D4RUP_0_ptz_left',
+            platform: 'other',
+          }),
+          createRegistryEntity({
+            entity_id: 'switch.office_reolink_ptz_left',
+            unique_id: '85270002TS7D4RUP_0_ptz_left',
+            platform: 'reolink',
+          }),
+        ]);
+        const getMatchingEntities = vi.spyOn(
+          entityRegistryManager,
+          'getMatchingEntities',
+        );
+        const camera = new ReolinkCamera(
+          createCameraConfig({
+            camera_entity: 'camera.office_reolink',
+          }),
+          mock<CameraManagerEngine>(),
+        );
+
+        await camera.initialize({
+          hassManager: createHASSManager(),
+          entityRegistryManager,
+          deviceRegistryManager: mock<DeviceRegistryManager>(),
+        });
+
+        expect(await getMatchingEntities.mock.results[0]?.value).toEqual([
+          buttonEntityPTZLeft,
+          selectEntityPTZ,
+          numberEntityZoom,
+        ]);
       });
 
       it('should find PTZ button entities with NVR-connected camera', async () => {

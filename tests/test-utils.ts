@@ -68,6 +68,7 @@ import type { Entity, EntityRegistryManager } from '../src/ha/registry/entity/ty
 import type { HASSListener, HASSSource } from '../src/ha/source';
 import type {
   CurrentUser,
+  EntityRegistryDisplayEntry,
   FrontendLocaleData,
   HassStateDifference,
   HomeAssistant,
@@ -96,6 +97,7 @@ export const createHASS = (states?: HassEntities, user?: CurrentUser): HomeAssis
   if (user) {
     hass.user = user;
   }
+  hass.entities = {};
   hass.config.components = [];
 
   // The card formats dates and times with these settings, so they are real
@@ -226,6 +228,25 @@ export const createRegistryEntity = (entity?: Partial<Entity>): Entity => {
     ...(entity?.unique_id && { unique_id: entity?.unique_id }),
   };
 };
+
+// Returns what `hass.entities` would contain if Home Assistant had these registry
+// entries. Home Assistant leaves out disabled entities, so this does too.
+export const createDisplayEntities = (
+  entities: Entity[],
+): Record<string, EntityRegistryDisplayEntry> =>
+  Object.fromEntries(
+    entities
+      .filter((entity) => !entity.disabled_by)
+      .map((entity) => [
+        entity.entity_id,
+        {
+          entity_id: entity.entity_id,
+          platform: entity.platform,
+          ...(entity.device_id && { device_id: entity.device_id }),
+          ...(entity.hidden_by && { hidden: true }),
+        },
+      ]),
+  );
 
 export const createStateEntity = (entity?: Partial<HassEntity>): HassEntity => {
   return {

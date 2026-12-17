@@ -232,7 +232,6 @@ export interface CardInitializerAPI {
   getConditionStateManager(): ConditionStateManager;
   getConfigManager(): ConfigManager;
   getDefaultManager(): DefaultManager;
-  getEntityRegistryManager(): EntityRegistryManager;
   getHASSManager(): HASSManager;
   getMediaPlayerManager(): MediaPlayerManager;
   getIssueManager(): IssueManager;
@@ -275,7 +274,6 @@ export interface CardMediaLoadedAPI {
 export interface CardMediaPlayerAPI {
   getCameraManager(): CameraManager;
   getConfigManager(): ConfigManager;
-  getEntityRegistryManager(): EntityRegistryManager;
   getHASSManager(): HASSManager;
   getQueryStringManager(): QueryStringManager;
 }

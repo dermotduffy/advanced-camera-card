@@ -300,22 +300,6 @@ export class CameraManager {
     generation: number,
   ): Promise<void> {
     const initializationStartTime = new Date();
-    const hass = this._api.getHASSManager().getHASS();
-
-    /* v8 ignore if: the if path cannot be reached -- @preserve */
-    if (!hass) {
-      return;
-    }
-
-    const requiresAutoTriggerDetection = camerasConfig.some(
-      ({ triggers }) => triggers.motion || triggers.occupancy || triggers.doorbell,
-    );
-
-    if (requiresAutoTriggerDetection) {
-      // Populate the entity cache by fetching all entities from Home Assistant
-      // once upfront, to avoid each camera needing to fetch entity state.
-      await this._api.getEntityRegistryManager().fetchEntityList(hass);
-    }
 
     // Engines are created sequentially, to avoid duplicate creation of the same
     // engine. See: https://github.com/dermotduffy/advanced-camera-card/issues/941
