@@ -15,9 +15,7 @@ import type { ZoomSettingsObserved } from './zoom/types';
 interface PreservedFrameCaptureControllerOptions {
   getManager: () => PreservedFrameManager | null;
   getMediaLoadedInfo: () => MediaLoadedInfo | null;
-
-  // The zoom and pan the media is shown at, preserved with its frame.
-  getZoom?: () => ZoomSettingsObserved | null;
+  getZoomSettingsObserved?: () => ZoomSettingsObserved | null;
 
   documentVisibility?: DocumentVisibility;
 }
@@ -66,7 +64,7 @@ export class PreservedFrameCaptureController implements ReactiveController {
           info.targetID,
           info.mediaPlayerController,
           signal,
-          this._options.getZoom,
+          this._options.getZoomSettingsObserved,
         );
     }
   };
@@ -81,7 +79,7 @@ export class PreservedFrameCaptureController implements ReactiveController {
       .capture(
         info.targetID,
         info.mediaPlayerController,
-        this._options.getZoom?.() ?? null,
+        this._options.getZoomSettingsObserved?.(),
       )
       .catch(() => {});
   }

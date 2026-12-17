@@ -84,12 +84,16 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
   public zoomSettings?: PartialZoomSettings | null;
 
   // The zoom and pan last reported for this camera, which the zoomer starts
-  // from.
+  // from, and which is preserved with the camera's frame. If not specified, the
+  // zoomer falls back to the settings preserved with the camera's last frame
+  // (if any).
   @property({ attribute: false })
-  public zoomStartSettings?: ZoomSettingsObserved | null;
+  public zoomSettingsObserved?: ZoomSettingsObserved | null;
 
+  // Whether the user's gestures can zoom and pan (requests in `zoomSettings` always
+  // apply).
   @property({ attribute: false })
-  public zoom = true;
+  public zoomEnabled = true;
 
   // Whether to force this slide to behave as if it is selected and
   // intersecting. Set by the carousel on its currently-selected slide so
@@ -127,18 +131,6 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
   @state()
   private _loadingImageLoaded = false;
 
-  // The zoom and pan preserved with the target's frame when this provider first
-  // read them (see `_getZoomStartSettings`).
-  private _frameZoomStartSettings: {
-    targetID: string;
-    zoom: ZoomSettingsObserved | null;
-  } | null = null;
-
-  // The zoom and pan this provider's zoomer last reported, which it shows until
-  // it reports others, even when a view rebuilt from an older one (e.g. at the
-  // end of a call) takes them out of `zoomStartSettings`.
-  private _reportedZoom: ZoomSettingsObserved | null = null;
-
   private _refProvider: Ref<MediaPlayerElement> = createRef();
   private _refLiveImage: Ref<HTMLElement> = createRef();
 
@@ -166,7 +158,7 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
     new PreservedFrameCaptureController(this, {
       getManager: () => this.preservedFrameManager ?? null,
       getMediaLoadedInfo: () => this._mediaLoadedInfoSinkController.get(),
-      getZoom: () => this._getZoomStartSettings(),
+      getZoomSettingsObserved: () => this.zoomSettingsObserved ?? null,
     });
   }
 
@@ -176,7 +168,6 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
       'advanced-camera-card:media:loaded',
       this._stopLoadingImageLoad,
     );
-    root.addEventListener('advanced-camera-card:zoom:change', this._zoomChangeHandler);
     return root;
   }
 
@@ -228,47 +219,6 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
       this._streamLivenessController.isLive()
     );
   }
-
-  // The zoom and pan this provider's zoomer starts from, and the ones preserved
-  // with its next frame: those its zoomer last reported, else those reported in
-  // this card, else those preserved with the camera's frame (e.g. by a card that
-  // Home Assistant has since replaced), as a zoomer without a size has not
-  // reported them to this card yet. The latter are read once per target, as the
-  // zoomer reads its start settings only when it activates: the frame they came
-  // from may expire or be replaced before this card leaves.
-  //
-  // shortcut: a zoom or pan not yet reported when the media unloads (a request,
-  // or a gesture within the zoomer's report throttle) is not preserved (the
-  // zoom and pan reported before it are); upgrade if changes at unload turn out
-  // to matter.
-  private _getZoomStartSettings(): ZoomSettingsObserved | null {
-    if (!this.liveConfig?.zoomable) {
-      return null;
-    }
-    if (this._reportedZoom) {
-      return this._reportedZoom;
-    }
-    if (this.zoomStartSettings) {
-      return this.zoomStartSettings;
-    }
-    if (!this.targetID || !this.preservedFrameManager) {
-      return null;
-    }
-    if (this._frameZoomStartSettings?.targetID !== this.targetID) {
-      this._frameZoomStartSettings = {
-        targetID: this.targetID,
-        // A request is applied instead of the start settings.
-        zoom: this.zoomSettings
-          ? null
-          : this.preservedFrameManager.getZoom(this.targetID),
-      };
-    }
-    return this._frameZoomStartSettings.zoom;
-  }
-
-  private _zoomChangeHandler = (ev: Event): void => {
-    this._reportedZoom = (ev as CustomEvent<ZoomSettingsObserved>).detail;
-  };
 
   private _hasPreservedFrame(): boolean {
     return !!this.targetID && !!this.preservedFrameManager?.has(this.targetID);
@@ -351,14 +301,17 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
 
   // Builtin (native) video controls require all four conditions:
   // - controls.builtin: user config enables native controls.
-  // - zoom: Whether digital zoom/panning is allowed (this will be false when a
-  //   'gesture' type PTZ control is active).
+  // - zoomEnabled: Whether digital zoom/panning is allowed (this will be false
+  //   when a 'gesture' type PTZ control is active).
   // - !_zoomed: the user has not actually digital zoomed in (when zoomed, we
   //   want to hide the controls).
   // - !locked: the UI lock is not active.
   private _getEffectiveBuiltinControls(): boolean {
     return (
-      !!this.liveConfig?.controls.builtin && this.zoom && !this._zoomed && !this.locked
+      !!this.liveConfig?.controls.builtin &&
+      this.zoomEnabled &&
+      !this._zoomed &&
+      !this.locked
     );
   }
 
@@ -381,8 +334,9 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
               : undefined,
           )}
           .settings=${this.zoomSettings}
-          .startSettings=${this._getZoomStartSettings()}
-          .zoom=${this.zoom}
+          .startSettings=${this.zoomSettingsObserved ??
+          (this.targetID ? this.preservedFrameManager?.getZoom(this.targetID) : null)}
+          .zoomEnabled=${this.zoomEnabled}
           .dimensionsConfig=${config?.dimensions}
           @advanced-camera-card:zoom:zoomed=${() => (this._zoomed = true)}
           @advanced-camera-card:zoom:unzoomed=${() => (this._zoomed = false)}

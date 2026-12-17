@@ -4,31 +4,24 @@ import { LRUCache } from '../cache/lru';
 import type { ZoomSettingsObserved } from '../components-lib/zoom/types';
 import type { AdvancedCameraCardConfig } from '../config/schema/types';
 import type { DataURL, UnsubscribeCallback } from '../types';
+import { getSecondsRemaining } from './date/duration';
 
-export interface PreservedFrame {
-  url: DataURL;
+// A frame that is still being encoded.
+export interface PendingPreservedFrame {
   date: Date;
 
-  // The zoom and pan the frame was shown at, if known.
-  zoom?: ZoomSettingsObserved | null;
+  // The zoom and pan that the card showed the frame at, if known.
+  zoom?: ZoomSettingsObserved;
+}
+
+export interface PreservedFrame extends PendingPreservedFrame {
+  url: DataURL;
 }
 
 export interface PreservedFrameKey {
   // Cards without a `card_id` share frames for the same camera ID.
   cardID?: AdvancedCameraCardConfig['card_id'];
   cameraID: string;
-}
-
-// The zoom of a frame whose encoding has not finished yet.
-interface PendingZoom {
-  zoom: ZoomSettingsObserved | null;
-  date: Date;
-}
-
-// A stored frame and the number of the capture its zoom comes from.
-interface StoredFrame {
-  frame: PreservedFrame;
-  capture: number;
 }
 
 export type PreservedFrameCallback = () => void;
@@ -43,124 +36,59 @@ const PRESERVED_FRAME_STORE_CAPACITY = 8;
  * frames read or stored least recently are dropped first.
  */
 export class PreservedFrameStore {
-  private _frames = new LRUCache<string, StoredFrame>(PRESERVED_FRAME_STORE_CAPACITY);
-
-  // The zooms of the captures still being encoded for each key, by capture
-  // number. Captures are numbered in the order they start, so a later capture
-  // has a higher number even when both start in the same millisecond. Not an
-  // LRU cache: when many cameras unload at once, one would drop the zooms of
-  // captures still in flight. Each capture removes its own entry as it ends
-  // (`endCapture`), so this holds only the captures in flight.
-  private _pendingZooms = new Map<string, Map<number, PendingZoom>>();
-  private _lastCapture = 0;
+  private _frames = new LRUCache<string, PreservedFrame>(PRESERVED_FRAME_STORE_CAPACITY);
+  private _pendingFrames = new Map<string, PendingPreservedFrame>();
   private _callbacks = new Map<string, Set<PreservedFrameCallback>>();
 
   public get(key: PreservedFrameKey, maxAgeSeconds: number): PreservedFrame | null {
-    const frame = this._frames.get(this._encodeKey(key))?.frame;
-    return frame && this.getSecondsUntilExpired(frame, maxAgeSeconds) > 0 ? frame : null;
+    const frame = this._frames.get(this._encodeKey(key));
+    return frame && getSecondsRemaining(frame.date, maxAgeSeconds) > 0 ? frame : null;
   }
 
   /**
-   * The zoom of the newest capture for `key`, stored or still being encoded: a
-   * card that Home Assistant builds anew when the old one unloads starts before
-   * the old card's frame is encoded (measured: 1-5 s in an emulator).
+   * The zoom settings last preserved for a frame (may be for a frame still
+   * being encoded).
    */
   public getZoom(
     key: PreservedFrameKey,
     maxAgeSeconds: number,
   ): ZoomSettingsObserved | null {
     const encodedKey = this._encodeKey(key);
-    let newest: { capture: number; zoom: ZoomSettingsObserved | null } | null = null;
-
-    const stored = this._frames.get(encodedKey);
-    if (stored) {
-      // The zoom expires with its frame, and a capture older than the stored
-      // one never wins, even once the stored frame has expired.
-      newest = {
-        capture: stored.capture,
-        zoom: this.get(key, maxAgeSeconds) ? stored.frame.zoom ?? null : null,
-      };
-    }
-    for (const [capture, pending] of this._pendingZooms.get(encodedKey) ?? []) {
-      if (
-        (!newest || capture > newest.capture) &&
-        this.getSecondsUntilExpired(pending, maxAgeSeconds) > 0
-      ) {
-        newest = { capture, zoom: pending.zoom };
-      }
-    }
-    return newest?.zoom ?? null;
+    const frame = this._pendingFrames.get(encodedKey) ?? this._frames.get(encodedKey);
+    return frame && getSecondsRemaining(frame.date, maxAgeSeconds) > 0
+      ? frame.zoom ?? null
+      : null;
   }
 
-  public getSecondsUntilExpired(frame: { date: Date }, maxAgeSeconds: number): number {
-    return maxAgeSeconds - (new Date().getTime() - frame.date.getTime()) / 1000;
+  public setPendingFrame(key: PreservedFrameKey, frame: PendingPreservedFrame): void {
+    this._pendingFrames.set(this._encodeKey(key), frame);
   }
 
-  /**
-   * Start a capture of a frame shown at `zoom`, and report that zoom until the
-   * capture ends (`endCapture`). Returns the capture's number, for `set` and
-   * `endCapture`.
-   *
-   * shortcut: a card built while the encoding later fails keeps this zoom
-   * without a frame; upgrade if that shows up in practice.
-   */
-  public startCapture(
-    key: PreservedFrameKey,
-    zoom: ZoomSettingsObserved | null,
-    date: Date,
-  ): number {
-    const capture = ++this._lastCapture;
+  /** Clear `frame`, unless a later frame is now pending in its place. */
+  public clearPendingFrame(key: PreservedFrameKey, frame: PendingPreservedFrame): void {
     const encodedKey = this._encodeKey(key);
-    const pending = this._pendingZooms.get(encodedKey) ?? new Map();
-    pending.set(capture, { zoom, date });
-    this._pendingZooms.set(encodedKey, pending);
-    return capture;
-  }
-
-  /** End a capture: its zoom is reported only with its frame, if stored. */
-  public endCapture(key: PreservedFrameKey, capture: number): void {
-    const encodedKey = this._encodeKey(key);
-    const pending = this._pendingZooms.get(encodedKey);
-    pending?.delete(capture);
-    if (pending?.size === 0) {
-      this._pendingZooms.delete(encodedKey);
+    if (this._pendingFrames.get(encodedKey) === frame) {
+      this._pendingFrames.delete(encodedKey);
     }
   }
 
-  /**
-   * Store `frame` for `key`, from `capture` (see `startCapture`). A frame stored
-   * without a capture counts as the newest capture.
-   */
-  public set(
-    key: PreservedFrameKey,
-    frame: PreservedFrame,
-    capture = ++this._lastCapture,
-  ): void {
+  public set(key: PreservedFrameKey, frame: PreservedFrame): void {
     const encodedKey = this._encodeKey(key);
     const stored = this._frames.get(encodedKey);
 
     // A frame never replaces a newer one, e.g. when its encoding finishes after
     // that of a frame captured later.
-    //
-    // shortcut: after the clock steps back, the date check refuses the newest
-    // capture's frame and so drops its zoom, upgrade to the capture number alone
-    // if clock changes turn out to matter.
-    if (stored && (stored.frame.date > frame.date || stored.capture > capture)) {
+    if (stored && stored.date > frame.date) {
       return;
     }
 
-    if (stored?.frame.url !== frame.url) {
-      this._frames.set(encodedKey, { frame, capture });
+    if (stored?.url !== frame.url) {
+      this._frames.set(encodedKey, frame);
       this._callbacks.get(encodedKey)?.forEach((callback) => callback());
-    } else {
-      // The same picture keeps its date, so it expires as before, but takes the
-      // zoom of the newer capture (e.g. a still image zoomed in).
-      this._frames.set(encodedKey, {
-        frame: isEqual(stored.frame.zoom, frame.zoom)
-          ? stored.frame
-          : { ...stored.frame, zoom: frame.zoom },
-        capture,
-      });
+    } else if (!isEqual(stored.zoom, frame.zoom)) {
+      // The zoom settings have changed, but the frame picture (url) has not
+      // (e.g. paused video). Save the zoom settings.
+      this._frames.set(encodedKey, { ...stored, zoom: frame.zoom });
     }
   }
 

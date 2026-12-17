@@ -69,7 +69,7 @@ export class ZoomController {
 
   // Whether zoom/pan gestures are active. When `false`, all gesture events pass
   // through untouched (used to yield to PTZ gesture mode).
-  private _zoom = true;
+  private _zoomEnabled = true;
 
   // Whether the user has zoomed/panned themselves. Panzoom holds a single
   // transform that both the card and the user write to, so the controller must
@@ -350,8 +350,8 @@ export class ZoomController {
     return !!this._panzoom;
   }
 
-  public setZoom(value: boolean): void {
-    this._zoom = value;
+  public setZoomEnabled(zoomEnabled: boolean): void {
+    this._zoomEnabled = zoomEnabled;
   }
 
   private _changeHandler(ev: Event): void {
@@ -747,7 +747,7 @@ export class ZoomController {
   }
 
   private _shouldZoomOrPan(ev: Event): boolean {
-    if (!this._zoom) {
+    if (!this._zoomEnabled) {
       return false;
     }
     return (

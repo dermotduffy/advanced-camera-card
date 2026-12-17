@@ -6,11 +6,7 @@ import type { AdvancedCameraCardLiveProvider } from '../../src/components/live/p
 import type { MediaLayoutConfig } from '../../src/config/schema/camera/media-layout';
 import type { PartialAdvancedCameraCardConfig } from '../../src/config/types';
 import type { DataURL } from '../../src/types';
-import {
-  createCallEndAction,
-  createCameraAction,
-  createPTZDigitalAction,
-} from '../../src/utils/action';
+import { createCallEndAction, createPTZDigitalAction } from '../../src/utils/action';
 import { arefloatsApproximatelyEqual, isHoverableDevice } from '../../src/utils/basic';
 import { isDataURL } from '../../src/utils/data-url';
 import {
@@ -229,6 +225,44 @@ describe('AdvancedCameraCardZoomer double tap', () => {
     tap(zoomer);
     expect(card.events.getEntries(ZOOM_HOME_EVENT)).toHaveLength(1);
     await waitForZoomReport(card, beforeTap, isZoom(1), 'zoom 1');
+  });
+});
+
+describe('AdvancedCameraCardZoomer with PTZ controls', () => {
+  it.each([
+    ['should zoom with the wheel when the PTZ controls are buttons', 'buttons', true],
+    [
+      'should not zoom with the wheel when the PTZ controls are gestures',
+      'gestures',
+      false,
+    ],
+  ] as const)('%s', async (_name, type, zooms) => {
+    const card = await mount(undefined, {
+      cameras: [
+        {
+          ...createStillImageCameraConfig(),
+          ptz: {
+            actions_left: { action: 'perform-action', perform_action: 'script.left' },
+          },
+        },
+      ],
+      live: { controls: { ptz: { type } } },
+    });
+    const zoomer = await card.waitForSelector<HTMLElement>(
+      'advanced-camera-card-zoomer',
+    );
+    await waitForZoomReport(card, 0, isZoom(1), 'zoom 1');
+
+    const wheel = new WheelEvent('wheel', {
+      bubbles: true,
+      cancelable: true,
+      ctrlKey: true,
+      deltaY: -100,
+    });
+    zoomer.dispatchEvent(wheel);
+
+    // Panzoom cancels the wheel events that it zooms with.
+    expect(wheel.defaultPrevented).toBe(zooms);
   });
 });
 
@@ -635,12 +669,11 @@ describe('AdvancedCameraCardZoomer after a rebuild', () => {
     await waitForRebuiltZoomer(card, zoomer);
   });
 
-  describe('should start a new card from the zoom and pan preserved with the frame', () => {
+  describe('should preserve the zoom and pan with the last frame', () => {
     const PRESERVE_FRAME_SECONDS = 60;
 
-    // A card for one camera that preserves its frames, once its media has loaded
-    // (only loaded media has a frame to preserve). Each test uses its own
-    // camera, since the preserved frames are shared by every card on the page.
+    // Every card on the page shares the preserved frames, so each test uses its
+    // own camera ID.
     const createCameraConfig = (cameraID: string) => ({
       ...createStillImageCameraConfig(),
       id: cameraID,
@@ -651,6 +684,9 @@ describe('AdvancedCameraCardZoomer after a rebuild', () => {
         preserve_frame_seconds: PRESERVE_FRAME_SECONDS,
       },
     });
+
+    // Mounts a card and waits for its media to load, since only loaded media has a
+    // frame to preserve.
     const mountWithPreservedFrames = async (
       cameraID: string,
       overrides?: PartialAdvancedCameraCardConfig,
@@ -663,53 +699,54 @@ describe('AdvancedCameraCardZoomer after a rebuild', () => {
       return card;
     };
 
-    // Waits for the camera's preserved frame to have a zoom that `matches`. The
-    // store is not drawn, so only a poll (not `waitForRender`) can see it; tests
-    // use a fake clock only after this.
-    const waitForFrame = async (
+    // Waits for the camera's preserved frame to have `zoom`. A frame can be stored
+    // without the card rendering anything, so check the store repeatedly rather
+    // than wait for a render.
+    const waitForFrameToBeStored = async (
       cameraID: string,
-      matches: (zoom: number) => boolean,
+      zoom: number,
     ): Promise<PreservedFrame> =>
       await vi.waitFor(() => {
         const frame = sharedPreservedFrameStore.get(
           { cameraID },
           PRESERVE_FRAME_SECONDS,
         );
-        assert(frame?.zoom && matches(frame.zoom.zoom));
+        assert(frame?.zoom && isZoom(zoom)(frame.zoom));
         return frame;
       });
 
-    const isAbout = (expected: number) => (zoom: number) =>
-      arefloatsApproximatelyEqual(zoom, expected, 1);
-
-    // Takes the card off the page, as Home Assistant does before it builds a
-    // new card, and waits for its frame to be preserved at `zoom`.
+    // Mimics Home Assistant reconnecting: removes the card, waits for its frame to
+    // be preserved with `zoom`, then mounts a new card.
     const replaceCard = async (
       card: MountedCard,
       cameraID: string,
       zoom: number,
     ): Promise<MountedCard> => {
       card.detach();
-      await waitForFrame(cameraID, isAbout(zoom));
+      await waitForFrameToBeStored(cameraID, zoom);
       return await mountWithPreservedFrames(cameraID);
     };
 
-    // Waits for the card's view to hold `zoom`, which is what the card preserves
-    // with the frame.
-    const waitForZoomInView = async (card: MountedCard, zoom: number): Promise<void> => {
+    // Waits for the card's view to have a zoom and pan for the camera that
+    // `matches` accepts. The live provider preserves these with the camera's
+    // frame.
+    const waitForZoomInView = async (
+      card: MountedCard,
+      cameraID: string,
+      matches: (observed: ZoomSettingsObserved) => boolean,
+    ): Promise<void> => {
       await card.waitForRender(() => {
-        const provider = deepQuery<AdvancedCameraCardLiveProvider>(
+        const observed = deepQueryAll<AdvancedCameraCardLiveProvider>(
           card.card,
           'advanced-camera-card-live-provider',
-        );
-        const observed = provider?.zoomStartSettings;
-        return observed && isZoom(zoom)(observed) ? true : null;
-      }, `the view holding zoom ${zoom}`);
+        ).find((provider) => provider.targetID === cameraID)?.zoomSettingsObserved;
+        return observed && matches(observed) ? true : null;
+      }, `the view holding the zoom and pan of ${cameraID}`);
     };
 
-    // Waits for the zoomer of a new card to report the zoom it started from, and
-    // checks that this is the default zoom, as drawn.
-    const waitForDrawnDefault = async (card: MountedCard): Promise<void> => {
+    // Waits for the first zoom report of a new card, and checks that its zoomer
+    // both reports and draws the default zoom.
+    const waitForDefaultZoom = async (card: MountedCard): Promise<void> => {
       await waitForZoomReport(card, 0, () => true, 'the first zoom report');
       expect(getZoomReports(card, 0)[0].isDefault).toBe(true);
       const zoomer = getZoomer(card);
@@ -721,7 +758,8 @@ describe('AdvancedCameraCardZoomer after a rebuild', () => {
       }
     };
 
-    // Returns the URL of a blank picture, unlike any picture of a camera.
+    // Creates a blank picture for a test to store as the camera's frame. When the
+    // stored picture is no longer blank, a card has replaced it with a real frame.
     const createBlankFrameURL = (): DataURL => {
       const canvas = document.createElement('canvas');
       canvas.width = canvas.height = 100;
@@ -730,9 +768,8 @@ describe('AdvancedCameraCardZoomer after a rebuild', () => {
       return url;
     };
 
-    // Hides every card until the returned style is removed (at the latest when
-    // the test finishes). A hidden zoomer has no size, so it neither applies
-    // nor reports the zoom.
+    // Hides every card until the returned style is removed or the test finishes.
+    // A hidden zoomer has no size, so it neither applies nor reports a zoom.
     const hideCards = (): HTMLStyleElement => {
       const hide = document.createElement('style');
       hide.textContent = 'advanced-camera-card { display: none; }';
@@ -741,23 +778,9 @@ describe('AdvancedCameraCardZoomer after a rebuild', () => {
       return hide;
     };
 
-    // Stores a frame of another picture at `ZOOMED` for the camera, as a card
-    // that has left the page would, and returns its URL.
-    const storeZoomedBlankFrame = (cameraID: string): string => {
-      const blankURL = createBlankFrameURL();
-      sharedPreservedFrameStore.set(
-        { cameraID },
-        {
-          url: blankURL,
-          date: new Date(),
-          zoom: { ...ZOOMED, isDefault: false, unzoomed: false },
-        },
-      );
-      return blankURL;
-    };
-
-    // Waits for a frame of the camera other than the one at `previousURL`.
-    const waitForNewerFrame = async (
+    // Waits for the camera's preserved frame to have a picture other than
+    // `previousURL`.
+    const waitForNewerFrameToBeStored = async (
       cameraID: string,
       previousURL: string,
     ): Promise<PreservedFrame> =>
@@ -770,7 +793,7 @@ describe('AdvancedCameraCardZoomer after a rebuild', () => {
         return frame;
       });
 
-    it('should start a new card from the zoom and pan of the frame', async () => {
+    it('should start a new card at the zoom and pan of the preserved frame', async () => {
       const card = await mountWithPreservedFrames('new-card');
       const zoomer = await zoomIn(card);
 
@@ -779,46 +802,54 @@ describe('AdvancedCameraCardZoomer after a rebuild', () => {
       await waitForRebuiltZoomer(newCard, zoomer);
     });
 
-    it('should start a new card from the zoom and pan of a frame still being encoded', async () => {
-      const card = await mountWithPreservedFrames('encoding');
-      const zoomer = await zoomIn(card);
+    it('should show the preserved frame at its zoom and pan while the stream loads', async () => {
+      const url = createBlankFrameURL();
+      sharedPreservedFrameStore.set(
+        { cameraID: 'stream-loading' },
+        {
+          url,
+          date: new Date(),
+          zoom: { ...ZOOMED, isDefault: false, unzoomed: false },
+        },
+      );
 
-      // Holds the encoding of every frame until released: a card that Home
-      // Assistant builds when the old one leaves the page can start before the
-      // old card's frame is encoded.
-      const encodings: (() => void)[] = [];
-      const toBlob = HTMLCanvasElement.prototype.toBlob;
-      const release = (): void => {
-        vi.mocked(HTMLCanvasElement.prototype.toBlob).mockRestore?.();
-        encodings.splice(0).forEach((encode) => encode());
-      };
-      vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (
-        this: HTMLCanvasElement,
-        ...args: Parameters<HTMLCanvasElement['toBlob']>
-      ) {
-        encodings.push(() => toBlob.apply(this, args));
+      // The `ha` provider's player never loads in the harness, so the preserved
+      // frame stays instead.
+      const card = await mount(undefined, {
+        cameras: [{ ...createCameraConfig('stream-loading'), live_provider: 'ha' }],
       });
-      onTestFinished(release);
 
-      card.detach();
-      await vi.waitFor(() => assert(encodings.length));
-      const newCard = await mountWithPreservedFrames('encoding');
-
-      expect(
-        sharedPreservedFrameStore.get({ cameraID: 'encoding' }, PRESERVE_FRAME_SECONDS),
-      ).toBeNull();
-      await waitForRebuiltZoomer(newCard, zoomer);
-      release();
+      await card.waitForRender(() => {
+        const zoomer = getZoomer(card);
+        return zoomer && isDrawnZoomed(zoomer) && deepQuery(zoomer, `img[src="${url}"]`)
+          ? true
+          : null;
+      }, 'the preserved frame drawn at its zoom and pan');
     });
 
-    it('should preserve the zoom and pan of the frame for a card that leaves before showing it', async () => {
+    it('should start a new card at the zoom and pan of a frame that is still being encoded', async () => {
+      sharedPreservedFrameStore.setPendingFrame(
+        { cameraID: 'encoding' },
+        { date: new Date(), zoom: { ...ZOOMED, isDefault: false, unzoomed: false } },
+      );
+
+      const card = await mountWithPreservedFrames('encoding');
+
+      await card.waitForRender(() => {
+        const zoomer = getZoomer(card);
+        return zoomer && isDrawnZoomed(zoomer) ? true : null;
+      }, 'a zoomer drawn at the zoom and pan of the frame');
+    });
+
+    it('should keep the preserved zoom and pan when a hidden card is removed', async () => {
       const card = await mountWithPreservedFrames('hidden-card');
       const zoomer = await zoomIn(card);
       card.detach();
-      const frame = await waitForFrame('hidden-card', isAbout(ZOOMED.zoom));
+      const frame = await waitForFrameToBeStored('hidden-card', ZOOMED.zoom);
 
-      // The same frame with another picture, so that the frame the next card
-      // preserves (of the camera's picture) is told apart from it.
+      // Give the preserved frame a blank picture, so that
+      // `waitForNewerFrameToBeStored` can detect when the hidden card's frame
+      // replaces it.
       const blankURL = createBlankFrameURL();
       sharedPreservedFrameStore.set(
         { cameraID: 'hidden-card' },
@@ -830,96 +861,33 @@ describe('AdvancedCameraCardZoomer after a rebuild', () => {
       expect(getZoomReports(hiddenCard, 0)).toEqual([]);
 
       hiddenCard.detach();
-      await vi.waitFor(() => {
-        const newer = sharedPreservedFrameStore.get(
-          { cameraID: 'hidden-card' },
-          PRESERVE_FRAME_SECONDS,
-        );
-        assert(newer && newer.url !== blankURL);
-      });
+      await waitForNewerFrameToBeStored('hidden-card', blankURL);
       hide.remove();
 
       await waitForRebuiltZoomer(await mountWithPreservedFrames('hidden-card'), zoomer);
     });
 
-    it('should preserve the zoom and pan it started from after the frame was replaced', async () => {
-      const card = await mountWithPreservedFrames('replaced-frame');
-      const zoomer = await zoomIn(card);
-      card.detach();
-      await waitForFrame('replaced-frame', isAbout(ZOOMED.zoom));
-
-      const hide = hideCards();
-      const hiddenCard = await mountWithPreservedFrames('replaced-frame');
-      expect(getZoomReports(hiddenCard, 0)).toEqual([]);
-
-      // A newer frame without a zoom (e.g. from another card without a
-      // `card_id`) replaces the one the hidden card started from.
+    it('should keep the preserved zoom when a card that is not zoomable is removed', async () => {
       const blankURL = createBlankFrameURL();
       sharedPreservedFrameStore.set(
-        { cameraID: 'replaced-frame' },
-        { url: blankURL, date: new Date(), zoom: null },
+        { cameraID: 'not-zoomable' },
+        {
+          url: blankURL,
+          date: new Date(),
+          zoom: { ...ZOOMED, isDefault: false, unzoomed: false },
+        },
       );
-
-      hiddenCard.detach();
-      await vi.waitFor(() => {
-        const newer = sharedPreservedFrameStore.get(
-          { cameraID: 'replaced-frame' },
-          PRESERVE_FRAME_SECONDS,
-        );
-        assert(newer && newer.url !== blankURL);
-      });
-      hide.remove();
-
-      await waitForRebuiltZoomer(
-        await mountWithPreservedFrames('replaced-frame'),
-        zoomer,
-      );
-    });
-
-    it('should not preserve the zoom of the frame for a card that leaves with a zoom request pending', async () => {
-      const blankURL = storeZoomedBlankFrame('pending-request');
-      hideCards();
-
-      // The second camera's live view loads only once it is selected, so the
-      // zoom requested for it beforehand is pending when it starts.
-      const card = await mountWithPreservedFrames('pending-other', {
-        cameras: [
-          createCameraConfig('pending-other'),
-          createCameraConfig('pending-request'),
-        ],
-      });
-      const zoomer = getZoomer(card);
-      assert(zoomer);
-      dispatchActionExecutionRequest(zoomer, {
-        actions: createPTZDigitalAction({
-          absolute: { zoom: 2, pan: ZOOMED.pan },
-          targetID: 'pending-request',
-        }),
-      });
-      dispatchActionExecutionRequest(zoomer, {
-        actions: createCameraAction('pending-request'),
-      });
-      await vi.waitFor(() =>
-        assert(card.events.getEntries('advanced-camera-card:media:loaded').length >= 2),
-      );
-
-      card.detach();
-
-      expect((await waitForNewerFrame('pending-request', blankURL)).zoom).toBeNull();
-    });
-
-    it('should not preserve the zoom of the frame for a card that cannot zoom', async () => {
-      const blankURL = storeZoomedBlankFrame('not-zoomable');
       const card = await mountWithPreservedFrames('not-zoomable', {
         live: { zoomable: false },
       });
 
       card.detach();
 
-      expect((await waitForNewerFrame('not-zoomable', blankURL)).zoom).toBeNull();
+      const frame = await waitForNewerFrameToBeStored('not-zoomable', blankURL);
+      expect(frame.zoom?.zoom).toBe(ZOOMED.zoom);
     });
 
-    it('should preserve the zoom and pan shown after a call ends', async () => {
+    it('should keep the zoom of a called camera after the call ends', async () => {
       const DOORBELL_ENTITY = 'binary_sensor.doorbell';
       const OTHER_ENTITY = 'camera.other';
       const card = await MountedCardFactory.createFromSource(
@@ -944,7 +912,11 @@ describe('AdvancedCameraCardZoomer after a rebuild', () => {
         { toleratedConsoleErrors: [RESIZE_LOOP_CONSOLE_ERROR] },
       );
       await card.events.waitForFirst('advanced-camera-card:media:loaded');
-      const getCallZoomer = (): HTMLElement | null => {
+
+      // Ring the doorbell, so that the card switches from the other camera to a
+      // call with the doorbell's camera.
+      card.setEntityState(DOORBELL_ENTITY, 'on');
+      const zoomer = await card.waitForRender(() => {
         const provider = deepQueryAll<AdvancedCameraCardLiveProvider>(
           card.card,
           'advanced-camera-card-live-provider',
@@ -952,69 +924,48 @@ describe('AdvancedCameraCardZoomer after a rebuild', () => {
         return provider
           ? deepQuery<HTMLElement>(provider, 'advanced-camera-card-zoomer')
           : null;
-      };
-
-      // The doorbell rings: the card calls its camera, from another camera.
-      card.setEntityState(DOORBELL_ENTITY, 'on');
-      const zoomer = await card.waitForRender(getCallZoomer, 'the called camera');
-      const before = card.events.getEntries(ZOOM_CHANGE_EVENT).length;
+      }, 'the called camera');
       dispatchActionExecutionRequest(zoomer, {
         actions: createPTZDigitalAction({ absolute: ZOOMED, targetID: 'call' }),
       });
-      await waitForZoomReport(card, before, isZoomed, 'the zoom in');
+      await waitForZoomInView(card, 'call', isZoomed);
 
-      // The end of the call brings back the view from before it, without the
-      // zoom, while the camera's zoomer stays and still shows it.
       dispatchActionExecutionRequest(card.card, { actions: createCallEndAction() });
-      await card.waitForRender(
-        () =>
-          !deepQueryAll<AdvancedCameraCardLiveProvider>(
-            card.card,
-            'advanced-camera-card-live-provider',
-          ).find((provider) => provider.targetID === 'call')?.zoomStartSettings
-            ? true
-            : null,
-        'the view without the zoom',
-      );
-      expect(getCallZoomer()).toBe(zoomer);
-      await card.waitForRender(
-        () => (isDrawnZoomed(zoomer) ? true : null),
-        'the zoomer drawn at the zoom',
-      );
+
+      // `zoom_in` adds 0.1 to the zoom in the card's view, so it only reaches 0.1
+      // more than `ZOOMED` if the view after the call still has that zoom.
+      dispatchActionExecutionRequest(zoomer, {
+        actions: createPTZDigitalAction({ ptzAction: 'zoom_in', targetID: 'call' }),
+      });
+      await waitForZoomInView(card, 'call', isZoom(ZOOMED.zoom + 0.1));
 
       card.detach();
 
-      await waitForFrame('call', isAbout(ZOOMED.zoom));
+      await waitForFrameToBeStored('call', ZOOMED.zoom + 0.1);
     });
 
-    it('should keep the zoom and pan through several new cards', async () => {
+    it('should keep the zoom and pan when the card is replaced twice', async () => {
       const card = await mountWithPreservedFrames('new-cards');
       const zoomer = await zoomIn(card);
 
       const secondCard = await replaceCard(card, 'new-cards', ZOOMED.zoom);
       await waitForRebuiltZoomer(secondCard, zoomer);
-      // A new zoomer reports its pan a little after it draws it (until then it
-      // reports the center), and a card preserves the zoom and pan its view
-      // holds, which follows the reports.
-      await secondCard.waitForRender(() => {
-        const provider = deepQuery<AdvancedCameraCardLiveProvider>(
-          secondCard.card,
-          'advanced-camera-card-live-provider',
-        );
-        const observed = provider?.zoomStartSettings;
-        return observed && isZoomed(observed) ? true : null;
-      }, 'the view holding the zoom and pan');
+
+      // Panzoom applies the starting pan of a new zoomer slightly after its zoom,
+      // so the zoomer first reports a centered pan. To avoid preserving that, wait
+      // for the actual pan before replacing the card.
+      await waitForZoomInView(secondCard, 'new-cards', isZoomed);
       const thirdCard = await replaceCard(secondCard, 'new-cards', ZOOMED.zoom);
 
       await waitForRebuiltZoomer(thirdCard, zoomer);
     });
 
-    it('should start from the zoom of its own card over that of the frame', async () => {
+    it('should use the zoom and pan of the card rather than those of the preserved frame', async () => {
       const card = await mountWithPreservedFrames('own-zoom');
       const zoomer = await zoomIn(card);
 
-      // A frame at another zoom, newer than the one this card preserves as it
-      // leaves the page (e.g. from another card without a `card_id`).
+      // Preserve a frame with another zoom, dated in the future so that the card's
+      // own frame does not replace it.
       const url = createBlankFrameURL();
       sharedPreservedFrameStore.set(
         { cameraID: 'own-zoom' },
@@ -1030,21 +981,22 @@ describe('AdvancedCameraCardZoomer after a rebuild', () => {
       await waitForRebuiltZoomer(card, zoomer);
     });
 
-    it('should preserve a zoom change of a picture that has not changed', async () => {
+    it('should preserve a new zoom when the picture is unchanged', async () => {
       const card = await mountWithPreservedFrames('same-picture');
       const zoomer = await zoomIn(card);
       dispatchActionExecutionRequest(zoomer, {
         actions: createPTZDigitalAction({ absolute: { zoom: 2, pan: ZOOMED.pan } }),
       });
-      await waitForZoomInView(card, 2);
+      await waitForZoomInView(card, 'same-picture', isZoom(2));
       card.setPageVisible(false);
-      const hiddenFrame = await waitForFrame('same-picture', isAbout(2));
+      const hiddenFrame = await waitForFrameToBeStored('same-picture', 2);
       card.setPageVisible(true);
       await zoomIn(card);
 
       const newCard = await replaceCard(card, 'same-picture', ZOOMED.zoom);
 
-      // The same picture, preserved again at another zoom.
+      // The preserved frame still has the picture and date from when the page was
+      // hidden.
       const frame = sharedPreservedFrameStore.get(
         { cameraID: 'same-picture' },
         PRESERVE_FRAME_SECONDS,
@@ -1054,7 +1006,7 @@ describe('AdvancedCameraCardZoomer after a rebuild', () => {
       await waitForRebuiltZoomer(newCard, zoomer);
     });
 
-    it('should start a new card at the default zoom after a return to the default', async () => {
+    it('should start a new card at the default zoom after the user zooms out', async () => {
       const card = await mountWithPreservedFrames('back-to-default');
       const zoomer = await zoomIn(card);
       const newCard = await replaceCard(card, 'back-to-default', ZOOMED.zoom);
@@ -1067,16 +1019,16 @@ describe('AdvancedCameraCardZoomer after a rebuild', () => {
           absolute: { zoom: 1, pan: { x: 50, y: 50 } },
         }),
       });
-      await waitForZoomInView(newCard, 1);
+      await waitForZoomInView(newCard, 'back-to-default', isZoom(1));
 
-      await waitForDrawnDefault(await replaceCard(newCard, 'back-to-default', 1));
+      await waitForDefaultZoom(await replaceCard(newCard, 'back-to-default', 1));
     });
 
-    it('should start a new card at the default zoom once the frame expired', async () => {
+    it('should start a new card at the default zoom once the preserved frame expires', async () => {
       const card = await mountWithPreservedFrames('expired');
       await zoomIn(card);
       card.detach();
-      await waitForFrame('expired', isAbout(ZOOMED.zoom));
+      await waitForFrameToBeStored('expired', ZOOMED.zoom);
 
       vi.useFakeTimers({ shouldAdvanceTime: true });
       onTestFinished(() => {
@@ -1085,7 +1037,7 @@ describe('AdvancedCameraCardZoomer after a rebuild', () => {
 
       await card.advanceSeconds(PRESERVE_FRAME_SECONDS);
 
-      await waitForDrawnDefault(await mountWithPreservedFrames('expired'));
+      await waitForDefaultZoom(await mountWithPreservedFrames('expired'));
     });
   });
 

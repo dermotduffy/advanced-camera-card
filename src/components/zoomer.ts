@@ -29,8 +29,10 @@ export class AdvancedCameraCardZoomer extends LitElement {
   @property({ attribute: false })
   public startSettings?: ZoomSettingsObserved | null;
 
+  // Whether the user's gestures can zoom and pan (requests in `settings` always
+  // apply).
   @property({ attribute: false })
-  public zoom = true;
+  public zoomEnabled = true;
 
   // The dimensions the media inside is laid out with.
   @property({ attribute: false })
@@ -65,8 +67,8 @@ export class AdvancedCameraCardZoomer extends LitElement {
       this.toggleAttribute('zoomed', this._zoomed);
     }
 
-    if (changedProps.has('zoom')) {
-      this._zoomController.setZoom(this.zoom);
+    if (changedProps.has('zoomEnabled')) {
+      this._zoomController.setZoomEnabled(this.zoomEnabled);
     }
     if (changedProps.has('dimensionsConfig')) {
       this._zoomController.setDimensionsConfig(this.dimensionsConfig ?? null);
