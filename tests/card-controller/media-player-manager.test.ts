@@ -10,7 +10,13 @@ import type { HomeAssistant } from '../../src/ha/types.js';
 import { ViewMediaType } from '../../src/view/item.js';
 import { createCameraManager, createStore } from '../camera-manager/test-utils';
 import { createCameraConfig, createConfig } from '../config/test-utils';
-import { createCardAPI, createHASS, createStateEntity } from '../test-utils.js';
+import {
+  createCardAPI,
+  createDisplayEntities,
+  createHASS,
+  createRegistryEntity,
+  createStateEntity,
+} from '../test-utils.js';
 import { TestViewMedia } from '../view/test-utils';
 
 const createHASSWithMediaPlayers = (): HomeAssistant => {
@@ -54,10 +60,10 @@ const createHASSWithMediaPlayers = (): HomeAssistant => {
   });
 
   // `media_player.ok3` is missing from the entity registry.
-  hass.entities = {
-    'media_player.ok1': { entity_id: 'media_player.ok1' },
-    'media_player.ok2': { entity_id: 'media_player.ok2', hidden: true },
-  };
+  hass.entities = createDisplayEntities([
+    createRegistryEntity({ entity_id: 'media_player.ok1' }),
+    createRegistryEntity({ entity_id: 'media_player.ok2', hidden_by: 'user' }),
+  ]);
   return hass;
 };
 

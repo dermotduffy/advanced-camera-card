@@ -1,6 +1,5 @@
 import type { ActionsExecutor } from '../../card-controller/actions/types';
 import type { PTZAction, PTZActionPhase } from '../../config/schema/actions/custom/ptz';
-import type { EntityRegistryManager } from '../../ha/registry/entity/types';
 import type { HomeAssistant } from '../../ha/types';
 import {
   PTZMovementType,
@@ -11,10 +10,6 @@ import type { CameraInitializationOptions } from '../camera';
 import { EntityCamera } from '../entity-camera';
 import { getPTZCapabilitiesFromCameraConfig, mergePTZCapabilities } from '../utils/ptz';
 
-interface TPLinkCameraInitializationOptions extends CameraInitializationOptions {
-  entityRegistryManager: EntityRegistryManager;
-}
-
 interface PTZEntities {
   left?: string;
   right?: string;
@@ -23,12 +18,12 @@ interface PTZEntities {
 }
 type PTZEntity = keyof PTZEntities;
 
-export class TPLinkCamera extends EntityCamera<TPLinkCameraInitializationOptions> {
+export class TPLinkCamera extends EntityCamera {
   private _ptzEntities: PTZEntities | null = null;
 
   protected async _initializeBeforeCapabilities(
     hass: HomeAssistant,
-    options: TPLinkCameraInitializationOptions,
+    options: CameraInitializationOptions,
   ): Promise<void> {
     await super._initializeBeforeCapabilities(hass, options);
     this._ptzEntities = this._getPTZEntities(hass);
@@ -36,7 +31,7 @@ export class TPLinkCamera extends EntityCamera<TPLinkCameraInitializationOptions
 
   protected async _getRawCapabilities(
     hass: HomeAssistant,
-    options: TPLinkCameraInitializationOptions,
+    options: CameraInitializationOptions,
   ): Promise<CapabilitiesRaw> {
     const configPTZ = getPTZCapabilitiesFromCameraConfig(this.getConfig());
     const tplinkPTZ = this._ptzEntities

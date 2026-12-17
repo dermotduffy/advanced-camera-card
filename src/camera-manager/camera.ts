@@ -201,7 +201,8 @@ export class Camera<
       return;
     }
 
-    // `device_class` lives on state attributes, not on the registry entry.
+    // `hass.entities` only holds enabled entities. `device_class` lives on state
+    // attributes, not on the registry entry.
     const doorbells = Object.values(hass.entities)
       .filter(
         (ent) =>

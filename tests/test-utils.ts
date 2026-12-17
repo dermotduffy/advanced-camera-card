@@ -229,8 +229,8 @@ export const createRegistryEntity = (entity?: Partial<Entity>): Entity => {
   };
 };
 
-// The `hass.entities` Home Assistant derives from these registry entries: the
-// enabled ones only.
+// Returns what `hass.entities` would contain if Home Assistant had these registry
+// entries. Home Assistant leaves out disabled entities, so this does too.
 export const createDisplayEntities = (
   entities: Entity[],
 ): Record<string, EntityRegistryDisplayEntry> =>
@@ -243,6 +243,7 @@ export const createDisplayEntities = (
           entity_id: entity.entity_id,
           platform: entity.platform,
           ...(entity.device_id && { device_id: entity.device_id }),
+          ...(entity.hidden_by && { hidden: true }),
         },
       ]),
   );

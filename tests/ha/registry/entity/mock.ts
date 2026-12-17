@@ -25,17 +25,17 @@ export class EntityRegistryManagerMock implements EntityRegistryManager {
     return this._cache.get(entityID);
   }
 
-  // Matches against the `hass.entities` this registry would give, rather than
-  // the one passed in.
+  // Ignores `_hass`: the `hass.entities` entries are built from this mock's own
+  // entities, so tests do not have to set up both.
   public async getMatchingEntities(
     _hass: HomeAssistant,
-    func: (entity: EntityRegistryDisplayEntry) => boolean,
+    shouldLookUp: (entity: EntityRegistryDisplayEntry) => boolean,
   ): Promise<Entity[]> {
     const entities = this._cache.getMatches(() => true);
     const displayEntities = createDisplayEntities(entities);
     return entities.filter((entity) => {
       const displayEntity = displayEntities[entity.entity_id];
-      return !!displayEntity && func(displayEntity);
+      return !!displayEntity && shouldLookUp(displayEntity);
     });
   }
 }

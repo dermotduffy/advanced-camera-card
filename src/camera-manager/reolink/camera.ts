@@ -245,17 +245,18 @@ export class ReolinkCamera extends EntityCamera<ReolinkCameraInitializationOptio
       return null;
     }
 
-    // Dual lens cameras put the camera entity on a child device of the one
-    // holding the PTZ entities, so the search cannot be narrowed by device.
     const uniqueIDPrefix = this._getPTZEntityUniqueIDPrefix();
-    const allRelevantEntities = (
-      await entityRegistry.getMatchingEntities(
-        hass,
-        (ent) =>
-          ent.platform === 'reolink' &&
-          ['button', 'number', 'select'].includes(computeDomain(ent.entity_id)),
-      )
-    ).filter(
+    const candidates = await entityRegistry.getMatchingEntities(
+      hass,
+      (ent) =>
+        ent.platform === 'reolink' &&
+        ['button', 'number', 'select'].includes(computeDomain(ent.entity_id)),
+    );
+
+    // getMatchingEntities uses `hass.entities`, which has no `unique_id` or
+    // `config_entry_id`, so those are checked once the full entries have been
+    // fetched above.
+    const allRelevantEntities = candidates.filter(
       (ent: Entity) =>
         ent.config_entry_id === this._entity?.config_entry_id &&
         !!ent.unique_id &&

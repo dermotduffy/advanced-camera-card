@@ -74,7 +74,7 @@ describe('TPLinkCamera', () => {
       config_entry_id: 'tplink_config_entry_1',
     }),
   ];
-  // Home Assistant holding these entities, in its registry and `hass.entities`.
+
   const createOptions = (entities: Entity[]) => {
     const hass = createHASS();
     hass.entities = createDisplayEntities(entities);

@@ -10,6 +10,9 @@ import {
   type EntityRegistryManager,
 } from './types.js';
 
+// Resolves once the fetched entries are in the cache, or the fetch has failed.
+type EntityRegistryFetch = Promise<void>;
+
 // This class manages interactions with entities, fetching only the registry
 // entries asked for and caching them forever.
 
@@ -18,7 +21,7 @@ export class EntityRegistryManagerLive implements EntityRegistryManager {
 
   // Cameras initialize concurrently and often look up the same entries, so a
   // fetch in flight is shared rather than repeated.
-  private _fetches = new Map<string, Promise<void>>();
+  private _fetches = new Map<string, EntityRegistryFetch>();
 
   constructor(cache: EntityCache) {
     this._cache = cache;
@@ -49,12 +52,12 @@ export class EntityRegistryManagerLive implements EntityRegistryManager {
 
   public async getMatchingEntities(
     hass: HomeAssistant,
-    func: (entity: EntityRegistryDisplayEntry) => boolean,
+    shouldLookUp: (entity: EntityRegistryDisplayEntry) => boolean,
   ): Promise<Entity[]> {
     // `hass.entities` holds only some fields of each entry, so it narrows the
     // search before the full entries of the matches are fetched.
     const entityIDs = Object.values(hass.entities)
-      .filter(func)
+      .filter(shouldLookUp)
       .map((entity) => entity.entity_id);
 
     const toFetch = entityIDs.filter(

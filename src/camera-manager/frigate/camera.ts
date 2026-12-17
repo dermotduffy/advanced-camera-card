@@ -174,10 +174,10 @@ export class FrigateCamera extends Camera<FrigateCameraInitializationOptions> {
 
     // Motion/occupancy auto-discovery requires the camera entity to derive
     // the matching binary_sensor unique_ids.
-    if (getCameraEntityFromConfig(config) && !this._entity) {
-      throw new CameraNoEntityError(config);
-    }
     if (!this._entity) {
+      if (getCameraEntityFromConfig(config)) {
+        throw new CameraNoEntityError(config);
+      }
       return;
     }
     const configEntryID = this._entity.config_entry_id;
@@ -185,15 +185,20 @@ export class FrigateCamera extends Camera<FrigateCameraInitializationOptions> {
     // Find the correct entities for the motion & occupancy sensors. They
     // are binary_sensors with the same config entry ID as the camera;
     // searching via unique_id ensures this still works if the user renames
-    // the entity_id. Zone sensors belong to the zone's device rather than the
-    // camera's, so the search cannot be narrowed by device.
-    const binarySensorEntities = (
-      await options.entityRegistryManager.getMatchingEntities(
-        hass,
-        (ent) =>
-          ent.platform === 'frigate' && ent.entity_id.startsWith('binary_sensor.'),
-      )
-    ).filter((ent) => ent.config_entry_id === configEntryID);
+    // the entity_id.
+    //
+    // Sensors on other devices are included because Frigate gives each zone its
+    // own device, which holds that zone's occupancy sensors.
+    const candidates = await options.entityRegistryManager.getMatchingEntities(
+      hass,
+      (ent) => ent.platform === 'frigate' && ent.entity_id.startsWith('binary_sensor.'),
+    );
+
+    // getMatchingEntities uses `hass.entities`, which has no `config_entry_id`,
+    // so that is checked once the full entries have been fetched above.
+    const binarySensorEntities = candidates.filter(
+      (ent) => ent.config_entry_id === configEntryID,
+    );
 
     if (config.triggers.motion) {
       const motionEntity = this._getMotionSensor(config, [

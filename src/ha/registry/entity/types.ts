@@ -23,9 +23,12 @@ export const entityEntriesSchema = z.record(z.string(), entitySchema.nullable())
 
 export interface EntityRegistryManager {
   getEntity(hass: HomeAssistant, entityID: string): Promise<Entity | null>;
+
+  // `shouldLookUp` is given the `hass.entities` entry. It should return `true`
+  // for entities that are to be fetched.
   getMatchingEntities(
     hass: HomeAssistant,
-    func: (entity: EntityRegistryDisplayEntry) => boolean,
+    shouldLookUp: (entity: EntityRegistryDisplayEntry) => boolean,
   ): Promise<Entity[]>;
 }
 

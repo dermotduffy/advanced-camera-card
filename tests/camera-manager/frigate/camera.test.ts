@@ -2239,8 +2239,8 @@ describe('FrigateCamera', () => {
       unique_id: '8c4e19d258359e82bc0cf9d47b021c46:motion_sensor:front_door',
     };
 
-    describe('should detect motion sensor', () => {
-      it('without a camera name', async () => {
+    describe('motion sensor detection', () => {
+      it('should find no motion sensor without a camera name', async () => {
         const entityRegistryManager = new EntityRegistryManagerMock([
           createRegistryEntity(cameraEntity),
           createRegistryEntity(motionSensorEntity),
@@ -2266,7 +2266,7 @@ describe('FrigateCamera', () => {
         expect(camera.getConfig().triggers.entities).toEqual([]);
       });
 
-      it('with camera entity and name', async () => {
+      it('should find the motion sensor with a camera entity and name', async () => {
         const entityRegistryManager = new EntityRegistryManagerMock([
           createRegistryEntity(cameraEntity),
           createRegistryEntity(motionSensorEntity),
@@ -2295,7 +2295,7 @@ describe('FrigateCamera', () => {
         expect(camera.getConfig().triggers.entities).toEqual(['binary_sensor.foo']);
       });
 
-      it('without matching entity', async () => {
+      it('should find no motion sensor without a matching entity', async () => {
         const camera = new FrigateCamera(
           createCameraConfig({
             camera_entity: 'camera.front_door',
@@ -2345,8 +2345,8 @@ describe('FrigateCamera', () => {
       });
     });
 
-    describe('should detect occupancy sensor', () => {
-      it('without a camera name', async () => {
+    describe('occupancy sensor detection', () => {
+      it('should find no occupancy sensor without a camera name', async () => {
         const entityRegistryManager = new EntityRegistryManagerMock([
           createRegistryEntity(cameraEntity),
           createRegistryEntity(occupancySensorEntityAll),
@@ -2371,7 +2371,7 @@ describe('FrigateCamera', () => {
         expect(camera.getConfig().triggers.entities).toEqual([]);
       });
 
-      it('without a camera name but with occupancy trigger', async () => {
+      it('should find no occupancy sensor without a camera entity or name', async () => {
         const entityRegistryManager = new EntityRegistryManagerMock([
           createRegistryEntity(cameraEntity),
           createRegistryEntity(occupancySensorEntityAll),
@@ -2395,7 +2395,7 @@ describe('FrigateCamera', () => {
         expect(camera.getConfig().triggers.entities).toEqual([]);
       });
 
-      it('without matching entity', async () => {
+      it('should find no occupancy sensor without a matching entity', async () => {
         const camera = new FrigateCamera(
           createCameraConfig({
             camera_entity: 'camera.front_door',
@@ -2421,7 +2421,7 @@ describe('FrigateCamera', () => {
         expect(camera.getConfig().triggers.entities).toEqual([]);
       });
 
-      it('with zones', async () => {
+      it('should find the occupancy sensor of a configured zone', async () => {
         // Frigate puts a zone's sensors on the zone's device, not the camera's.
         const entityRegistryManager = new EntityRegistryManagerMock([
           createRegistryEntity({ ...cameraEntity, device_id: 'camera_device' }),
@@ -2455,7 +2455,7 @@ describe('FrigateCamera', () => {
         expect(camera.getConfig().triggers.entities).toEqual(['binary_sensor.foo']);
       });
 
-      it('with labels', async () => {
+      it('should find the occupancy sensor of a configured label', async () => {
         const entityRegistryManager = new EntityRegistryManagerMock([
           createRegistryEntity(cameraEntity),
           createRegistryEntity({
@@ -2490,7 +2490,7 @@ describe('FrigateCamera', () => {
       });
     });
 
-    describe('should search for sensors', () => {
+    describe('sensor search', () => {
       const initializeMotionCamera = async (
         entityRegistryManager: EntityRegistryManagerMock,
         cameraEntityID?: string,
@@ -2516,7 +2516,7 @@ describe('FrigateCamera', () => {
         return camera;
       };
 
-      it('only among Frigate binary sensors', async () => {
+      it('should search only among Frigate binary sensors', async () => {
         const motionSensor = createRegistryEntity(motionSensorEntity);
         const entityRegistryManager = new EntityRegistryManagerMock([
           createRegistryEntity(cameraEntity),
@@ -2540,7 +2540,7 @@ describe('FrigateCamera', () => {
         expect(await getMatchingEntities.mock.results[0]?.value).toEqual([motionSensor]);
       });
 
-      it('only from the camera config entry', async () => {
+      it('should find only sensors from the camera config entry', async () => {
         const entityRegistryManager = new EntityRegistryManagerMock([
           createRegistryEntity(cameraEntity),
           createRegistryEntity({
@@ -2559,7 +2559,7 @@ describe('FrigateCamera', () => {
         expect(camera.getConfig().triggers.entities).toEqual(['binary_sensor.foo']);
       });
 
-      it('not at all without a camera entity', async () => {
+      it('should not search without a camera entity', async () => {
         const entityRegistryManager = new EntityRegistryManagerMock([
           createRegistryEntity(motionSensorEntity),
         ]);

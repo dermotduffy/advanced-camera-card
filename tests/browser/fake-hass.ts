@@ -305,14 +305,19 @@ export class FakeHASS {
       }
       return entry;
     });
-    this.registerCommand('config/entity_registry/get_entries', (message) =>
-      Object.fromEntries(
-        (message.entity_ids as string[]).map((entityID) => [
-          entityID,
-          this._registry.get(entityID) ?? null,
-        ]),
-      ),
-    );
+    this.registerCommand('config/entity_registry/get_entries', (message) => {
+      const entityIDs: unknown = message.entity_ids;
+      if (!Array.isArray(entityIDs)) {
+        throw new Error(
+          `FakeHASS needs a list of entity IDs, not: ${JSON.stringify(entityIDs)}`,
+        );
+      }
+      return Object.fromEntries(
+        entityIDs
+          .map(String)
+          .map((entityID) => [entityID, this._registry.get(entityID) ?? null]),
+      );
+    });
     this.registerCommand('lovelace/resources', () => []);
     this.registerCommand('media_source/resolve_media', (message) =>
       this._resolveMedia(message),
