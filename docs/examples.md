@@ -945,7 +945,8 @@ the menu and leaving any letterbox space at the bottom. The menu overlays the
 media on small landscape tablets, where the letterbox bars are tiny, and sits
 outside it whenever the screen has a bar to spare: in portrait, and on landscape
 screens that are at least 700px tall and no wider than 16:9. Portrait phones get
-smaller buttons.
+smaller buttons. These thresholds assume a 16:9 video and a card that fills the
+screen.
 
 ```yaml
 type: custom:advanced-camera-card
