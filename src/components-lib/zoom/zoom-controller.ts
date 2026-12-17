@@ -516,12 +516,18 @@ export class ZoomController {
       return;
     }
 
-    panzoom.zoom(desiredScale, {
-      // Zoom is stepped, not animated. If it is animated, there is interaction
-      // between the zoom and the pan below, and the pan would need to be
-      // delayed until after the zoom is complete.
-      animate: false,
-    });
+    // Panzoom reports every zoom call a frame later, with the pan it had at the
+    // call. A zoom to the same scale changes nothing, but its report, with the
+    // pan for the old size, would be passed on first and the right pan only
+    // when the change throttle ends.
+    if (!arefloatsApproximatelyEqual(panzoom.getScale(), desiredScale, ZOOM_PRECISION)) {
+      panzoom.zoom(desiredScale, {
+        // Zoom is stepped, not animated. If it is animated, there is interaction
+        // between the zoom and the pan below, and the pan would need to be
+        // delayed until after the zoom is complete.
+        animate: false,
+      });
+    }
 
     if (!(options?.animate ?? true)) {
       this._syncStartPan(panzoom, { x, y });

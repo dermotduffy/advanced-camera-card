@@ -883,10 +883,13 @@ describe('ZoomController', () => {
         }),
       );
 
+      const pansBeforeResize = vi.mocked(panzoom.pan).mock.calls.length;
       setElementToDefaultCardSize(element, 2);
       triggerResizeObserver();
 
-      expect(panzoom.zoom).toHaveBeenCalledTimes(2);
+      // The scale is already right, so only the pan is applied again.
+      expect(panzoom.zoom).toHaveBeenCalledTimes(1);
+      expect(panzoom.pan).toHaveBeenCalledTimes(pansBeforeResize + 1);
     });
 
     it('should apply new default settings after a user zoom', () => {
