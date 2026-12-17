@@ -228,7 +228,7 @@ See [layout examples](../../examples.md?id=layout-and-appearance).
 
 #### Layout **Visualizations**
 
-The `position` visualizations use `fit: cover`. With `fit: contain` the same `x` and `y` values place the letterboxed media within the dimensions instead.
+The `position` visualizations use `fit: cover`. With `fit: contain`, `position` instead places the letterboxed media along the axis that has the letterbox bars.
 
 ##### `fit`
 
