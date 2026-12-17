@@ -943,7 +943,7 @@ This example fills a [panel](https://www.home-assistant.io/dashboards/panel/)
 dashboard on a wall-mounted tablet: in landscape the media is centered with the
 menu overlaid on it. In portrait the menu moves outside the card and the media
 is pinned right under it (`position.y: 0`) instead of floating in the middle,
-and on phones the menu buttons shrink further.
+and on portrait phones the menu buttons shrink further.
 
 ```yaml
 type: custom:advanced-camera-card
@@ -956,7 +956,7 @@ cameras:
           x: 50
           'y': 50
 dimensions:
-  # Use the whole panel in any orientation, instead of a fixed aspect ratio.
+  # No aspect ratio is enforced in any view, which suits a panel dashboard.
   aspect_ratio_mode: unconstrained
 menu:
   style: overlay
