@@ -2,23 +2,41 @@ import type { ViewContext } from 'view';
 import { describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
+import type { Capabilities } from '../../../src/camera-manager/capabilities';
+import type { CameraManagerStore } from '../../../src/camera-manager/store';
 import type { CardController } from '../../../src/card-controller/controller';
 import type { ViewFactory } from '../../../src/card-controller/view/factory';
 import { MergeContextViewModifier } from '../../../src/card-controller/view/modifiers/merge-context';
 import { SetQueryViewModifier } from '../../../src/card-controller/view/modifiers/set-query';
-import type {
-  QueryExecutorOptions,
-  ViewModifier,
+import {
+  ViewDeferred,
+  ViewIncompatible,
+  type QueryExecutorOptions,
+  type ViewModifier,
 } from '../../../src/card-controller/view/types';
 import { ViewManager } from '../../../src/card-controller/view/view-manager';
 import type { ViewQueryExecutor } from '../../../src/card-controller/view/view-query-executor';
 import type { ViewTransitionPolicy } from '../../../src/card-controller/view/view-transition-policy';
+import type { ViewDisplayMode } from '../../../src/config/schema/common/display';
 import { ViewMedia, ViewMediaType } from '../../../src/view/item';
 import { QueryResults } from '../../../src/view/query-results';
-import { UnifiedQuery } from '../../../src/view/unified-query';
+import { createLastSpan, UnifiedQuery } from '../../../src/view/unified-query';
 import type { View } from '../../../src/view/view';
+import {
+  createCameraManager,
+  createCapabilities,
+  createStore,
+} from '../../camera-manager/test-utils';
 import { createCardAPI } from '../../test-utils';
-import { createEventQuery, createView } from '../../view/test-utils';
+import { createPromiseWithResolvers } from '../../utils/test-utils';
+import {
+  createEventQuery,
+  createFolderQuery,
+  createQuerySpan,
+  createView,
+  TestViewMedia,
+} from '../../view/test-utils';
+import { createPopulatedAPI } from './test-utils';
 
 const createInitializedCardAPI = (initialized?: boolean): CardController => {
   const api = createCardAPI();
@@ -645,7 +663,8 @@ describe('should handle exceptions', () => {
     const viewFactory = mock<ViewFactory>();
     viewFactory.getViewDefault.mockReturnValue(createView());
     const viewQueryExecutor = mock<ViewQueryExecutor>();
-    viewQueryExecutor.getQueryModifiers.mockResolvedValue(null);
+    const query = createPromiseWithResolvers<ViewModifier[] | null>();
+    viewQueryExecutor.getQueryModifiers.mockReturnValue(query.promise);
 
     const api = createInitializedCardAPI();
     const manager = new ViewManager(api, {
@@ -653,16 +672,30 @@ describe('should handle exceptions', () => {
       viewQueryExecutor: viewQueryExecutor,
     });
 
-    await manager.setViewDefaultWithNewQuery();
+    const update = manager.setViewDefaultWithNewQuery();
 
-    // Reset is called twice: once at dispatch (supersedes any prior error)
-    // and once after success (clears on confirmed success).
     expect(api.getIssueManager().reset).toHaveBeenCalledWith('media_query');
-    expect(
-      vi
-        .mocked(api.getIssueManager().reset)
-        .mock.calls.filter(([key]) => key === 'media_query').length,
-    ).toBe(2);
+
+    query.resolve(null);
+    await update;
+  });
+
+  it('should reset media_query only once a retry succeeds', async () => {
+    const viewFactory = mock<ViewFactory>();
+    viewFactory.getViewByParameters.mockReturnValue(createView());
+    const viewQueryExecutor = mock<ViewQueryExecutor>();
+    const query = createPromiseWithResolvers<ViewModifier[] | null>();
+    viewQueryExecutor.getQueryModifiers.mockReturnValue(query.promise);
+
+    const api = createInitializedCardAPI();
+    const manager = new ViewManager(api, { viewFactory, viewQueryExecutor });
+
+    const update = manager.setViewWithRetriedQuery({ type: 'existing' });
+    expect(api.getIssueManager().reset).not.toHaveBeenCalledWith('media_query');
+
+    query.resolve(null);
+    await update;
+    expect(api.getIssueManager().reset).toHaveBeenCalledWith('media_query');
   });
 
   it('should retry a failed new query as an existing query', async () => {
@@ -987,7 +1020,7 @@ describe('should retry a failed query', () => {
       expect.objectContaining({ params: expect.objectContaining({ query }) }),
     );
     expect(viewQueryExecutor.getQueryModifiers).toHaveBeenCalledWith(
-      view,
+      query,
       queryExecutorOptions,
     );
     expect(api.getIssueManager().reset).not.toHaveBeenCalledWith('media_query');
@@ -1250,7 +1283,7 @@ describe('should apply async view modifications', () => {
     viewQueryExecutor.getQueryModifiers.mockImplementation(
       async (
         // eslint-disable-next-line @typescript-eslint/no-unused-vars
-        _view: View,
+        _query: UnifiedQuery | null,
         // eslint-disable-next-line @typescript-eslint/no-unused-vars
         _executorqueryExecutorOptions?: QueryExecutorOptions,
       ): Promise<ViewModifier[] | null> => {
@@ -1280,6 +1313,44 @@ describe('should apply async view modifications', () => {
     expect(manager.getView()?.context?.loading?.query).toBeUndefined();
   });
 
+  it('should ignore results when another query replaced theirs', async () => {
+    const viewFactory = mock<ViewFactory>();
+    viewFactory.getViewDefault.mockReturnValue(
+      createView({
+        view: 'live',
+        query: new UnifiedQuery({ nodes: [createEventQuery('camera.office')] }),
+      }),
+    );
+    const viewQueryExecutor = mock<ViewQueryExecutor>();
+    const manager = new ViewManager(createInitializedCardAPI(), {
+      viewFactory,
+      viewQueryExecutor,
+      viewTransitionPolicy: mock<ViewTransitionPolicy>(),
+    });
+
+    const replacementQuery = new UnifiedQuery({
+      nodes: [createEventQuery('camera.office'), createEventQuery('camera.kitchen')],
+    });
+    const replacementResults = new QueryResults();
+    viewQueryExecutor.getQueryModifiers.mockImplementation(async () => {
+      manager.setViewWithModifiers([
+        new SetQueryViewModifier({
+          query: replacementQuery,
+          queryResults: replacementResults,
+        }),
+      ]);
+      return [new SetQueryViewModifier({ queryResults: new QueryResults() })];
+    });
+
+    await manager.setViewDefaultWithNewQuery();
+
+    expect(manager.getView()?.query).toEqual(replacementQuery);
+    expect(manager.getView()?.queryResults?.getResults()).toBe(
+      replacementResults.getResults(),
+    );
+    expect(manager.getView()?.context?.loading?.query).toBeUndefined();
+  });
+
   describe('should manage loading state correctly', () => {
     it('should mark as not loading when with major media change', async () => {
       const viewFactory = mock<ViewFactory>();
@@ -1294,7 +1365,7 @@ describe('should apply async view modifications', () => {
       viewQueryExecutor.getQueryModifiers.mockImplementation(
         async (
           // eslint-disable-next-line @typescript-eslint/no-unused-vars
-          _view: View,
+          _query: UnifiedQuery | null,
           // eslint-disable-next-line @typescript-eslint/no-unused-vars
           _executorqueryExecutorOptions?: QueryExecutorOptions,
         ): Promise<ViewModifier[] | null> => {
@@ -1330,7 +1401,7 @@ describe('should apply async view modifications', () => {
       viewQueryExecutor.getQueryModifiers.mockImplementation(
         async (
           // eslint-disable-next-line @typescript-eslint/no-unused-vars
-          _view: View,
+          _query: UnifiedQuery | null,
           // eslint-disable-next-line @typescript-eslint/no-unused-vars
           _executorqueryExecutorOptions?: QueryExecutorOptions,
         ): Promise<ViewModifier[] | null> => {
@@ -1366,7 +1437,7 @@ describe('should apply async view modifications', () => {
       viewQueryExecutor.getQueryModifiers.mockImplementation(
         async (
           // eslint-disable-next-line @typescript-eslint/no-unused-vars
-          _view: View,
+          _query: UnifiedQuery | null,
           // eslint-disable-next-line @typescript-eslint/no-unused-vars
           _executorqueryExecutorOptions?: QueryExecutorOptions,
         ): Promise<ViewModifier[] | null> => {
@@ -1477,7 +1548,8 @@ describe('should prepare views with the view transition policy', () => {
   });
 
   it('should skip the cache for a new query', async () => {
-    const view = createView();
+    const query = new UnifiedQuery({ nodes: [createEventQuery('camera')] });
+    const view = createView({ query });
     const viewFactory = mock<ViewFactory>();
     viewFactory.getViewDefault.mockReturnValue(view);
     const viewQueryExecutor = mock<ViewQueryExecutor>();
@@ -1489,14 +1561,15 @@ describe('should prepare views with the view transition policy', () => {
     });
     await manager.setViewDefaultWithNewQuery();
 
-    expect(viewQueryExecutor.getQueryModifiers).toHaveBeenCalledWith(view, {
+    expect(viewQueryExecutor.getQueryModifiers).toHaveBeenCalledWith(query, {
       allowCached: false,
     });
   });
 
   it('should run and retry a new query with options added by the policy', async () => {
     const error = new Error();
-    const view = createView();
+    const query = new UnifiedQuery({ nodes: [createEventQuery('camera')] });
+    const view = createView({ query });
     const viewFactory = mock<ViewFactory>();
     viewFactory.getViewByParameters.mockReturnValue(view);
     const viewQueryExecutor = mock<ViewQueryExecutor>();
@@ -1516,7 +1589,7 @@ describe('should prepare views with the view transition policy', () => {
     });
 
     const queryExecutorOptions = { rejectResults, selectResult: { id: 'id' } };
-    expect(viewQueryExecutor.getQueryModifiers).toHaveBeenCalledWith(view, {
+    expect(viewQueryExecutor.getQueryModifiers).toHaveBeenCalledWith(query, {
       allowCached: false,
       ...queryExecutorOptions,
     });
@@ -1544,7 +1617,867 @@ describe('should prepare views with the view transition policy', () => {
     manager.setViewByParameters();
     await manager.setViewByParametersWithNewQuery();
 
-    const [view] = vi.mocked(viewQueryExecutor.getQueryModifiers).mock.calls[0];
-    expect(view.query?.isEqual(galleryQuery)).toBe(true);
+    const [query] = vi.mocked(viewQueryExecutor.getQueryModifiers).mock.calls[0];
+    expect(query?.isEqual(galleryQuery)).toBe(true);
+  });
+});
+
+describe('requestDefaultQueryRebuild', () => {
+  // Replace the camera manager's epoch (as happens when a camera becomes ready).
+  const replaceCameraManagerEpoch = (api: CardController): void => {
+    const cameraManager = api.getCameraManager();
+    vi.mocked(cameraManager.getEpoch).mockReturnValue({ manager: cameraManager });
+  };
+
+  const createRebuildAPI = (): CardController => {
+    const api = createInitializedCardAPI();
+    vi.mocked(api.getCameraManager).mockReturnValue(createCameraManager());
+    replaceCameraManagerEpoch(api);
+    return api;
+  };
+
+  const createDefaultQuery = (): UnifiedQuery =>
+    new UnifiedQuery({ nodes: [createEventQuery('camera.office')] });
+
+  const createLifecycleManager = (
+    view: View,
+    defaultQuery: UnifiedQuery | null,
+  ): {
+    api: CardController;
+    manager: ViewManager;
+    viewFactory: ReturnType<typeof mock<ViewFactory>>;
+    viewQueryExecutor: ReturnType<typeof mock<ViewQueryExecutor>>;
+    viewTransitionPolicy: ReturnType<typeof mock<ViewTransitionPolicy>>;
+  } => {
+    const viewFactory = mock<ViewFactory>();
+    viewFactory.getViewDefault.mockReturnValue(view);
+    const viewQueryExecutor = mock<ViewQueryExecutor>();
+    viewQueryExecutor.getQueryChunkSize.mockReturnValue(42);
+    const viewTransitionPolicy = mock<ViewTransitionPolicy>();
+    viewTransitionPolicy.getTransitionModifiers.mockReturnValue([]);
+    viewTransitionPolicy.getDefaultQuery.mockReturnValue(defaultQuery);
+    viewTransitionPolicy.isDefaultQuery.mockImplementation(
+      (currentView) =>
+        currentView.view === view.view && currentView.camera === view.camera,
+    );
+
+    const api = createRebuildAPI();
+    const manager = new ViewManager(api, {
+      viewFactory,
+      viewQueryExecutor,
+      viewTransitionPolicy,
+    });
+    manager.setViewDefault();
+    return { api, manager, viewFactory, viewQueryExecutor, viewTransitionPolicy };
+  };
+
+  it('should set the default view when there is no view', async () => {
+    const api = createRebuildAPI();
+    const factory = mock<ViewFactory>();
+    factory.getViewDefault.mockReturnValue(createView());
+    const viewQueryExecutor = mock<ViewQueryExecutor>();
+
+    const manager = new ViewManager(api, {
+      viewFactory: factory,
+      viewQueryExecutor,
+    });
+
+    await manager.requestDefaultQueryRebuild();
+
+    expect(factory.getViewDefault).toHaveBeenCalled();
+  });
+
+  it('should rebuild for a camera that becomes ready while the default view loads', async () => {
+    const viewFactory = mock<ViewFactory>();
+    viewFactory.getViewDefault.mockReturnValue(createView({ view: 'clips' }));
+    const viewTransitionPolicy = mock<ViewTransitionPolicy>();
+    viewTransitionPolicy.getTransitionModifiers.mockReturnValue([]);
+    const query = createDefaultQuery();
+    viewTransitionPolicy.getDefaultQuery.mockReturnValue(query);
+    viewTransitionPolicy.isDefaultQuery.mockReturnValue(true);
+
+    const api = createRebuildAPI();
+    const viewQueryExecutor = mock<ViewQueryExecutor>();
+    viewQueryExecutor.getQueryModifiers.mockImplementationOnce(async () => {
+      replaceCameraManagerEpoch(api);
+      return null;
+    });
+    const manager = new ViewManager(api, {
+      viewFactory,
+      viewQueryExecutor,
+      viewTransitionPolicy,
+    });
+
+    await manager.requestDefaultQueryRebuild();
+
+    expect(viewFactory.getViewDefault).toHaveBeenCalledTimes(1);
+    expect(viewQueryExecutor.getQueryModifiers).toHaveBeenLastCalledWith(query, {
+      allowCached: false,
+    });
+  });
+
+  it('should rebuild the default query when it gains cameras', async () => {
+    const view = createView({
+      query: new UnifiedQuery(),
+      queryResults: new QueryResults(),
+    });
+    const newQuery = createDefaultQuery();
+    const newResults = new QueryResults({
+      results: [new TestViewMedia({ cameraID: 'camera.office' })],
+    });
+    const { manager, viewQueryExecutor, viewTransitionPolicy } = createLifecycleManager(
+      view,
+      newQuery,
+    );
+    viewQueryExecutor.getQueryModifiers.mockResolvedValue([
+      new SetQueryViewModifier({ queryResults: newResults }),
+    ]);
+
+    await manager.requestDefaultQueryRebuild();
+
+    expect(viewTransitionPolicy.getDefaultQuery).toHaveBeenCalledWith(
+      view,
+      createLastSpan(42),
+      undefined,
+    );
+    expect(viewQueryExecutor.getQueryModifiers).toHaveBeenCalledWith(newQuery, {
+      allowCached: false,
+    });
+    expect(manager.getView()?.query).toBe(newQuery);
+    expect(manager.getView()?.queryResults).toBe(newResults);
+  });
+
+  it('should add a query to a view that had none', async () => {
+    const query = createDefaultQuery();
+    const queryResults = new QueryResults({
+      results: [new TestViewMedia({ cameraID: 'camera.office' })],
+    });
+    const { manager, viewQueryExecutor } = createLifecycleManager(createView(), query);
+    viewQueryExecutor.getQueryModifiers.mockResolvedValue([
+      new SetQueryViewModifier({ queryResults }),
+    ]);
+
+    await manager.requestDefaultQueryRebuild();
+
+    expect(manager.getView()?.query).toBe(query);
+    expect(manager.getView()?.queryResults).toBe(queryResults);
+  });
+
+  it.each([
+    ['without a query', createView()],
+    ['with a query', createView({ query: new UnifiedQuery() })],
+  ])('should keep a view %s when it has no default query', async (_name, view) => {
+    const { manager, viewQueryExecutor } = createLifecycleManager(view, null);
+
+    const viewBefore = manager.getView();
+    await manager.requestDefaultQueryRebuild();
+
+    expect(viewQueryExecutor.getQueryModifiers).not.toHaveBeenCalled();
+    expect(manager.getView()).toBe(viewBefore);
+  });
+
+  it('should keep a query that is not the default for the view', async () => {
+    const { manager, viewQueryExecutor, viewTransitionPolicy } = createLifecycleManager(
+      createView({ query: new UnifiedQuery() }),
+      createDefaultQuery(),
+    );
+    viewTransitionPolicy.isDefaultQuery.mockReturnValueOnce(false);
+
+    const viewBefore = manager.getView();
+    await manager.requestDefaultQueryRebuild();
+
+    expect(viewQueryExecutor.getQueryModifiers).not.toHaveBeenCalled();
+    expect(manager.getView()).toBe(viewBefore);
+  });
+
+  it('should keep the span and folder of the query the view has', async () => {
+    const span = createQuerySpan(new Date('2024-07-21T13:22:06Z'));
+    const folderQuery = createFolderQuery('office');
+    const view = createView({
+      view: 'folders',
+      query: new UnifiedQuery({ nodes: [folderQuery], span }),
+    });
+    const { manager, viewTransitionPolicy } = createLifecycleManager(view, null);
+
+    await manager.requestDefaultQueryRebuild();
+
+    expect(viewTransitionPolicy.getDefaultQuery).toHaveBeenCalledWith(
+      view,
+      span,
+      'office',
+    );
+  });
+
+  it('should preserve the selected item by ID across a rebuild', async () => {
+    const results = new QueryResults({
+      results: [new TestViewMedia({ cameraID: 'camera.office', id: 'item-42' })],
+    });
+    results.selectResultIfFound((item) => item.getID() === 'item-42');
+
+    const newSelectedMedia = new TestViewMedia({
+      cameraID: 'camera.office',
+      id: 'item-42',
+    });
+    const newResults = new QueryResults({
+      results: [
+        new TestViewMedia({ cameraID: 'camera.kitchen', id: 'item-99' }),
+        newSelectedMedia,
+      ],
+    });
+    const { manager, viewQueryExecutor } = createLifecycleManager(
+      createView({
+        query: new UnifiedQuery(),
+        queryResults: results,
+      }),
+      createDefaultQuery(),
+    );
+    viewQueryExecutor.getQueryModifiers.mockResolvedValue([
+      new SetQueryViewModifier({ queryResults: newResults }),
+    ]);
+
+    await manager.requestDefaultQueryRebuild();
+
+    expect(manager.getView()?.queryResults?.getSelectedResult()).toBe(newSelectedMedia);
+  });
+
+  it('should not rebuild when the query executor returns null', async () => {
+    const { manager, viewQueryExecutor } = createLifecycleManager(
+      createView({ query: new UnifiedQuery() }),
+      createDefaultQuery(),
+    );
+    viewQueryExecutor.getQueryModifiers.mockResolvedValue(null);
+
+    const viewBefore = manager.getView();
+    await manager.requestDefaultQueryRebuild();
+
+    expect(manager.getView()).toBe(viewBefore);
+  });
+
+  it('should discard the results of a rebuild when the view changes while it runs', async () => {
+    const query = new UnifiedQuery();
+    const { manager, viewFactory, viewQueryExecutor, viewTransitionPolicy } =
+      createLifecycleManager(createView({ query }), null);
+    viewTransitionPolicy.getDefaultQuery.mockReturnValueOnce(createDefaultQuery());
+
+    // The view changes while the rebuild's query runs.
+    viewQueryExecutor.getQueryModifiers.mockImplementation(async () => {
+      viewFactory.getViewDefault.mockReturnValue(createView({ view: 'clips', query }));
+      manager.setViewDefault();
+      return [new SetQueryViewModifier({ queryResults: new QueryResults() })];
+    });
+
+    await manager.requestDefaultQueryRebuild();
+
+    expect(manager.getView()?.view).toBe('clips');
+    expect(manager.getView()?.query).toBe(query);
+  });
+
+  it('should check the default query of the new view when the view changes during a rebuild', async () => {
+    const { manager, viewFactory, viewQueryExecutor, viewTransitionPolicy } =
+      createLifecycleManager(createView({ query: new UnifiedQuery() }), null);
+    viewTransitionPolicy.getDefaultQuery.mockReturnValueOnce(createDefaultQuery());
+
+    const clipsView = createView({ view: 'clips' });
+    viewQueryExecutor.getQueryModifiers.mockImplementation(async () => {
+      viewFactory.getViewDefault.mockReturnValue(clipsView);
+      manager.setViewDefault();
+      return [];
+    });
+
+    await manager.requestDefaultQueryRebuild();
+
+    expect(viewTransitionPolicy.getDefaultQuery).toHaveBeenLastCalledWith(
+      clipsView,
+      createLastSpan(42),
+      undefined,
+    );
+  });
+
+  it('should clear a media query issue when a rebuild succeeds', async () => {
+    const { api, manager, viewQueryExecutor } = createLifecycleManager(
+      createView({ query: new UnifiedQuery() }),
+      createDefaultQuery(),
+    );
+    viewQueryExecutor.getQueryModifiers.mockResolvedValue([]);
+    vi.mocked(api.getIssueManager().reset).mockClear();
+
+    await manager.requestDefaultQueryRebuild();
+
+    expect(api.getIssueManager().reset).toHaveBeenCalledWith('media_query');
+  });
+
+  describe('when cameras become ready while a rebuild runs', () => {
+    const queries = [
+      createDefaultQuery(),
+      new UnifiedQuery({
+        nodes: [createEventQuery('camera.office'), createEventQuery('camera.kitchen')],
+      }),
+    ];
+
+    // Start a rebuild whose query is left running. A camera becomes ready as that
+    // query finishes, which changes the default query.
+    const startRebuild = (): {
+      manager: ViewManager;
+      viewQueryExecutor: ReturnType<typeof mock<ViewQueryExecutor>>;
+      viewTransitionPolicy: ReturnType<typeof mock<ViewTransitionPolicy>>;
+      rebuild: Promise<void>;
+      firstResults: QueryResults;
+      finishFirstQuery: () => void;
+    } => {
+      const firstResults = new QueryResults();
+      const firstQuery = createPromiseWithResolvers<ViewModifier[]>();
+
+      const { api, manager, viewQueryExecutor, viewTransitionPolicy } =
+        createLifecycleManager(
+          createView({ view: 'clips', query: new UnifiedQuery() }),
+          null,
+        );
+      viewTransitionPolicy.getDefaultQuery
+        .mockReturnValueOnce(queries[0])
+        .mockReturnValueOnce(queries[1]);
+      viewQueryExecutor.getQueryModifiers.mockReturnValueOnce(firstQuery.promise);
+
+      return {
+        manager,
+        viewQueryExecutor,
+        viewTransitionPolicy,
+        rebuild: manager.requestDefaultQueryRebuild(),
+        firstResults,
+        finishFirstQuery: () => {
+          replaceCameraManagerEpoch(api);
+          firstQuery.resolve([new SetQueryViewModifier({ queryResults: firstResults })]);
+        },
+      };
+    };
+
+    it('should run no other query until the rebuild finishes', async () => {
+      const { manager, viewQueryExecutor } = startRebuild();
+
+      await manager.requestDefaultQueryRebuild();
+      await manager.requestDefaultQueryRebuild();
+
+      expect(viewQueryExecutor.getQueryModifiers).toHaveBeenCalledTimes(1);
+    });
+
+    it('should rebuild once more for those cameras', async () => {
+      const secondResults = new QueryResults();
+      const { manager, viewQueryExecutor, rebuild, finishFirstQuery } = startRebuild();
+      viewQueryExecutor.getQueryModifiers.mockResolvedValueOnce([
+        new SetQueryViewModifier({ queryResults: secondResults }),
+      ]);
+
+      finishFirstQuery();
+      await rebuild;
+
+      expect(viewQueryExecutor.getQueryModifiers).toHaveBeenCalledTimes(2);
+      expect(viewQueryExecutor.getQueryModifiers).toHaveBeenLastCalledWith(queries[1], {
+        allowCached: false,
+      });
+      expect(manager.getView()?.query).toBe(queries[1]);
+      expect(manager.getView()?.queryResults).toBe(secondResults);
+    });
+
+    it('should show the results of the rebuild before it rebuilds again', async () => {
+      const { manager, viewQueryExecutor, rebuild, firstResults, finishFirstQuery } =
+        startRebuild();
+      let resultsShown: QueryResults | null = null;
+      viewQueryExecutor.getQueryModifiers.mockImplementationOnce(async () => {
+        resultsShown = manager.getView()?.queryResults ?? null;
+        return [];
+      });
+
+      finishFirstQuery();
+      await rebuild;
+
+      expect(resultsShown).toBe(firstResults);
+    });
+
+    it('should run a query for a request made after the rebuild finishes', async () => {
+      const {
+        manager,
+        viewQueryExecutor,
+        viewTransitionPolicy,
+        rebuild,
+        finishFirstQuery,
+      } = startRebuild();
+      viewQueryExecutor.getQueryModifiers.mockResolvedValue([]);
+      finishFirstQuery();
+      await rebuild;
+      viewQueryExecutor.getQueryModifiers.mockClear();
+      viewTransitionPolicy.getDefaultQuery.mockReturnValueOnce(
+        new UnifiedQuery({ nodes: [createEventQuery('camera.garden')] }),
+      );
+
+      await manager.requestDefaultQueryRebuild();
+
+      expect(viewQueryExecutor.getQueryModifiers).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('when another camera becomes ready after the first query', () => {
+    // Open a view of one ready camera, then make a second camera ready.
+    const getQueriedCameraIDs = async (
+      displayMode: ViewDisplayMode,
+      onRebuildQuery?: (manager: ViewManager) => void,
+    ): Promise<Set<string>[]> => {
+      const createCameras = (kitchenCapabilities: Capabilities): CameraManagerStore =>
+        createStore([
+          {
+            cameraID: 'camera.office',
+            capabilities: createCapabilities({ live: true, clips: true }),
+          },
+          { cameraID: 'camera.kitchen', capabilities: kitchenCapabilities },
+        ]);
+
+      const api = createPopulatedAPI();
+      vi.mocked(api.getInitializationManager().isInitialized).mockReturnValue(true);
+      const cameraManager = api.getCameraManager();
+      vi.mocked(cameraManager.getStore).mockReturnValue(
+        createCameras(createCapabilities({ live: true })),
+      );
+      vi.mocked(cameraManager.getCameraCapabilities).mockImplementation(
+        (cameraID) =>
+          cameraManager.getStore().getCamera(cameraID)?.getCapabilities() ?? null,
+      );
+      replaceCameraManagerEpoch(api);
+
+      const viewQueryExecutor = mock<ViewQueryExecutor>();
+      viewQueryExecutor.getQueryChunkSize.mockReturnValue(42);
+      viewQueryExecutor.getQueryModifiers.mockResolvedValue([]);
+      const manager = new ViewManager(api, { viewQueryExecutor });
+      await manager.setViewByParametersWithNewQuery({
+        params: { view: 'clips', camera: 'camera.office', displayMode },
+      });
+
+      vi.mocked(cameraManager.getStore).mockReturnValue(
+        createCameras(createCapabilities({ live: true, clips: true })),
+      );
+      replaceCameraManagerEpoch(api);
+      viewQueryExecutor.getQueryModifiers.mockImplementationOnce(async () => {
+        onRebuildQuery?.(manager);
+        return [];
+      });
+      await manager.requestDefaultQueryRebuild();
+
+      return viewQueryExecutor.getQueryModifiers.mock.calls.map(
+        ([query]) => query?.getAllCameraIDs() ?? new Set(),
+      );
+    };
+
+    it('should run no other query for a view of a single camera', async () => {
+      expect(await getQueriedCameraIDs('single')).toEqual([new Set(['camera.office'])]);
+    });
+
+    it('should query both cameras for a grid', async () => {
+      expect(await getQueriedCameraIDs('grid')).toEqual([
+        new Set(['camera.office']),
+        new Set(['camera.office', 'camera.kitchen']),
+      ]);
+    });
+
+    it('should not repeat the query when the user selects another camera in a grid', async () => {
+      expect(
+        await getQueriedCameraIDs('grid', (manager) =>
+          manager.setViewByParameters({
+            params: { camera: 'camera.kitchen', query: manager.getView()?.query },
+          }),
+        ),
+      ).toEqual([
+        new Set(['camera.office']),
+        new Set(['camera.office', 'camera.kitchen']),
+      ]);
+    });
+  });
+
+  it('should build only once when no camera becomes ready while it runs', async () => {
+    const { manager, viewQueryExecutor, viewTransitionPolicy } = createLifecycleManager(
+      createView({ query: new UnifiedQuery() }),
+      null,
+    );
+    viewTransitionPolicy.getDefaultQuery
+      .mockReturnValueOnce(createDefaultQuery())
+      .mockReturnValueOnce(
+        new UnifiedQuery({ nodes: [createEventQuery('camera.kitchen')] }),
+      );
+    viewQueryExecutor.getQueryModifiers.mockResolvedValue([]);
+
+    await manager.requestDefaultQueryRebuild();
+
+    expect(viewQueryExecutor.getQueryModifiers).toHaveBeenCalledTimes(1);
+  });
+
+  it('should not run a query that the view already has', async () => {
+    const query = createDefaultQuery();
+    const { manager, viewQueryExecutor } = createLifecycleManager(
+      createView({ query }),
+      createDefaultQuery(),
+    );
+
+    const viewBefore = manager.getView();
+    await manager.requestDefaultQueryRebuild();
+
+    expect(viewQueryExecutor.getQueryModifiers).not.toHaveBeenCalled();
+    expect(manager.getView()).toBe(viewBefore);
+  });
+
+  it('should discard the results of a rebuild when the camera changes while it runs', async () => {
+    const query = new UnifiedQuery();
+    const { manager, viewFactory, viewQueryExecutor, viewTransitionPolicy } =
+      createLifecycleManager(createView({ query }), null);
+    viewTransitionPolicy.getDefaultQuery.mockReturnValueOnce(createDefaultQuery());
+
+    viewQueryExecutor.getQueryModifiers.mockImplementation(async () => {
+      viewFactory.getViewDefault.mockReturnValue(createView({ camera: 'other', query }));
+      manager.setViewDefault();
+      return [new SetQueryViewModifier({ queryResults: new QueryResults() })];
+    });
+
+    await manager.requestDefaultQueryRebuild();
+
+    expect(manager.getView()?.camera).toBe('other');
+    expect(manager.getView()?.query).toBe(query);
+  });
+
+  it('should apply a rebuild when results for the previous query arrive while it runs', async () => {
+    const newQuery = createDefaultQuery();
+    const newResults = new QueryResults();
+    const { manager, viewQueryExecutor } = createLifecycleManager(
+      createView({ view: 'clips', query: new UnifiedQuery() }),
+      newQuery,
+    );
+
+    viewQueryExecutor.getQueryModifiers.mockImplementation(async () => {
+      manager.setViewWithModifiers([
+        new SetQueryViewModifier({ queryResults: new QueryResults() }),
+      ]);
+      return [new SetQueryViewModifier({ queryResults: newResults })];
+    });
+
+    await manager.requestDefaultQueryRebuild();
+
+    expect(manager.getView()?.query).toBe(newQuery);
+    expect(manager.getView()?.queryResults).toBe(newResults);
+  });
+
+  describe('when the query changes while a rebuild runs', () => {
+    const interimQuery = new UnifiedQuery({
+      nodes: [createEventQuery('camera.garden')],
+    });
+
+    // Rebuild a view whose query changes to `interimQuery` while the rebuild's
+    // query runs, after which the view's default query is `laterQuery`.
+    const rebuildWithInterimQuery = async (
+      view: View,
+      laterQuery: UnifiedQuery | null,
+    ): Promise<{
+      manager: ViewManager;
+      laterResults: QueryResults;
+      viewTransitionPolicy: ReturnType<typeof mock<ViewTransitionPolicy>>;
+    }> => {
+      const laterResults = new QueryResults();
+
+      const { manager, viewQueryExecutor, viewTransitionPolicy } =
+        createLifecycleManager(view, null);
+      viewTransitionPolicy.getDefaultQuery
+        .mockReturnValueOnce(createDefaultQuery())
+        .mockReturnValueOnce(laterQuery);
+      viewQueryExecutor.getQueryModifiers
+        .mockImplementationOnce(async () => {
+          manager.setViewWithModifiers([
+            new SetQueryViewModifier({ query: interimQuery }),
+          ]);
+          return [new SetQueryViewModifier({ queryResults: new QueryResults() })];
+        })
+        .mockResolvedValueOnce([
+          new SetQueryViewModifier({ queryResults: laterResults }),
+        ]);
+
+      await manager.requestDefaultQueryRebuild();
+
+      return { manager, laterResults, viewTransitionPolicy };
+    };
+
+    const laterQuery = new UnifiedQuery({
+      nodes: [createEventQuery('camera.office'), createEventQuery('camera.kitchen')],
+    });
+
+    it.each([
+      ['had another query', createView({ query: new UnifiedQuery() })],
+      ['had no query', createView()],
+    ])('should get the default query again for a view that %s', async (_name, view) => {
+      const { manager, laterResults, viewTransitionPolicy } =
+        await rebuildWithInterimQuery(view, laterQuery);
+
+      expect(viewTransitionPolicy.getDefaultQuery).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({ query: interimQuery }),
+        createLastSpan(42),
+        undefined,
+      );
+      expect(manager.getView()?.query).toBe(laterQuery);
+      expect(manager.getView()?.queryResults).toBe(laterResults);
+    });
+
+    it('should keep the new query when the view has no default query', async () => {
+      const { manager, viewTransitionPolicy } = await rebuildWithInterimQuery(
+        createView({ query: new UnifiedQuery() }),
+        null,
+      );
+
+      expect(viewTransitionPolicy.getDefaultQuery).toHaveBeenCalledTimes(2);
+      expect(manager.getView()?.query).toBe(interimQuery);
+    });
+  });
+
+  describe('when a rebuild fails', () => {
+    const error = new Error('query failed');
+
+    it('should keep the rebuilt query and trigger an issue that runs it again', async () => {
+      const query = createDefaultQuery();
+      const { api, manager, viewQueryExecutor } = createLifecycleManager(
+        createView({ query: new UnifiedQuery() }),
+        query,
+      );
+      viewQueryExecutor.getQueryModifiers.mockRejectedValue(error);
+
+      await manager.requestDefaultQueryRebuild();
+
+      expect(manager.getView()?.query).toBe(query);
+      expect(api.getIssueManager().trigger).toHaveBeenCalledWith('media_query', {
+        error,
+        retry: { type: 'existing' },
+      });
+    });
+
+    it('should keep the results and the selected item while it is retried, and ask the retry to select that item', async () => {
+      const createResults = (ids: string[], selectedIndex?: number): QueryResults =>
+        new QueryResults({
+          results: ids.map((id) => new TestViewMedia({ id })),
+          selectedIndex,
+        });
+      const query = createDefaultQuery();
+      const { api, manager, viewFactory, viewQueryExecutor } = createLifecycleManager(
+        createView({
+          query: new UnifiedQuery(),
+          queryResults: createResults(['item-1', 'item-2'], 0),
+        }),
+        query,
+      );
+      viewFactory.getViewByParameters.mockImplementation(
+        () => manager.getView()?.clone() ?? createView(),
+      );
+      viewQueryExecutor.getQueryModifiers.mockRejectedValueOnce(error);
+      await manager.requestDefaultQueryRebuild();
+      const retry = {
+        type: 'existing' as const,
+        queryExecutorOptions: { selectResult: { id: 'item-1' } },
+      };
+      expect(api.getIssueManager().trigger).toHaveBeenCalledWith('media_query', {
+        error,
+        retry,
+      });
+      vi.mocked(api.getIssueManager().reset).mockClear();
+
+      const getSelectedID = (): string | null | undefined =>
+        manager.getView()?.queryResults?.getSelectedResult()?.getID();
+      let selectedIDDuringRetry: string | null | undefined;
+      viewQueryExecutor.getQueryModifiers.mockImplementationOnce(async () => {
+        selectedIDDuringRetry = getSelectedID();
+        return [
+          new SetQueryViewModifier({
+            queryResults: createResults(['item-1', 'item-2', 'item-3']),
+          }),
+        ];
+      });
+
+      await manager.setViewWithRetriedQuery(retry);
+
+      expect(selectedIDDuringRetry).toBe('item-1');
+      expect(viewQueryExecutor.getQueryModifiers).toHaveBeenLastCalledWith(query, {
+        selectResult: { id: 'item-1' },
+      });
+      expect(manager.getView()?.queryResults?.getResultsCount()).toBe(3);
+      expect(api.getIssueManager().reset).toHaveBeenCalledWith('media_query');
+    });
+
+    it('should keep the rebuilt query and the issue when an earlier query succeeds afterwards', async () => {
+      const query = createDefaultQuery();
+      const { api, manager, viewFactory, viewQueryExecutor } = createLifecycleManager(
+        createView({ view: 'clips' }),
+        query,
+      );
+      viewFactory.getViewByParameters.mockReturnValue(
+        createView({ view: 'clips', query: new UnifiedQuery() }),
+      );
+      const earlierQuery = createPromiseWithResolvers<ViewModifier[]>();
+      const earlierResults = new QueryResults();
+      viewQueryExecutor.getQueryModifiers
+        .mockReturnValueOnce(earlierQuery.promise)
+        .mockRejectedValueOnce(error);
+
+      const earlierUpdate = manager.setViewByParametersWithNewQuery();
+      await manager.requestDefaultQueryRebuild();
+      expect(api.getIssueManager().trigger).toHaveBeenCalledWith(
+        'media_query',
+        expect.anything(),
+      );
+      vi.mocked(api.getIssueManager().reset).mockClear();
+
+      earlierQuery.resolve([new SetQueryViewModifier({ queryResults: earlierResults })]);
+      await earlierUpdate;
+
+      expect(manager.getView()?.query?.isEqual(query)).toBe(true);
+      expect(manager.getView()?.queryResults).not.toBe(earlierResults);
+      expect(api.getIssueManager().reset).not.toHaveBeenCalledWith('media_query');
+    });
+
+    it('should rebuild again for a camera that became ready while it ran', async () => {
+      const query = createDefaultQuery();
+      const { api, manager, viewQueryExecutor, viewTransitionPolicy } =
+        createLifecycleManager(createView({ query: new UnifiedQuery() }), query);
+
+      // The default query covers the camera that became ready.
+      const laterQuery = new UnifiedQuery({
+        nodes: [createEventQuery('camera.office'), createEventQuery('camera.kitchen')],
+      });
+      viewTransitionPolicy.getDefaultQuery
+        .mockReturnValueOnce(query)
+        .mockReturnValueOnce(laterQuery);
+      viewQueryExecutor.getQueryModifiers
+        .mockImplementationOnce(async () => {
+          replaceCameraManagerEpoch(api);
+          throw error;
+        })
+        .mockResolvedValueOnce([]);
+
+      await manager.requestDefaultQueryRebuild();
+
+      expect(viewQueryExecutor.getQueryModifiers).toHaveBeenCalledTimes(2);
+      expect(manager.getView()?.query).toBe(laterQuery);
+      expect(api.getIssueManager().reset).toHaveBeenLastCalledWith('media_query');
+    });
+
+    it('should not trigger an issue when the view changed while it ran', async () => {
+      const { api, manager, viewFactory, viewQueryExecutor, viewTransitionPolicy } =
+        createLifecycleManager(createView({ query: new UnifiedQuery() }), null);
+      viewTransitionPolicy.getDefaultQuery.mockReturnValueOnce(createDefaultQuery());
+      viewQueryExecutor.getQueryModifiers.mockImplementation(async () => {
+        viewFactory.getViewDefault.mockReturnValue(createView({ view: 'clips' }));
+        manager.setViewDefault();
+        throw error;
+      });
+
+      await manager.requestDefaultQueryRebuild();
+
+      expect(api.getIssueManager().trigger).not.toHaveBeenCalledWith(
+        'media_query',
+        expect.anything(),
+      );
+    });
+  });
+
+  it('should rebuild on a later request after a rebuild throws', async () => {
+    const { manager, viewQueryExecutor, viewTransitionPolicy } = createLifecycleManager(
+      createView({ query: new UnifiedQuery() }),
+      createDefaultQuery(),
+    );
+    viewTransitionPolicy.getDefaultQuery.mockImplementationOnce(() => {
+      throw new Error();
+    });
+    viewQueryExecutor.getQueryModifiers.mockResolvedValue([]);
+
+    await expect(manager.requestDefaultQueryRebuild()).rejects.toThrow();
+    await manager.requestDefaultQueryRebuild();
+
+    expect(viewQueryExecutor.getQueryModifiers).toHaveBeenCalledTimes(1);
+  });
+
+  it('should set no view when the view is reset while a rebuild runs', async () => {
+    const { manager, viewQueryExecutor } = createLifecycleManager(
+      createView({ query: new UnifiedQuery() }),
+      createDefaultQuery(),
+    );
+
+    viewQueryExecutor.getQueryModifiers.mockImplementation(async () => {
+      manager.reset();
+      return [new SetQueryViewModifier({ queryResults: new QueryResults() })];
+    });
+
+    await manager.requestDefaultQueryRebuild();
+
+    expect(manager.hasView()).toBe(false);
+  });
+
+  it('should set no view while new cameras replace the old during a rebuild', async () => {
+    const { api, manager, viewQueryExecutor } = createLifecycleManager(
+      createView({ query: new UnifiedQuery() }),
+      createDefaultQuery(),
+    );
+
+    viewQueryExecutor.getQueryModifiers.mockImplementation(async () => {
+      vi.mocked(api.getInitializationManager().isInitialized).mockReturnValue(false);
+      replaceCameraManagerEpoch(api);
+      manager.reset();
+      return [];
+    });
+
+    await manager.requestDefaultQueryRebuild();
+
+    expect(manager.hasView()).toBe(false);
+  });
+});
+
+describe('should defer a view that a camera may serve once it is ready', () => {
+  const createThrowingManager = (
+    error: Error,
+  ): { manager: ViewManager; api: CardController } => {
+    const api = createInitializedCardAPI();
+
+    const factory = mock<ViewFactory>();
+    factory.getViewDefault.mockImplementation(() => {
+      throw error;
+    });
+    const viewQueryExecutor = mock<ViewQueryExecutor>();
+
+    const manager = new ViewManager(api, {
+      viewFactory: factory,
+      viewQueryExecutor,
+    });
+    return { manager, api };
+  };
+
+  it('should set no view and trigger no issue when deferred', async () => {
+    const { manager, api } = createThrowingManager(new ViewDeferred());
+
+    await manager.setViewDefaultWithNewQuery();
+
+    expect(manager.hasView()).toBe(false);
+    expect(api.getIssueManager().trigger).not.toHaveBeenCalledWith(
+      'view_incompatible',
+      expect.anything(),
+    );
+  });
+
+  it('should set no view and trigger no issue when deferred without a new query', () => {
+    const { manager, api } = createThrowingManager(new ViewDeferred());
+
+    manager.setViewDefault();
+
+    expect(manager.hasView()).toBe(false);
+    expect(api.getIssueManager().trigger).not.toHaveBeenCalledWith(
+      'view_incompatible',
+      expect.anything(),
+    );
+  });
+
+  it('should trigger an issue when no camera can ever serve the view', async () => {
+    const { manager, api } = createThrowingManager(new ViewIncompatible());
+
+    await manager.setViewDefaultWithNewQuery();
+
+    expect(api.getIssueManager().trigger).toHaveBeenCalledWith(
+      'view_incompatible',
+      expect.anything(),
+    );
   });
 });

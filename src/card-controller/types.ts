@@ -99,7 +99,18 @@ export interface CardCameraAPI {
   getDeviceRegistryManager(): DeviceRegistryManager;
   getEntityRegistryManager(): EntityRegistryManager;
   getHASSManager(): HASSManager;
+  getIssueManager(): IssueManager;
+}
+
+export interface CardCameraLoaderAPI {
+  getCameraManager(): CameraManager;
   getCameraTriggersManager(): CameraTriggersManager;
+  getCardElementManager(): CardElementManager;
+  getConfigManager(): ConfigManager;
+  getDeviceRegistryManager(): DeviceRegistryManager;
+  getEntityRegistryManager(): EntityRegistryManager;
+  getHASSManager(): HASSManager;
+  getViewManager(): ViewManager;
 }
 
 export interface CardCameraURLAPI {
@@ -232,6 +243,8 @@ export interface CardInitializerAPI {
   getConditionStateManager(): ConditionStateManager;
   getConfigManager(): ConfigManager;
   getDefaultManager(): DefaultManager;
+  getDeviceRegistryManager(): DeviceRegistryManager;
+  getEntityRegistryManager(): EntityRegistryManager;
   getHASSManager(): HASSManager;
   getMediaPlayerManager(): MediaPlayerManager;
   getIssueManager(): IssueManager;

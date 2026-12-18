@@ -1,21 +1,24 @@
 import type { ViewContext } from 'view';
 
+import type { CameraManagerEpoch } from '../../camera-manager/lifecycle';
 import { log } from '../../utils/debug';
 import { getStreamCameraID } from '../../view/substream';
 import { getViewTargetID } from '../../view/target-id';
 import type { QueryExtendDirection } from '../../view/types';
+import { createLastSpan, type UnifiedQuery } from '../../view/unified-query';
 import type { View } from '../../view/view';
 import { InitializationAspect } from '../initialization/initialization-manager';
 import type { CardViewAPI } from '../types';
 import { ViewFactory } from './factory';
 import { applyViewModifiers } from './modifiers';
-import type {
-  NewQueryViewFactoryOptions,
-  QueryRetry,
-  ViewFactoryOptions,
-  ViewManagerEpoch,
-  ViewManagerInterface,
-  ViewModifier,
+import {
+  ViewDeferred,
+  type NewQueryViewFactoryOptions,
+  type QueryRetry,
+  type ViewFactoryOptions,
+  type ViewManagerEpoch,
+  type ViewManagerInterface,
+  type ViewModifier,
 } from './types';
 import { ViewQueryExecutor } from './view-query-executor';
 import { ViewTransitionPolicy } from './view-transition-policy';
@@ -38,6 +41,10 @@ export class ViewManager implements ViewManagerInterface {
   // Used to mark as a view as "loading" with a given index. Each subsequent
   // async update will use a higher index.
   private _loadingIndex = 1;
+
+  // Only one rebuild is allowed at a time (e.g. as cameras initialize, each one
+  // that arrives should not spawn a new query, merely request one).
+  private _isRebuildingDefaultQuery = false;
 
   constructor(
     api: CardViewAPI,
@@ -170,6 +177,10 @@ export class ViewManager implements ViewManagerInterface {
         this._api.getIssueManager().reset('media_query');
       }
     } catch (e) {
+      // A camera that may serve this view is still initializing.
+      if (e instanceof ViewDeferred) {
+        return;
+      }
       if (!this._view) {
         view = this._getFailSafeView(viewFactoryFunc);
       }
@@ -262,6 +273,10 @@ export class ViewManager implements ViewManagerInterface {
       });
       this._api.getIssueManager().reset('view_incompatible');
     } catch (e) {
+      // A camera that may serve this view is still initializing.
+      if (e instanceof ViewDeferred) {
+        return;
+      }
       if (!this._view) {
         initialView = this._getFailSafeView(viewFactoryFunc);
       }
@@ -302,7 +317,7 @@ export class ViewManager implements ViewManagerInterface {
     let error: Error | null = null;
     try {
       viewModifiers = await this._viewQueryExecutor.getQueryModifiers(
-        initialView,
+        initialView.query,
         // A new query skips the cache, so that it shows the latest media.
         queryType === 'new'
           ? { allowCached: false, ...queryExecutorOptions }
@@ -312,13 +327,18 @@ export class ViewManager implements ViewManagerInterface {
       error = e as Error;
     }
 
-    if (this._view && this.hasMajorMediaChange(this._view, initialView)) {
+    if (
+      this._view &&
+      (this.hasMajorMediaChange(this._view, initialView) ||
+        !this._isSameQuery(this._view.query, initialView.query))
+    ) {
       // If there has been a major media change in the time async operations
       // have occurred, ignore the result. For example: A slow Reolink query is
       // dispatched, the user changes the view in the interim, then the query
       // returns -- it should not be applied, nor should any errors be shown. On
       // the contrary, small changes such as the user zooming in are fine to
-      // merge into the resultant view.
+      // merge into the resultant view. Also ignore results should the view have
+      // a different query (e.g. after a different camera became ready).
       if (this._view.context?.loading?.query === loadingIndex) {
         const view = this._view.clone();
         this._markViewAsNotLoadingQuery(view);
@@ -349,7 +369,12 @@ export class ViewManager implements ViewManagerInterface {
       return;
     }
 
-    this._api.getIssueManager().reset('media_query');
+    // Only a retry clears the issue here: any other query cleared it before it
+    // ran (above), so an issue present now is for another query (e.g. a failed
+    // rebuild).
+    if (options?.isRetry) {
+      this._api.getIssueManager().reset('media_query');
+    }
 
     const newView = this._view.clone();
     if (this._view.context?.loading?.query === loadingIndex) {
@@ -444,6 +469,10 @@ export class ViewManager implements ViewManagerInterface {
     }
   }
 
+  private _isSameQuery(a: UnifiedQuery | null, b: UnifiedQuery | null): boolean {
+    return a && b ? a.isEqual(b) : a === b;
+  }
+
   /**
    * Detect if the current view has a major "media change" for the given previous view.
    * @param oldView The previous view.
@@ -490,6 +519,144 @@ export class ViewManager implements ViewManagerInterface {
     void this.setViewDefaultWithNewQuery({ failSafe: true });
     return this.hasView();
   };
+
+  /**
+   * Rebuild the view's default query for the cameras that are ready now, or set
+   * the default view when there is none. A rebuild that is already running
+   * serves the request, as it checks the cameras again after its query.
+   */
+  public async requestDefaultQueryRebuild(): Promise<void> {
+    if (this._isRebuildingDefaultQuery) {
+      return;
+    }
+    this._isRebuildingDefaultQuery = true;
+
+    try {
+      let cameraManagerEpoch: CameraManagerEpoch;
+      let stillNeedsRebuild: boolean;
+
+      // Keep rebuilding until the results are actually used and representative
+      // of the camera lifecycle changes. For example: If 10 cameras are loading
+      // in parallel, the initial load might just be for the first camera. By
+      // the time it has a result, the other 9 cameras have initialized, so the
+      // query should be run 1 additional time for all 10 cameras. Also rebuild
+      // again if the view changed while the query ran (e.g. the gallery loaded
+      // more media), but stop if the view now has a query that is not a default
+      // one (e.g. the user applied a filter).
+      do {
+        // If the query present is not a default one (e.g. the user modified
+        // it), then the request to rebuild the query is denied.
+        const view = this._view;
+        if (
+          view?.query &&
+          !this._viewTransitionPolicy.isDefaultQuery(view, view.query)
+        ) {
+          return;
+        }
+
+        cameraManagerEpoch = this._api.getCameraManager().getEpoch();
+        stillNeedsRebuild = await this._rebuildDefaultQuery();
+      } while (
+        stillNeedsRebuild ||
+        // Camera manager lifecycle state changed (e.g. new camera initialized).
+        this._api.getCameraManager().getEpoch() !== cameraManagerEpoch
+      );
+    } finally {
+      this._isRebuildingDefaultQuery = false;
+    }
+  }
+
+  // Returns whether the view still needs a rebuild.
+  private async _rebuildDefaultQuery(): Promise<boolean> {
+    const view = this._view;
+    if (!view) {
+      await this.setViewDefaultWithNewQuery({ failSafe: true });
+      return false;
+    }
+
+    // Retain the media the user has loaded, and the folder they are in.
+    const query = this._viewTransitionPolicy.getDefaultQuery(
+      view,
+      view.query?.getSpan() ?? createLastSpan(this.getQueryChunkSize()),
+      view.query?.getFolderQueries()[0]?.folder.id,
+    );
+
+    // Only run a query if it's not already the query.
+    if (!query || this._isSameQuery(query, view.query)) {
+      return false;
+    }
+
+    let viewModifiers: ViewModifier[] | null = null;
+    let error: unknown = null;
+    try {
+      viewModifiers = await this._viewQueryExecutor.getQueryModifiers(query, {
+        // A new query skips the cache.
+        allowCached: false,
+      });
+    } catch (e) {
+      error = e;
+    }
+
+    const currentView = this._view;
+
+    // The card reset the view while the query ran (e.g. the user edited the
+    // config).
+    if (!currentView) {
+      return false;
+    }
+
+    // Drop the results (and any failure) when the user changed view or camera,
+    // or the view's query changed (e.g. the gallery loaded more media), while
+    // the query ran.
+    if (
+      !this._viewTransitionPolicy.isDefaultQuery(currentView, query) ||
+      !this._isSameQuery(currentView.query, view.query)
+    ) {
+      return true;
+    }
+
+    if (error) {
+      // Keep the rebuilt query even though it failed, so that the view includes
+      // every camera that *is* ready.
+      this._setViewWithRebuiltQuery(currentView, query, []);
+
+      const selectedID = currentView.queryResults?.getSelectedResult()?.getID();
+      this._api.getIssueManager().trigger('media_query', {
+        error,
+        retry: {
+          type: 'existing',
+          ...(selectedID && {
+            queryExecutorOptions: { selectResult: { id: selectedID } },
+          }),
+        },
+      });
+    } else if (viewModifiers) {
+      this._api.getIssueManager().reset('media_query');
+      this._setViewWithRebuiltQuery(currentView, query, viewModifiers);
+    }
+    return false;
+  }
+
+  private _setViewWithRebuiltQuery(
+    view: View,
+    query: UnifiedQuery,
+    viewModifiers: ViewModifier[],
+  ): void {
+    const previouslySelectedID = view.queryResults?.getSelectedResult()?.getID();
+
+    const newView = view.clone();
+    newView.query = query;
+    applyViewModifiers(newView, viewModifiers);
+
+    // Re-select the item the user was looking at before the rebuild.
+    if (previouslySelectedID && newView.queryResults) {
+      newView.queryResults.selectResultIfFound(
+        (item) => item.getID() === previouslySelectedID,
+      );
+    }
+
+    this._setView(newView);
+  }
 
   private _setView(view: Readonly<View> | null): void {
     const oldView = this._view;

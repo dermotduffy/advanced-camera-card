@@ -21,7 +21,7 @@ export class UnifiedQueryTransformer {
         delete stripped.end;
         return stripped;
       })
-      .cloneWithSpan(null);
+      .clone({ span: null });
   }
 
   static rebuildQuery(query: UnifiedQuery, options: RebuildOptions): UnifiedQuery {

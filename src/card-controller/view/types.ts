@@ -62,7 +62,10 @@ export interface NewQueryViewFactoryOptions extends ViewFactoryOptions {
 
 // The kind of query to run again after a failure.
 export type QueryRetry =
+  // Run the query the view already has again, with the same options.
   | { type: 'existing'; queryExecutorOptions?: QueryExecutorOptions }
+
+  // Fetch the next media beyond the results shown, in the same direction.
   | { type: 'extend'; direction: QueryExtendDirection };
 
 export interface ViewManagerEpoch {
@@ -98,7 +101,16 @@ export interface ViewManagerInterface {
   hasMajorMediaChange(oldView?: View | null, newView?: View | null): boolean;
 }
 
+// No camera can serve the view.
 export class ViewIncompatible extends AdvancedCameraCardError {
+  constructor(context?: unknown) {
+    super('', context);
+  }
+}
+
+// No camera can serve the view *yet* (but an initializing camera may in
+// future).
+export class ViewDeferred extends AdvancedCameraCardError {
   constructor(context?: unknown) {
     super('', context);
   }

@@ -30,9 +30,9 @@ export class AddChunkViewModifier implements ViewModifier {
     // as many items as were requested.
     const span = view.query.getSpan();
     if (span) {
-      view.query = view.query.cloneWithSpan(
-        createExtendedSpan(span, this._chunkSize, this._direction),
-      );
+      view.query = view.query.clone({
+        span: createExtendedSpan(span, this._chunkSize, this._direction),
+      });
     }
 
     const selected = view.queryResults?.getSelectedResult();

@@ -59,7 +59,6 @@
       }
     ]
   },
-
   // `allowJs` would otherwise parse the build output and the end-to-end test
   // report.
   "exclude": [".playwright", "dist", "node_modules"]

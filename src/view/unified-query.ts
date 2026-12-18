@@ -4,6 +4,7 @@ import omit from 'lodash-es/omit.js';
 
 import { QueryType, type EventQuery, type MediaQuery } from '../camera-manager/types.js';
 import type { FolderQuery } from '../card-controller/folders/types.js';
+import type { AdvancedCameraCardView } from '../config/schema/common/const.js';
 import { QuerySource, type SortKey } from '../query-source.js';
 import type { ViewMediaType } from '../types.js';
 import type { QueryExtendDirection } from './types.js';
@@ -57,20 +58,42 @@ export const createExtendedSpan = (
       // e.g. the newest 50 results plus 20 newer ones are the newest 70.
       { ...span, before: span.before + count };
 
+// The view and camera that a query is the default for, with a null camera when
+// the query covers no single camera (e.g. in a grid, or with only a folder).
+export interface DefaultQueryTarget {
+  view: AdvancedCameraCardView;
+  camera: string | null;
+}
+
 interface UnifiedQueryOptions {
   nodes?: readonly QueryNode[];
+  defaultFor?: DefaultQueryTarget | null;
   span?: QuerySpan | null;
 }
 
 export class UnifiedQuery {
   private readonly _nodes: readonly QueryNode[];
 
+  // The view and camera whose default media this query asks for, regardless of
+  // its time range or number of results. Null for any other query (e.g. one that
+  // the user filtered).
+  private readonly _defaultFor: DefaultQueryTarget | null;
+
   // The results the query returns, or null for all of them.
   private readonly _span: QuerySpan | null;
 
   constructor(options?: UnifiedQueryOptions) {
     this._nodes = options?.nodes ? [...options.nodes] : [];
+    this._defaultFor = options?.defaultFor ?? null;
     this._span = options?.span ?? null;
+  }
+
+  public getDefaultFor(): DefaultQueryTarget | null {
+    return this._defaultFor;
+  }
+
+  public isDefaultFor(target: DefaultQueryTarget): boolean {
+    return isEqual(this._defaultFor, target);
   }
 
   public getSpan(): QuerySpan | null {
@@ -156,12 +179,16 @@ export class UnifiedQuery {
     return types;
   }
 
-  public clone(): UnifiedQuery {
-    return this.cloneWithSpan(this._span);
-  }
-
-  public cloneWithSpan(span: QuerySpan | null): UnifiedQuery {
-    return new UnifiedQuery({ nodes: cloneDeep(this._nodes), span });
+  /**
+   * Clone the query, replacing any of the options given.
+   */
+  public clone(options?: Omit<UnifiedQueryOptions, 'nodes'>): UnifiedQuery {
+    return new UnifiedQuery({
+      nodes: cloneDeep(this._nodes),
+      defaultFor: this._defaultFor,
+      span: this._span,
+      ...options,
+    });
   }
 
   public isEqual(that: UnifiedQuery): boolean {

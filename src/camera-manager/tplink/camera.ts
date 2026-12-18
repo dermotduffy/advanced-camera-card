@@ -6,7 +6,6 @@ import {
   type CapabilitiesRaw,
   type PTZCapabilities,
 } from '../../types';
-import type { CameraInitializationOptions } from '../camera';
 import { EntityCamera } from '../entity-camera';
 import { getPTZCapabilitiesFromCameraConfig, mergePTZCapabilities } from '../utils/ptz';
 
@@ -21,17 +20,14 @@ type PTZEntity = keyof PTZEntities;
 export class TPLinkCamera extends EntityCamera {
   private _ptzEntities: PTZEntities | null = null;
 
-  protected async _initializeBeforeCapabilities(
-    hass: HomeAssistant,
-    options: CameraInitializationOptions,
-  ): Promise<void> {
-    await super._initializeBeforeCapabilities(hass, options);
+  protected async _initializeBeforeCapabilities(hass: HomeAssistant): Promise<void> {
+    await super._initializeBeforeCapabilities(hass);
     this._ptzEntities = this._getPTZEntities(hass);
   }
 
-  protected async _getRawCapabilities(
-    hass: HomeAssistant,
-    options: CameraInitializationOptions,
+  protected override async _deriveResolvedCapabilities(
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    _hass: HomeAssistant,
   ): Promise<CapabilitiesRaw> {
     const configPTZ = getPTZCapabilitiesFromCameraConfig(this.getConfig());
     const tplinkPTZ = this._ptzEntities
@@ -41,7 +37,6 @@ export class TPLinkCamera extends EntityCamera {
     const combinedPTZ = mergePTZCapabilities(tplinkPTZ, configPTZ);
 
     return {
-      ...(await super._getRawCapabilities(hass, options)),
       ...(combinedPTZ && { ptz: combinedPTZ }),
     };
   }

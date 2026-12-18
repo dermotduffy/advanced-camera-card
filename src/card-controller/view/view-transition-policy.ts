@@ -1,11 +1,12 @@
 import { sub } from 'date-fns';
 
 import type { AdvancedCameraCardView } from '../../config/schema/common/const';
-import type { DateRange } from '../../utils/date/range';
+import type { AdvancedCameraCardConfig } from '../../config/schema/types';
 import type { ViewItem } from '../../view/item';
 import { getTimelineQueryRange } from '../../view/timeline-window';
 import {
   createLastSpan,
+  type DefaultQueryTarget,
   type QuerySpan,
   type UnifiedQuery,
 } from '../../view/unified-query';
@@ -104,7 +105,7 @@ export class ViewTransitionPolicy {
     // Run the user's earlier query for this view again, so that it keeps what
     // they chose there (e.g. a filter or a subfolder).
     if (originQuery) {
-      view.query = span ? originQuery.cloneWithSpan(span) : originQuery;
+      view.query = span ? originQuery.clone({ span }) : originQuery;
     } else {
       this._setDefaultQuery(
         view,
@@ -115,6 +116,28 @@ export class ViewTransitionPolicy {
 
     const id = media?.getID();
     return id ? { selectResult: { id } } : null;
+  }
+
+  /**
+   * Whether the query is a default query for what the view shows.
+   */
+  public isDefaultQuery(view: View, query: UnifiedQuery): boolean {
+    return query.isDefaultFor(this._getDefaultQueryTarget(view));
+  }
+
+  /**
+   * Get the view's default query for the available cameras and folders. Returns
+   * null when the view has no default query.
+   */
+  public getDefaultQuery(
+    view: View,
+    span: QuerySpan,
+    folderID?: string,
+  ): UnifiedQuery | null {
+    const config = this._api.getConfigManager().getConfig();
+    return config && this._takesDefaultQuery(view)
+      ? this._buildDefaultQuery(view, config, span, folderID)
+      : null;
   }
 
   /**
@@ -184,19 +207,69 @@ export class ViewTransitionPolicy {
    */
   private _setDefaultQuery(view: View, span: QuerySpan, folderID?: string): void {
     const config = this._api.getConfigManager().getConfig();
-    const cameraManager = this._api.getCameraManager();
-    const foldersManager = this._api.getFoldersManager();
-
-    // Leave the view without a query when it is not supported (e.g. a
-    // camera-based view with no cameras), or when it requires a camera, has
-    // none and is not in grid mode.
-    if (
-      !config ||
-      !isViewSupported(view.view, cameraManager, foldersManager, view.camera) ||
-      (!view.isGrid() && !view.camera && doesViewRequireCamera(view.view))
-    ) {
+    if (!config || !this._takesDefaultQuery(view)) {
       return;
     }
+
+    // Set the timeline window before building the query, as a timeline's query
+    // covers that window.
+    this._setDefaultTimelineWindow(view, config);
+    view.query = this._buildDefaultQuery(view, config, span, folderID);
+
+    // The viewer would otherwise seek the new query's media to a time chosen
+    // for the previous media.
+    view.removeContextProperty('mediaViewer', 'seek');
+  }
+
+  // A view takes no default query when it is not supported (e.g. a camera-based
+  // view with no cameras), or when it requires a camera, has none and is not in
+  // grid mode.
+  private _takesDefaultQuery(view: View): boolean {
+    return (
+      isViewSupported(
+        view.view,
+        this._api.getCameraManager(),
+        this._api.getFoldersManager(),
+        view.camera,
+      ) &&
+      (view.isGrid() || !!view.camera || !doesViewRequireCamera(view.view))
+    );
+  }
+
+  // Timeline opens on "now".
+  //  - See: https://github.com/dermotduffy/advanced-camera-card/issues/1301
+  private _setDefaultTimelineWindow(view: View, config: AdvancedCameraCardConfig): void {
+    const windowSeconds =
+      view.view === 'live'
+        ? config.live.controls.timeline.window_seconds
+        : view.view === 'timeline'
+          ? config.timeline.window_seconds
+          : null;
+
+    if (windowSeconds === null) {
+      // Without a window, the timeline itself uses the selected media's time.
+      view.removeContextProperty('timeline', 'window');
+      return;
+    }
+
+    const now = new Date();
+    view.mergeInContext({
+      timeline: { window: { start: sub(now, { seconds: windowSeconds }), end: now } },
+    });
+  }
+
+  private _getDefaultQueryTarget(view: View): DefaultQueryTarget {
+    return { view: view.view, camera: view.isGrid() ? null : view.camera };
+  }
+
+  private _buildDefaultQuery(
+    view: View,
+    config: AdvancedCameraCardConfig,
+    span: QuerySpan,
+    folderID?: string,
+  ): UnifiedQuery | null {
+    const cameraManager = this._api.getCameraManager();
+    const foldersManager = this._api.getFoldersManager();
 
     const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
     const cameraID = view.isGrid() ? undefined : view.camera ?? undefined;
@@ -205,30 +278,21 @@ export class ViewTransitionPolicy {
         ? builder.buildDefaultCameraQuery(cameraID, { span })
         : builder.buildDefaultQuery({ span });
 
-    // Timeline opens on "now".
-    //  - See: https://github.com/dermotduffy/advanced-camera-card/issues/1301
-    const now = new Date();
-    const getWindowEndingNow = (windowSeconds: number): DateRange => ({
-      start: sub(now, { seconds: windowSeconds }),
-      end: now,
-    });
-
-    let timelineWindow: DateRange | null = null;
     let query: UnifiedQuery | null = null;
 
     switch (view.view) {
       case 'live':
-        timelineWindow = getWindowEndingNow(
-          config.live.controls.timeline.window_seconds,
-        );
         if (config.live.controls.thumbnails.mode !== 'none') {
           query = buildDefaultQuery();
         }
         break;
-      case 'timeline':
-        timelineWindow = getWindowEndingNow(config.timeline.window_seconds);
-        query = builder.buildDefaultQuery(getTimelineQueryRange(timelineWindow));
+      case 'timeline': {
+        const timelineWindow = view.context?.timeline?.window;
+        query = timelineWindow
+          ? builder.buildDefaultQuery(getTimelineQueryRange(timelineWindow))
+          : null;
         break;
+      }
       case 'gallery':
       case 'media':
         // If the user is looking at media in the `media` view and then changes
@@ -268,17 +332,8 @@ export class ViewTransitionPolicy {
       }
     }
 
-    view.query = query;
-
-    if (timelineWindow) {
-      view.mergeInContext({ timeline: { window: timelineWindow } });
-    } else {
-      // Without a window, the timeline itself uses the selected media's time.
-      view.removeContextProperty('timeline', 'window');
-    }
-
-    // The viewer would otherwise seek the new query's media to a time chosen
-    // for the previous media.
-    view.removeContextProperty('mediaViewer', 'seek');
+    // Mark the query as this view's default, so that the card may rebuild it
+    // when the cameras change.
+    return query?.clone({ defaultFor: this._getDefaultQueryTarget(view) }) ?? null;
   }
 }
