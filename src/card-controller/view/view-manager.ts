@@ -429,8 +429,6 @@ export class ViewManager implements ViewManagerInterface {
   public async setViewWithRetriedQuery(retry: QueryRetry): Promise<void> {
     if (retry.type === 'extend') {
       await this.setViewWithExtendedQuery(retry.direction);
-    } else if (retry.type === 'new') {
-      await this.requestDefaultQueryRebuild();
     } else {
       await this._setViewThenModifyAsync(
         this._viewFactory.getViewByParameters.bind(this._viewFactory),
@@ -608,9 +606,19 @@ export class ViewManager implements ViewManagerInterface {
     }
 
     if (error) {
+      // Keep the rebuilt query even though it failed, so that the view includes
+      // every camera that *is* ready.
+      this._setViewWithRebuiltQuery(currentView, query, []);
+
+      const selectedID = currentView.queryResults?.getSelectedResult()?.getID();
       this._api.getIssueManager().trigger('media_query', {
         error,
-        retry: { type: 'new' },
+        retry: {
+          type: 'existing',
+          ...(selectedID && {
+            queryExecutorOptions: { selectResult: { id: selectedID } },
+          }),
+        },
       });
     } else if (viewModifiers) {
       this._api.getIssueManager().reset('media_query');

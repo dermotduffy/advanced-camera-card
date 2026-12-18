@@ -66,10 +66,7 @@ export type QueryRetry =
   | { type: 'existing'; queryExecutorOptions?: QueryExecutorOptions }
 
   // Fetch the next media beyond the results shown, in the same direction.
-  | { type: 'extend'; direction: QueryExtendDirection }
-
-  // Rebuild the view's default query for the cameras that are ready now.
-  | { type: 'new' };
+  | { type: 'extend'; direction: QueryExtendDirection };
 
 export interface ViewManagerEpoch {
   manager: ViewManagerInterface;
