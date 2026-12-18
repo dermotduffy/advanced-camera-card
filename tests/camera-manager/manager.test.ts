@@ -404,6 +404,61 @@ describe('CameraManager', () => {
       );
     });
 
+    it('should give each camera its own copy of the configuration', async () => {
+      const api = createCardAPI();
+      vi.mocked(api.getHASSManager().getHASS).mockReturnValue(createHASS());
+
+      // Cameras add the trigger entities they detect to their configuration,
+      // as Frigate motion and doorbell detection do.
+      const createCamera = async (cameraConfig: CameraConfig): Promise<Camera> => {
+        cameraConfig.triggers.entities.push(`binary_sensor.${cameraConfig.id}`);
+        return await createInitializedCamera(
+          cameraConfig,
+          mock<CameraManagerEngine>(),
+          createCapabilities(),
+        );
+      };
+      const manager = createCameraManager(api, mock<CameraManagerEngine>(), [
+        { createCamera },
+        { createCamera },
+        { createCamera },
+      ]);
+
+      // The first two cameras take their trigger entities from
+      // `cameras_global`, the third sets its own.
+      const config = createConfig({
+        cameras_global: { triggers: { entities: ['binary_sensor.global'] } },
+        cameras: [
+          { id: 'first', engine: 'generic' },
+          { id: 'second', engine: 'generic' },
+          {
+            id: 'third',
+            engine: 'generic',
+            triggers: { entities: ['binary_sensor.manual'] },
+          },
+        ],
+      });
+      vi.mocked(api.getConfigManager().getConfig).mockReturnValue(config);
+
+      await manager.initializeCamerasFromConfig();
+
+      const store = manager.getStore();
+      expect(store.getCameraConfig('first')?.triggers.entities).toEqual([
+        'binary_sensor.global',
+        'binary_sensor.first',
+      ]);
+      expect(store.getCameraConfig('second')?.triggers.entities).toEqual([
+        'binary_sensor.global',
+        'binary_sensor.second',
+      ]);
+      expect(store.getCameraConfig('third')?.triggers.entities).toEqual([
+        'binary_sensor.manual',
+        'binary_sensor.third',
+      ]);
+      expect(config.cameras_global.triggers.entities).toEqual(['binary_sensor.global']);
+      expect(config.cameras?.[2]?.triggers?.entities).toEqual(['binary_sensor.manual']);
+    });
+
     it('should await camera destruction before throwing on duplicate id', async () => {
       const api = createCardAPI();
       vi.mocked(api.getHASSManager().getHASS).mockReturnValue(createHASS());

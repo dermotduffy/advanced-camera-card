@@ -179,8 +179,11 @@ export class CameraManager {
     // global config (which does have defaults). The merging must happen in this
     // order, to ensure that the defaults in the cameras global config do not
     // override the values specified in the per-camera config.
+    //
+    // The merge keeps arrays by reference. Since cameras add auto-detected
+    // trigger entities to their configuration, each camera gets a deep copy.
     const cameras = (config.cameras ?? []).map((camera) =>
-      recursivelyMergeObjectsNotArrays(config?.cameras_global, camera),
+      cloneDeep(recursivelyMergeObjectsNotArrays(config?.cameras_global, camera)),
     );
 
     await this._initializeCameras(cameras, generation);
@@ -221,9 +224,7 @@ export class CameraManager {
           }))
         : null;
       if (!engine || !engineType) {
-        // Camera initialization may modify the configuration. Keep the
-        // original config unchanged.
-        throw new CameraNoEngineError(cloneDeep(cameraConfig));
+        throw new CameraNoEngineError(cameraConfig);
       }
       engines.set(engineType, engine);
       output.set(cameraConfig, engine);
