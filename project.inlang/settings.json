@@ -15,7 +15,8 @@
     "ru",
     "sk",
     "sr",
-    "sr-Latn"
+    "sr-Latn",
+    "zh-Hans"
   ],
   "modules": [
     "https://cdn.jsdelivr.net/npm/@inlang/plugin-json@latest/dist/index.js",

@@ -81,6 +81,8 @@ export const loadLanguages = async (hass: HomeAssistant): Promise<void> => {
     languages[lang] = await import('./languages/sr.json');
   } else if (lang === 'sr_Latn') {
     languages[lang] = await import('./languages/sr-Latn.json');
+  } else if (lang === 'zh_Hans') {
+    languages[lang] = await import('./languages/zh-Hans.json');
   }
 
   advancedCameraCardLanguage = lang;
