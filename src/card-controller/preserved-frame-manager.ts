@@ -1,5 +1,7 @@
+import type { ZoomSettingsObserved } from '../components-lib/zoom/types';
 import type { MediaPlayerController, UnsubscribeCallback } from '../types';
 import { onAbort } from '../utils/abort-signal';
+import { getSecondsRemaining } from '../utils/date/duration';
 import {
   sharedPreservedFrameStore,
   type PreservedFrame,
@@ -29,39 +31,58 @@ export class PreservedFrameManager {
     return this._store.get(this._getKey(cameraID), this._getMaxAgeSeconds(cameraID));
   }
 
+  /**
+   * The most recently preserved zoom and pan for the camera, even when their
+   * frame is still being encoded.
+   */
+  public getZoom(cameraID: string): ZoomSettingsObserved | null {
+    return this._store.getZoom(this._getKey(cameraID), this._getMaxAgeSeconds(cameraID));
+  }
+
   public has(cameraID: string): boolean {
     return !!this.get(cameraID);
   }
 
   public getSecondsUntilExpired(cameraID: string, frame: PreservedFrame): number {
-    return this._store.getSecondsUntilExpired(frame, this._getMaxAgeSeconds(cameraID));
+    return getSecondsRemaining(frame.date, this._getMaxAgeSeconds(cameraID));
   }
 
   /**
-   * Preserve the player's current frame as the camera's frame. Nothing is
-   * preserved unless the camera's `image` config sets `preserve_frame_seconds`.
+   * Preserve the player's current frame, with its zoom and pan, as the camera's
+   * frame. Nothing is preserved unless the camera's `image` config sets
+   * `preserve_frame_seconds`.
    */
-  public async capture(cameraID: string, player: MediaPlayerController): Promise<void> {
-    if (this._getMaxAgeSeconds(cameraID) > 0) {
-      await this._capture(this._getKey(cameraID), player);
+  public async capture(
+    cameraID: string,
+    player: MediaPlayerController,
+    zoom?: ZoomSettingsObserved | null,
+  ): Promise<void> {
+    const maxAgeSeconds = this._getMaxAgeSeconds(cameraID);
+    if (maxAgeSeconds > 0) {
+      await this._capture(this._getKey(cameraID), maxAgeSeconds, player, zoom);
     }
   }
 
   /**
-   * Preserve the player's frame when `signal` aborts.
+   * Preserve the player's frame when `signal` aborts, with the zoom and pan that
+   * `getZoomSettingsObserved` returns at that point.
    */
   public captureOnAbort(
     cameraID: string,
     player: MediaPlayerController,
     signal: AbortSignal,
+    getZoomSettingsObserved?: () => ZoomSettingsObserved | null,
   ): void {
-    if (this._getMaxAgeSeconds(cameraID) <= 0) {
+    const maxAgeSeconds = this._getMaxAgeSeconds(cameraID);
+    if (maxAgeSeconds <= 0) {
       return;
     }
 
     const key = this._getKey(cameraID);
     onAbort(signal, () => {
-      this._capture(key, player).catch(() => {});
+      this._capture(key, maxAgeSeconds, player, getZoomSettingsObserved?.()).catch(
+        () => {},
+      );
     });
   }
 
@@ -104,12 +125,23 @@ export class PreservedFrameManager {
 
   private async _capture(
     key: PreservedFrameKey,
+    maxAgeSeconds: number,
     player: MediaPlayerController,
+    zoom?: ZoomSettingsObserved | null,
   ): Promise<void> {
-    const date = new Date();
-    const url = await player.getFrameURL(true);
-    if (url) {
-      this._store.set(key, { url, date });
+    // Keep the zoom of the previous frame when the card has not reported one.
+    const pending = {
+      date: new Date(),
+      zoom: zoom ?? this._store.getZoom(key, maxAgeSeconds) ?? undefined,
+    };
+    this._store.setPendingFrame(key, pending);
+    try {
+      const url = await player.getFrameURL(true);
+      if (url) {
+        this._store.set(key, { url, ...pending });
+      }
+    } finally {
+      this._store.clearPendingFrame(key, pending);
     }
   }
 

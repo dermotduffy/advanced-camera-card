@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { ZoomSettingsObserved } from '../../src/components-lib/zoom/types';
 import {
   PreservedFrameStore,
   sharedPreservedFrameStore,
@@ -7,6 +8,19 @@ import {
 import { createPreservedFrame } from './test-utils';
 
 const date = new Date('2026-11-17T12:00:00');
+
+const ZOOM: ZoomSettingsObserved = {
+  zoom: 3,
+  pan: { x: 20, y: 30 },
+  isDefault: false,
+  unzoomed: false,
+};
+const OTHER_ZOOM: ZoomSettingsObserved = {
+  zoom: 2,
+  pan: { x: 50, y: 50 },
+  isDefault: false,
+  unzoomed: false,
+};
 
 describe('PreservedFrameStore', () => {
   beforeEach(() => {
@@ -78,6 +92,23 @@ describe('PreservedFrameStore', () => {
     expect(store.get({ cameraID: 'camera-1' }, 60)).toBe(frame);
   });
 
+  it('should take the newer zoom but keep the date when the same frame is stored again', () => {
+    const store = new PreservedFrameStore();
+    const callback = vi.fn();
+    store.set({ cameraID: 'camera-1' }, createPreservedFrame());
+    store.subscribe({ cameraID: 'camera-1' }, callback);
+
+    store.set(
+      { cameraID: 'camera-1' },
+      createPreservedFrame({ date: new Date(date.getTime() + 30 * 1000), zoom: ZOOM }),
+    );
+
+    expect(store.get({ cameraID: 'camera-1' }, 60)).toEqual(
+      createPreservedFrame({ date, zoom: ZOOM }),
+    );
+    expect(callback).not.toHaveBeenCalled();
+  });
+
   it('should not replace a frame with an older one', () => {
     const store = new PreservedFrameStore();
     const frame = createPreservedFrame();
@@ -133,24 +164,6 @@ describe('PreservedFrameStore', () => {
 
       expect(store.get({ cameraID: 'camera-1' }, 0)).toBeNull();
     });
-
-    it('should return the seconds until a frame expires', () => {
-      const store = new PreservedFrameStore();
-      const frame = createPreservedFrame();
-
-      vi.advanceTimersByTime(20 * 1000);
-
-      expect(store.getSecondsUntilExpired(frame, 60)).toBe(40);
-    });
-
-    it('should return zero or fewer seconds for an expired frame', () => {
-      const store = new PreservedFrameStore();
-      const frame = createPreservedFrame();
-
-      vi.advanceTimersByTime(90 * 1000);
-
-      expect(store.getSecondsUntilExpired(frame, 60)).toBe(-30);
-    });
   });
 
   it('should drop the least recently used frames once full', () => {
@@ -164,6 +177,98 @@ describe('PreservedFrameStore', () => {
 
     expect(store.get({ cameraID: 'camera-0' }, 60)).toBeNull();
     expect(store.get({ cameraID: 'camera-19' }, 60)).not.toBeNull();
+  });
+
+  describe('should report the most recently preserved zoom', () => {
+    const key = { cameraID: 'camera-1' };
+
+    it('should report no zoom without a frame', () => {
+      expect(new PreservedFrameStore().getZoom(key, 60)).toBeNull();
+    });
+
+    it('should report no zoom for a frame without one', () => {
+      const store = new PreservedFrameStore();
+
+      store.set(key, createPreservedFrame());
+
+      expect(store.getZoom(key, 60)).toBeNull();
+    });
+
+    it('should report the zoom of a stored frame', () => {
+      const store = new PreservedFrameStore();
+
+      store.set(key, createPreservedFrame({ zoom: ZOOM }));
+
+      expect(store.getZoom(key, 60)).toEqual(ZOOM);
+    });
+
+    it('should report the zoom of a pending frame when no frame is stored', () => {
+      const store = new PreservedFrameStore();
+
+      store.setPendingFrame(key, { date, zoom: ZOOM });
+
+      expect(store.getZoom(key, 60)).toEqual(ZOOM);
+      expect(store.get(key, 60)).toBeNull();
+    });
+
+    it('should report the zoom of a pending frame rather than a stored frame', () => {
+      const store = new PreservedFrameStore();
+      store.set(key, createPreservedFrame({ zoom: OTHER_ZOOM }));
+
+      store.setPendingFrame(key, { date, zoom: ZOOM });
+
+      expect(store.getZoom(key, 60)).toEqual(ZOOM);
+      expect(store.get(key, 60)?.zoom).toEqual(OTHER_ZOOM);
+    });
+
+    it('should report the zoom of the stored frame once the pending frame is cleared', () => {
+      const store = new PreservedFrameStore();
+      const pending = { date, zoom: ZOOM };
+      store.set(key, createPreservedFrame({ zoom: OTHER_ZOOM }));
+      store.setPendingFrame(key, pending);
+
+      store.clearPendingFrame(key, pending);
+
+      expect(store.getZoom(key, 60)).toEqual(OTHER_ZOOM);
+    });
+
+    it('should keep a later pending frame when an earlier one is cleared', () => {
+      const store = new PreservedFrameStore();
+      const earlier = { date, zoom: OTHER_ZOOM };
+      store.setPendingFrame(key, earlier);
+      store.setPendingFrame(key, { date, zoom: ZOOM });
+
+      store.clearPendingFrame(key, earlier);
+
+      expect(store.getZoom(key, 60)).toEqual(ZOOM);
+    });
+
+    it('should not report the zoom of an expired frame', () => {
+      const store = new PreservedFrameStore();
+      store.set(key, createPreservedFrame({ zoom: ZOOM }));
+
+      vi.advanceTimersByTime(60 * 1000);
+
+      expect(store.getZoom(key, 60)).toBeNull();
+    });
+
+    it('should not report the zoom of an expired pending frame', () => {
+      const store = new PreservedFrameStore();
+      store.setPendingFrame(key, { date, zoom: ZOOM });
+
+      vi.advanceTimersByTime(60 * 1000);
+
+      expect(store.getZoom(key, 60)).toBeNull();
+    });
+
+    it('should not report the zoom of another key', () => {
+      const store = new PreservedFrameStore();
+
+      store.setPendingFrame({ cameraID: 'camera-2' }, { date, zoom: ZOOM });
+      store.set({ cameraID: 'camera-2' }, createPreservedFrame({ zoom: ZOOM }));
+
+      expect(store.getZoom(key, 60)).toBeNull();
+    });
   });
 
   describe('should tell subscribers of stored frames', () => {
