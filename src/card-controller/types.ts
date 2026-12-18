@@ -287,7 +287,6 @@ export interface CardMediaLoadedAPI {
 export interface CardMediaPlayerAPI {
   getCameraManager(): CameraManager;
   getConfigManager(): ConfigManager;
-  getEntityRegistryManager(): EntityRegistryManager;
   getHASSManager(): HASSManager;
   getQueryStringManager(): QueryStringManager;
 }

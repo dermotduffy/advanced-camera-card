@@ -1,6 +1,5 @@
 import type { ActionsExecutor } from '../../card-controller/actions/types';
 import type { PTZAction, PTZActionPhase } from '../../config/schema/actions/custom/ptz';
-import type { Entity, EntityRegistryManager } from '../../ha/registry/entity/types';
 import type { HomeAssistant } from '../../ha/types';
 import {
   PTZMovementType,
@@ -19,16 +18,11 @@ interface PTZEntities {
 type PTZEntity = keyof PTZEntities;
 
 export class TPLinkCamera extends EntityCamera {
-  // TPLink cameras require a registry manager to resolve their PTZ entities,
-  // which the engine's dependency wiring guarantees; the base camera only
-  // optionally has one.
-  protected declare _entityRegistryManager: EntityRegistryManager;
-
   private _ptzEntities: PTZEntities | null = null;
 
   protected async _initializeBeforeCapabilities(hass: HomeAssistant): Promise<void> {
     await super._initializeBeforeCapabilities(hass);
-    this._ptzEntities = await this._getPTZEntities(hass);
+    this._ptzEntities = this._getPTZEntities(hass);
   }
 
   protected override async _deriveResolvedCapabilities(
@@ -47,18 +41,15 @@ export class TPLinkCamera extends EntityCamera {
     };
   }
 
-  private async _getPTZEntities(hass: HomeAssistant): Promise<PTZEntities | null> {
-    if (!this._entity?.device_id) {
+  private _getPTZEntities(hass: HomeAssistant): PTZEntities | null {
+    const deviceID = this._entity?.device_id;
+    if (!deviceID) {
       return null;
     }
 
     // Find all button entities on the same device
-    const buttonEntities = await this._entityRegistryManager.getMatchingEntities(
-      hass,
-      (ent: Entity) =>
-        ent.device_id === this._entity?.device_id &&
-        ent.entity_id.startsWith('button.') &&
-        !ent.disabled_by,
+    const buttonEntities = Object.values(hass.entities).filter(
+      (ent) => ent.device_id === deviceID && ent.entity_id.startsWith('button.'),
     );
 
     // TPLink uses pan_right, pan_left, tilt_up, tilt_down button entity suffixes

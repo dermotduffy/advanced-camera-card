@@ -1,10 +1,13 @@
+import type { ViewContext } from 'view';
 import { afterAll, assert, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { Capabilities } from '../../../src/camera-manager/capabilities';
 import { QueryType } from '../../../src/camera-manager/types';
 import type { CardController } from '../../../src/card-controller/controller';
+import { applyViewModifiers } from '../../../src/card-controller/view/modifiers';
 import type { QueryExecutorOptions } from '../../../src/card-controller/view/types';
 import { ViewTransitionPolicy } from '../../../src/card-controller/view/view-transition-policy';
+import type { PartialZoomSettings } from '../../../src/components-lib/zoom/types';
 import type { AdvancedCameraCardView } from '../../../src/config/schema/common/const';
 import { MEDIA_CHUNK_SIZE_DEFAULT } from '../../../src/const';
 import { QuerySource } from '../../../src/query-source';
@@ -40,6 +43,73 @@ const prepareNewQuery = (
   });
 
 describe('ViewTransitionPolicy', () => {
+  describe('getTransitionModifiers', () => {
+    const createMediaContext = (
+      requested: PartialZoomSettings,
+      epoch: number,
+    ): ViewContext => ({
+      zoom: { camera: { requested } },
+      mediaRetry: { camera: { epoch, retrying: false } },
+    });
+    const modify = (previousView: View | null, view: View): void => {
+      applyViewModifiers(
+        view,
+        new ViewTransitionPolicy(createCardAPI()).getTransitionModifiers(previousView),
+      );
+    };
+
+    it('should take the zoom and media retries from the previous view', () => {
+      const view = createView({ context: createMediaContext({ zoom: 2 }, 1) });
+
+      modify(createView({ context: createMediaContext({ zoom: 3 }, 4) }), view);
+
+      expect(view.context).toEqual(createMediaContext({ zoom: 3 }, 4));
+    });
+
+    it('should take a zoom reset from the previous view', () => {
+      const view = createView({ context: createMediaContext({ zoom: 2 }, 1) });
+
+      modify(createView({ context: createMediaContext({}, 1) }), view);
+
+      expect(view.context).toEqual(createMediaContext({}, 1));
+    });
+
+    it('should drop the zoom and media retries when the previous view has none', () => {
+      const view = createView({ context: createMediaContext({ zoom: 2 }, 1) });
+
+      modify(createView(), view);
+
+      expect(view.context).toEqual({});
+    });
+
+    it('should drop the zoom and media retries without a previous view', () => {
+      const view = createView({ context: createMediaContext({ zoom: 2 }, 1) });
+
+      modify(null, view);
+
+      expect(view.context).toEqual({});
+    });
+
+    it('should keep the other context of the view', () => {
+      const timeline = {
+        window: {
+          start: new Date('2026-12-16T10:00:00'),
+          end: new Date('2026-12-16T11:00:00'),
+        },
+      };
+      const view = createView({ context: { timeline } });
+
+      modify(
+        createView({
+          context: { mediaViewer: { seek: new Date('2026-12-16T12:00:00') } },
+        }),
+        view,
+      );
+
+      expect(view.context).toEqual({ timeline });
+    });
+  });
+
   describe('prepareQuery with a new query', () => {
     it('should not set a query without a config', () => {
       const view = createView();

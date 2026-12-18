@@ -40,7 +40,6 @@ export const setCamerasFromConfig = async (
       ),
       {
         hassManager: api.getHASSManager(),
-        entityRegistryManager: api.getEntityRegistryManager(),
         eventCallback: (ev) => api.getCameraTriggersManager().handleCameraEvent(ev),
       },
     );

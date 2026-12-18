@@ -308,8 +308,8 @@ export class AdvancedCameraCardLiveCarousel extends LitElement {
             .cardWideConfig=${this.cardWideConfig}
             .preservedFrameManager=${this.preservedFrameManager}
             .zoomSettings=${view?.context?.zoom?.[cameraID]?.requested}
-            .zoomStartSettings=${view?.context?.zoom?.[cameraID]?.observed}
-            .zoom=${!this._isGesturesPTZActive(view, cameraID)}
+            .zoomSettingsObserved=${view?.context?.zoom?.[cameraID]?.observed}
+            .zoomEnabled=${!this._isGesturesPTZActive(view, cameraID)}
             .forceSelected=${isSelectedSlide}
             .locked=${this.locked}
             .suppressLoadingImage=${!!mediaRetry?.retrying}

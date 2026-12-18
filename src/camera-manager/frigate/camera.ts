@@ -229,20 +229,30 @@ export class FrigateCamera extends Camera {
 
     // Motion/occupancy auto-discovery requires the camera entity to derive
     // the matching binary_sensor unique_ids.
-    if (getCameraEntityFromConfig(config) && !this._entity) {
-      throw new CameraNoEntityError(config);
+    if (!this._entity) {
+      if (getCameraEntityFromConfig(config)) {
+        throw new CameraNoEntityError(config);
+      }
+      return [];
     }
+    const configEntryID = this._entity.config_entry_id;
 
     // Find the correct entities for the motion & occupancy sensors. They
     // are binary_sensors with the same config entry ID as the camera;
     // searching via unique_id ensures this still works if the user renames
     // the entity_id.
-    const binarySensorEntities = await this._entityRegistryManager.getMatchingEntities(
+    //
+    // Sensors on other devices are included because Frigate gives each zone its
+    // own device, which holds that zone's occupancy sensors.
+    const candidates = await this._entityRegistryManager.getMatchingEntities(
       hass,
-      (ent) =>
-        ent.config_entry_id === this._entity?.config_entry_id &&
-        !ent.disabled_by &&
-        ent.entity_id.startsWith('binary_sensor.'),
+      (ent) => ent.platform === 'frigate' && ent.entity_id.startsWith('binary_sensor.'),
+    );
+
+    // getMatchingEntities uses `hass.entities`, which has no `config_entry_id`,
+    // so that is checked once the full entries have been fetched above.
+    const binarySensorEntities = candidates.filter(
+      (ent) => ent.config_entry_id === configEntryID,
     );
 
     const entities: string[] = [];

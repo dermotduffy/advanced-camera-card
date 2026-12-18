@@ -14,6 +14,7 @@ import { EntityRegistryManagerMock } from '../ha/registry/entity/mock.js';
 import {
   callEventWatcherCallback,
   callStateWatcherCallback,
+  createDisplayEntities,
   createHASS,
   createHASSEvent,
   createHASSManager,
@@ -33,6 +34,16 @@ vi.mock('../../src/utils/live-provider.js', async (importOriginal) => ({
   ...(await importOriginal<typeof LiveProviderUtils>()),
   liveProviderSupports2WayAudio: vi.fn(),
 }));
+
+// A camera whose auto-detected trigger entities the test sets, as an engine's
+// camera detects its own.
+class TriggerDetectingCamera extends TestCamera {
+  public detectTriggerEntities = vi.fn<() => Promise<string[]>>();
+
+  protected override async _getDetectedTriggerEntities(): Promise<string[]> {
+    return await this.detectTriggerEntities();
+  }
+}
 
 describe('Camera', () => {
   it('should get config', async () => {
@@ -632,6 +643,10 @@ describe('Camera', () => {
             device_id: 'device_1',
           });
           const stateWatcher = mock<StateWatcherSubscriptionInterface>();
+          const registryEntities = options?.registryEntities ?? [
+            cameraEntity,
+            doorbellEntity,
+          ];
           const hass = createHASS(
             options?.stateEntities ?? {
               'event.front_door_doorbell': createStateEntity({
@@ -640,6 +655,7 @@ describe('Camera', () => {
               }),
             },
           );
+          hass.entities = createDisplayEntities(registryEntities);
           const camera = new TestCamera(
             createCameraConfig({
               camera_entity: 'camera.front_door',
@@ -652,9 +668,7 @@ describe('Camera', () => {
             {
               hassManager: createHASSManager({ hass, stateWatcher }),
               ...(!options?.omitRegistryManager && {
-                entityRegistryManager: new EntityRegistryManagerMock(
-                  options?.registryEntities ?? [cameraEntity, doorbellEntity],
-                ),
+                entityRegistryManager: new EntityRegistryManagerMock(registryEntities),
               }),
             },
           ).setCapabilities(
@@ -687,9 +701,12 @@ describe('Camera', () => {
         });
 
         it('should skip discovery when entityRegistryManager is not provided', async () => {
+          // `hass.entities` still lists the doorbell on the camera's device, but
+          // without the registry manager the camera's own device is unknown.
           const { camera } = await initializeDoorbellCamera({
             omitRegistryManager: true,
           });
+          expect(camera.getEntity()).toBeNull();
           expect(camera.getTriggerEntities()).toEqual([]);
         });
 
@@ -716,6 +733,44 @@ describe('Camera', () => {
                 disabled_by: 'user',
               }),
             ],
+          });
+          expect(camera.getTriggerEntities()).toEqual([]);
+        });
+
+        it('should ignore doorbell event entities on other devices', async () => {
+          const { camera } = await initializeDoorbellCamera({
+            registryEntities: [
+              createRegistryEntity({
+                entity_id: 'camera.front_door',
+                device_id: 'device_1',
+              }),
+              createRegistryEntity({
+                entity_id: 'event.front_door_doorbell',
+                device_id: 'device_2',
+              }),
+            ],
+          });
+          expect(camera.getTriggerEntities()).toEqual([]);
+        });
+
+        it('should ignore doorbell entities outside the event domain', async () => {
+          const { camera } = await initializeDoorbellCamera({
+            registryEntities: [
+              createRegistryEntity({
+                entity_id: 'camera.front_door',
+                device_id: 'device_1',
+              }),
+              createRegistryEntity({
+                entity_id: 'sensor.front_door_doorbell',
+                device_id: 'device_1',
+              }),
+            ],
+            stateEntities: {
+              'sensor.front_door_doorbell': createStateEntity({
+                entity_id: 'sensor.front_door_doorbell',
+                attributes: { device_class: 'doorbell' },
+              }),
+            },
           });
           expect(camera.getTriggerEntities()).toEqual([]);
         });
@@ -1428,18 +1483,13 @@ describe('Camera', () => {
       vi.mocked(entityRegistryManager.getEntity).mockResolvedValue(
         createRegistryEntity({ entity_id: 'camera.front_door', device_id: 'device_1' }),
       );
-      vi.mocked(entityRegistryManager.getMatchingEntities).mockRejectedValue(
-        new Error('registry unavailable'),
-      );
 
-      const camera = new TestCamera(
-        createCameraConfig({
-          camera_entity: 'camera.front_door',
-          triggers: { doorbell: true },
-        }),
+      const camera = new TriggerDetectingCamera(
+        createCameraConfig({ camera_entity: 'camera.front_door' }),
         new GenericCameraManagerEngine(createHASSManager()),
         { hassManager: createHASSManager(), entityRegistryManager },
       ).setCapabilities(createCapabilities({ trigger: true }));
+      camera.detectTriggerEntities.mockRejectedValue(new Error('detection failed'));
 
       await camera.initialize();
 
@@ -1494,46 +1544,26 @@ describe('Camera', () => {
       expect(camera.isDegraded()).toBe(true);
     });
 
-    it('should detect trigger entities again once the registry answers', async () => {
+    it('should detect trigger entities again once detection succeeds', async () => {
       vi.spyOn(global.console, 'warn').mockReturnValue(undefined);
       vi.mocked(liveProviderSupports2WayAudio).mockResolvedValue(true);
 
-      const cameraEntity = createRegistryEntity({
-        entity_id: 'camera.front_door',
-        device_id: 'device_1',
-      });
-      const doorbellEntity = createRegistryEntity({
-        entity_id: 'event.front_door_doorbell',
-        device_id: 'device_1',
-      });
-      const hass = createHASS({
-        'event.front_door_doorbell': createStateEntity({
-          entity_id: 'event.front_door_doorbell',
-          attributes: { device_class: 'doorbell' },
-        }),
-      });
-
       const entityRegistryManager = mock<EntityRegistryManager>();
-      vi.mocked(entityRegistryManager.getEntity).mockResolvedValue(cameraEntity);
-      vi.mocked(entityRegistryManager.getMatchingEntities).mockRejectedValue(
-        new Error('registry unavailable'),
+      vi.mocked(entityRegistryManager.getEntity).mockResolvedValue(
+        createRegistryEntity({ entity_id: 'camera.front_door', device_id: 'device_1' }),
       );
 
-      const camera = new TestCamera(
-        createCameraConfig({
-          camera_entity: 'camera.front_door',
-          triggers: { doorbell: true },
-        }),
+      const camera = new TriggerDetectingCamera(
+        createCameraConfig({ camera_entity: 'camera.front_door' }),
         new GenericCameraManagerEngine(createHASSManager()),
-        { hassManager: createHASSManager({ hass }), entityRegistryManager },
+        { hassManager: createHASSManager(), entityRegistryManager },
       ).setCapabilities(createCapabilities({ trigger: true }));
+      camera.detectTriggerEntities.mockRejectedValue(new Error('detection failed'));
 
       await camera.initialize();
       expect(camera.getTriggerEntities()).toEqual([]);
 
-      vi.mocked(entityRegistryManager.getMatchingEntities).mockResolvedValue([
-        doorbellEntity,
-      ]);
+      camera.detectTriggerEntities.mockResolvedValue(['event.front_door_doorbell']);
 
       await camera.reinitialize();
 
@@ -1545,50 +1575,27 @@ describe('Camera', () => {
       vi.spyOn(global.console, 'warn').mockReturnValue(undefined);
       vi.mocked(liveProviderSupports2WayAudio).mockResolvedValue(true);
 
-      const cameraEntity = createRegistryEntity({
-        entity_id: 'camera.front_door',
-        device_id: 'device_1',
-      });
-      const doorbellEntity = createRegistryEntity({
-        entity_id: 'event.front_door_doorbell',
-        device_id: 'device_1',
-      });
-      const hass = createHASS({
-        'event.front_door_doorbell': createStateEntity({
-          entity_id: 'event.front_door_doorbell',
-          attributes: { device_class: 'doorbell' },
-        }),
-      });
-
       const entityRegistryManager = mock<EntityRegistryManager>();
-      vi.mocked(entityRegistryManager.getEntity).mockResolvedValue(cameraEntity);
-      vi.mocked(entityRegistryManager.getMatchingEntities).mockRejectedValue(
-        new Error('registry unavailable'),
+      vi.mocked(entityRegistryManager.getEntity).mockResolvedValue(
+        createRegistryEntity({ entity_id: 'camera.front_door', device_id: 'device_1' }),
       );
 
       const stateWatcher = mock<StateWatcherSubscriptionInterface>();
-      const camera = new TestCamera(
-        createCameraConfig({
-          camera_entity: 'camera.front_door',
-          triggers: { doorbell: true },
-        }),
+      const camera = new TriggerDetectingCamera(
+        createCameraConfig({ camera_entity: 'camera.front_door' }),
         new GenericCameraManagerEngine(createHASSManager()),
-        {
-          hassManager: createHASSManager({ hass, stateWatcher }),
-          entityRegistryManager,
-        },
+        { hassManager: createHASSManager({ stateWatcher }), entityRegistryManager },
       ).setCapabilities(createCapabilities({ trigger: true }));
+      camera.detectTriggerEntities.mockRejectedValue(new Error('detection failed'));
 
       await camera.initialize();
       camera.subscribe();
 
-      // The registry was unavailable, so the camera subscribed to no entities.
+      // Detection failed, so the camera subscribed to no entities.
       expect(stateWatcher.subscribe).toHaveBeenCalledWith(expect.any(Function), []);
       vi.mocked(stateWatcher.subscribe).mockClear();
 
-      vi.mocked(entityRegistryManager.getMatchingEntities).mockResolvedValue([
-        doorbellEntity,
-      ]);
+      camera.detectTriggerEntities.mockResolvedValue(['event.front_door_doorbell']);
 
       await camera.reinitialize();
 

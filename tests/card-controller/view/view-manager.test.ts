@@ -1463,6 +1463,12 @@ describe('should apply async view modifications', () => {
 });
 
 describe('should prepare views with the view transition policy', () => {
+  const createViewTransitionPolicy = () => {
+    const viewTransitionPolicy = mock<ViewTransitionPolicy>();
+    viewTransitionPolicy.getTransitionModifiers.mockReturnValue([]);
+    return viewTransitionPolicy;
+  };
+
   it('should prepare a view set without a query', () => {
     const previousView = createView({ view: 'clips' });
     const view = createView({ view: 'media' });
@@ -1470,7 +1476,7 @@ describe('should prepare views with the view transition policy', () => {
     viewFactory.getViewByParameters
       .mockReturnValueOnce(previousView)
       .mockReturnValueOnce(view);
-    const viewTransitionPolicy = mock<ViewTransitionPolicy>();
+    const viewTransitionPolicy = createViewTransitionPolicy();
 
     const manager = new ViewManager(createInitializedCardAPI(), {
       viewFactory,
@@ -1485,6 +1491,38 @@ describe('should prepare views with the view transition policy', () => {
     );
   });
 
+  it.each([
+    ['setViewByParameters' as const],
+    ['setViewByParametersWithNewQuery' as const],
+  ])(
+    'should run the modifiers given to %s after those of the policy',
+    async (method) => {
+      const previousView = createView();
+      const viewFactory = mock<ViewFactory>();
+      viewFactory.getViewByParameters.mockReturnValue(previousView);
+      const policyModifier = mock<ViewModifier>();
+      const viewTransitionPolicy = createViewTransitionPolicy();
+      viewTransitionPolicy.getTransitionModifiers.mockReturnValue([policyModifier]);
+
+      const manager = new ViewManager(createInitializedCardAPI(), {
+        viewFactory,
+        viewQueryExecutor: mock<ViewQueryExecutor>(),
+        viewTransitionPolicy,
+      });
+      manager.setViewByParameters();
+      const modifier = mock<ViewModifier>();
+      await manager[method]({ modifiers: [modifier] });
+
+      expect(viewTransitionPolicy.getTransitionModifiers).toHaveBeenLastCalledWith(
+        previousView,
+      );
+      const modifiers = viewFactory.getViewByParameters.mock.lastCall?.[0]?.modifiers;
+      expect(modifiers).toHaveLength(2);
+      expect(modifiers?.[0]).toBe(policyModifier);
+      expect(modifiers?.[1]).toBe(modifier);
+    },
+  );
+
   it('should prepare a query with the chunk size and the folder given', async () => {
     const view = createView();
     const viewFactory = mock<ViewFactory>();
@@ -1492,7 +1530,7 @@ describe('should prepare views with the view transition policy', () => {
     const viewQueryExecutor = mock<ViewQueryExecutor>();
     viewQueryExecutor.getQueryChunkSize.mockReturnValue(42);
     viewQueryExecutor.getQueryModifiers.mockResolvedValue(null);
-    const viewTransitionPolicy = mock<ViewTransitionPolicy>();
+    const viewTransitionPolicy = createViewTransitionPolicy();
     viewTransitionPolicy.prepareQuery.mockReturnValue(null);
 
     const manager = new ViewManager(createInitializedCardAPI(), {
@@ -1536,7 +1574,7 @@ describe('should prepare views with the view transition policy', () => {
     viewFactory.getViewByParameters.mockReturnValue(view);
     const viewQueryExecutor = mock<ViewQueryExecutor>();
     viewQueryExecutor.getQueryModifiers.mockRejectedValue(error);
-    const viewTransitionPolicy = mock<ViewTransitionPolicy>();
+    const viewTransitionPolicy = createViewTransitionPolicy();
     viewTransitionPolicy.prepareQuery.mockReturnValue({ selectResult: { id: 'id' } });
 
     const api = createInitializedCardAPI();
@@ -1616,6 +1654,7 @@ describe('requestDefaultQueryRebuild', () => {
     const viewQueryExecutor = mock<ViewQueryExecutor>();
     viewQueryExecutor.getQueryChunkSize.mockReturnValue(42);
     const viewTransitionPolicy = mock<ViewTransitionPolicy>();
+    viewTransitionPolicy.getTransitionModifiers.mockReturnValue([]);
     viewTransitionPolicy.getDefaultQuery.mockReturnValue(defaultQuery);
     viewTransitionPolicy.isDefaultQuery.mockImplementation(
       (currentView) =>
@@ -1652,6 +1691,7 @@ describe('requestDefaultQueryRebuild', () => {
     const viewFactory = mock<ViewFactory>();
     viewFactory.getViewDefault.mockReturnValue(createView({ view: 'clips' }));
     const viewTransitionPolicy = mock<ViewTransitionPolicy>();
+    viewTransitionPolicy.getTransitionModifiers.mockReturnValue([]);
     const query = createDefaultQuery();
     viewTransitionPolicy.getDefaultQuery.mockReturnValue(query);
     viewTransitionPolicy.isDefaultQuery.mockReturnValue(true);

@@ -5,6 +5,7 @@ import type {
   PTZBaseAction,
 } from '../../config/schema/actions/custom/ptz';
 import type { CameraConfig } from '../../config/schema/cameras';
+import { computeDomain } from '../../ha/compute-domain';
 import type { DeviceRegistryManager } from '../../ha/registry/device/index';
 import type { Entity, EntityRegistryManager } from '../../ha/registry/entity/types';
 import type { HomeAssistant } from '../../ha/types';
@@ -257,13 +258,21 @@ export class ReolinkCamera extends EntityCamera {
     }
 
     const uniqueIDPrefix = this._getPTZEntityUniqueIDPrefix(this._identity);
-    const allRelevantEntities = await this._entityRegistryManager.getMatchingEntities(
+    const candidates = await this._entityRegistryManager.getMatchingEntities(
       hass,
+      (ent) =>
+        ent.platform === 'reolink' &&
+        ['button', 'number', 'select'].includes(computeDomain(ent.entity_id)),
+    );
+
+    // getMatchingEntities uses `hass.entities`, which has no `unique_id` or
+    // `config_entry_id`, so those are checked once the full entries have been
+    // fetched above.
+    const allRelevantEntities = candidates.filter(
       (ent: Entity) =>
         ent.config_entry_id === this._entity?.config_entry_id &&
         !!ent.unique_id &&
-        String(ent.unique_id).startsWith(uniqueIDPrefix) &&
-        !ent.disabled_by,
+        String(ent.unique_id).startsWith(uniqueIDPrefix),
     );
     const buttonEntities = allRelevantEntities.filter((ent: Entity) =>
       ent.entity_id.startsWith('button.'),

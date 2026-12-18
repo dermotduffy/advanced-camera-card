@@ -13,7 +13,6 @@ import { CameraFactory } from '../../src/camera-manager/factory';
 import { Engine } from '../../src/camera-manager/types';
 import type { HASSManagerReadonlyInterface } from '../../src/card-controller/hass/types';
 import type { CameraConfig } from '../../src/config/schema/cameras';
-import type { EntityRegistryManager } from '../../src/ha/registry/entity/types';
 import { createCameraConfig } from '../config/test-utils';
 import { createHASS, createHASSManager } from '../test-utils';
 
@@ -21,7 +20,6 @@ interface FactoryTestContext {
   factory: CameraFactory;
   engineFactory: CameraManagerEngineFactory;
   engine: CameraManagerEngine;
-  entityRegistryManager: EntityRegistryManager;
   hassManager: HASSManagerReadonlyInterface;
 }
 
@@ -31,7 +29,6 @@ const createFactory = (options?: {
 }): FactoryTestContext => {
   const engineFactory = options?.engineFactory ?? mock<CameraManagerEngineFactory>();
   const engine = mock<CameraManagerEngine>();
-  const entityRegistryManager = mock<EntityRegistryManager>();
   const hassManager = createHASSManager();
 
   vi.mocked(engineFactory.getEngineForCamera).mockResolvedValue(Engine.Generic);
@@ -44,12 +41,10 @@ const createFactory = (options?: {
   return {
     factory: new CameraFactory(engineFactory, {
       hassManager,
-      entityRegistryManager,
       eventCallback: options?.eventCallback,
     }),
     engineFactory,
     engine,
-    entityRegistryManager,
     hassManager,
   };
 };
@@ -107,36 +102,6 @@ describe('CameraFactory', () => {
     expect(engineFactory.createEngine).toHaveBeenCalledWith(Engine.Generic, {
       eventCallback,
       hassManager,
-    });
-  });
-
-  describe('should fetch the entity list when a camera needs trigger detection', () => {
-    it.each([['motion' as const], ['occupancy' as const], ['doorbell' as const]])(
-      'should fetch with %s trigger',
-      async (triggerKey) => {
-        const { factory, entityRegistryManager } = createFactory();
-        const hass = createHASS();
-
-        await factory.buildCameras(hass, [
-          createCameraConfig({
-            id: 'id',
-            engine: 'generic',
-            triggers: { [triggerKey]: true },
-          }),
-        ]);
-
-        expect(entityRegistryManager.fetchEntityList).toHaveBeenCalledWith(hass);
-      },
-    );
-
-    it('should skip without an entity based trigger', async () => {
-      const { factory, entityRegistryManager } = createFactory();
-
-      await factory.buildCameras(createHASS(), [
-        createCameraConfig({ id: 'id', engine: 'generic' }),
-      ]);
-
-      expect(entityRegistryManager.fetchEntityList).not.toHaveBeenCalled();
     });
   });
 });

@@ -90,12 +90,16 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
   public zoomSettings?: PartialZoomSettings | null;
 
   // The zoom and pan last reported for this camera, which the zoomer starts
-  // from.
+  // from, and which is preserved with the camera's frame. If not specified, the
+  // zoomer falls back to the settings preserved with the camera's last frame
+  // (if any).
   @property({ attribute: false })
-  public zoomStartSettings?: ZoomSettingsObserved | null;
+  public zoomSettingsObserved?: ZoomSettingsObserved | null;
 
+  // Whether the user's gestures can zoom and pan (requests in `zoomSettings` always
+  // apply).
   @property({ attribute: false })
-  public zoom = true;
+  public zoomEnabled = true;
 
   // Whether to force this slide to behave as if it is selected and
   // intersecting. Set by the carousel on its currently-selected slide so
@@ -160,6 +164,7 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
     new PreservedFrameCaptureController(this, {
       getManager: () => this.preservedFrameManager ?? null,
       getMediaLoadedInfo: () => this._mediaLoadedInfoSinkController.get(),
+      getZoomSettingsObserved: () => this.zoomSettingsObserved ?? null,
     });
   }
 
@@ -302,14 +307,17 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
 
   // Builtin (native) video controls require all four conditions:
   // - controls.builtin: user config enables native controls.
-  // - zoom: Whether digital zoom/panning is allowed (this will be false when a
-  //   'gesture' type PTZ control is active).
+  // - zoomEnabled: Whether digital zoom/panning is allowed (this will be false
+  //   when a 'gesture' type PTZ control is active).
   // - !_zoomed: the user has not actually digital zoomed in (when zoomed, we
   //   want to hide the controls).
   // - !locked: the UI lock is not active.
   private _getEffectiveBuiltinControls(): boolean {
     return (
-      !!this.liveConfig?.controls.builtin && this.zoom && !this._zoomed && !this.locked
+      !!this.liveConfig?.controls.builtin &&
+      this.zoomEnabled &&
+      !this._zoomed &&
+      !this.locked
     );
   }
 
@@ -332,8 +340,9 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
               : undefined,
           )}
           .settings=${this.zoomSettings}
-          .startSettings=${this.zoomStartSettings}
-          .zoom=${this.zoom}
+          .startSettings=${this.zoomSettingsObserved ??
+          (this.targetID ? this.preservedFrameManager?.getZoom(this.targetID) : null)}
+          .zoomEnabled=${this.zoomEnabled}
           .dimensionsConfig=${config?.dimensions}
           @advanced-camera-card:zoom:zoomed=${() => (this._zoomed = true)}
           @advanced-camera-card:zoom:unzoomed=${() => (this._zoomed = false)}

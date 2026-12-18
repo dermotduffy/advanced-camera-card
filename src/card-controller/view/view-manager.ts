@@ -162,6 +162,7 @@ export class ViewManager implements ViewManagerInterface {
       view = viewFactoryFunc({
         baseView: this._view,
         ...options,
+        modifiers: this._getModifiers(options),
       });
       // A non-throwing factory call clears any prior view_incompatible /
       // media_query state -- ensures a previously-dismissed mid-session popup
@@ -192,6 +193,14 @@ export class ViewManager implements ViewManagerInterface {
       this._viewTransitionPolicy.prepareView(this._view, view);
       this._setView(view);
     }
+  }
+
+  // The caller's modifiers run last, so that they override those of the policy.
+  private _getModifiers(options?: ViewFactoryOptions): ViewModifier[] {
+    return [
+      ...this._viewTransitionPolicy.getTransitionModifiers(this._view),
+      ...(options?.modifiers ?? []),
+    ];
   }
 
   private _getFailSafeView(
@@ -255,6 +264,7 @@ export class ViewManager implements ViewManagerInterface {
       initialView = viewFactoryFunc({
         baseView: this._view,
         ...options,
+        modifiers: this._getModifiers(options),
         params: {
           query: null,
           queryResults: null,

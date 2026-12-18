@@ -14,8 +14,10 @@ import { UnifiedQueryBuilder } from '../../view/unified-query-builder';
 import type { View } from '../../view/view';
 import { doesViewRequireCamera, isViewSupported } from '../../view/view-support';
 import type { CardViewAPI } from '../types';
+import { MergeContextViewModifier } from './modifiers/merge-context';
+import { RemoveContextViewModifier } from './modifiers/remove-context';
 import { getViewItemSortKey } from './sort';
-import type { QueryExecutorOptions } from './types';
+import type { QueryExecutorOptions, ViewModifier } from './types';
 
 interface GalleryOrigin {
   view: AdvancedCameraCardView;
@@ -53,6 +55,21 @@ export class ViewTransitionPolicy {
 
   constructor(api: CardViewAPI) {
     this._api = api;
+  }
+
+  /**
+   * Get the modifiers that migrate the state that SHOULD carry over from the
+   * previous view to the next one, regardless of the views themselves (e.g. media
+   * retry state).
+   */
+  public getTransitionModifiers(previousView: View | null): ViewModifier[] {
+    const { zoom, mediaRetry } = previousView?.context ?? {};
+    return [
+      // The next view may be built from an older view (e.g. the view before a
+      // call), so remove the older state before merging in the current state.
+      new RemoveContextViewModifier(['zoom', 'mediaRetry']),
+      new MergeContextViewModifier({ zoom, mediaRetry }),
+    ];
   }
 
   /**

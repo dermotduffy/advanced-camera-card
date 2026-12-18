@@ -1,6 +1,5 @@
 import type { HASSManagerReadonlyInterface } from '../card-controller/hass/types';
 import type { CameraConfig } from '../config/schema/cameras';
-import type { EntityRegistryManager } from '../ha/registry/entity/types';
 import type { HomeAssistant } from '../ha/types';
 import { allPromises } from '../utils/basic';
 import { getCameraID } from '../utils/camera';
@@ -12,7 +11,6 @@ import type { CameraEventCallback, Engine } from './types';
 
 export interface CameraFactoryOptions {
   hassManager: HASSManagerReadonlyInterface;
-  entityRegistryManager: EntityRegistryManager;
   eventCallback?: CameraEventCallback;
 }
 
@@ -39,16 +37,6 @@ export class CameraFactory {
     hass: HomeAssistant,
     camerasConfig: CameraConfig[],
   ): Promise<Camera[]> {
-    const requiresAutoTriggerDetection = camerasConfig.some(
-      ({ triggers }) => triggers.motion || triggers.occupancy || triggers.doorbell,
-    );
-
-    if (requiresAutoTriggerDetection) {
-      // Populate the entity cache by fetching all entities from Home Assistant
-      // once upfront, to avoid each camera needing to fetch entity state.
-      await this._options.entityRegistryManager.fetchEntityList(hass);
-    }
-
     const engineByConfig = await this._getEnginesForCameras(hass, camerasConfig);
 
     const cameraIDs = new Set<string>();

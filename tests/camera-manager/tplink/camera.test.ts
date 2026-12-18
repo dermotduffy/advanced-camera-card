@@ -4,9 +4,15 @@ import { mock } from 'vitest-mock-extended';
 import type { CameraManagerEngine } from '../../../src/camera-manager/engine';
 import { TPLinkCamera } from '../../../src/camera-manager/tplink/camera';
 import type { ActionsExecutor } from '../../../src/card-controller/actions/types';
+import type { Entity } from '../../../src/ha/registry/entity/types';
 import { createCameraConfig } from '../../config/test-utils';
 import { EntityRegistryManagerMock } from '../../ha/registry/entity/mock';
-import { createHASSManager, createRegistryEntity } from '../../test-utils';
+import {
+  createDisplayEntities,
+  createHASS,
+  createHASSManager,
+  createRegistryEntity,
+} from '../../test-utils';
 
 describe('TPLinkCamera', () => {
   // Entity patterns from: https://github.com/dermotduffy/advanced-camera-card/issues/2183
@@ -46,7 +52,7 @@ describe('TPLinkCamera', () => {
     device_id: 'tplink_device_1',
   });
 
-  const ptzPopulatedEntityRegistryManager = new EntityRegistryManagerMock([
+  const ptzEntities = [
     cameraEntity,
     buttonEntityPanLeft,
     buttonEntityPanRight,
@@ -67,7 +73,18 @@ describe('TPLinkCamera', () => {
       platform: 'tplink',
       config_entry_id: 'tplink_config_entry_1',
     }),
-  ]);
+  ];
+
+  // The cameras look up their entities in `hass.entities`, and the full entries
+  // in the registry.
+  const createDependencies = (entities: Entity[]) => {
+    const hass = createHASS();
+    hass.entities = createDisplayEntities(entities);
+    return {
+      hassManager: createHASSManager({ hass }),
+      entityRegistryManager: new EntityRegistryManagerMock(entities),
+    };
+  };
 
   describe('should initialize config', () => {
     it('without a camera_entity', async () => {
@@ -134,10 +151,11 @@ describe('TPLinkCamera', () => {
         const config = createCameraConfig({
           camera_entity: 'camera.tapo_c520ws_39d3_live_view',
         });
-        const camera = new TPLinkCamera(config, mock<CameraManagerEngine>(), {
-          hassManager: createHASSManager(),
-          entityRegistryManager: ptzPopulatedEntityRegistryManager,
-        });
+        const camera = new TPLinkCamera(
+          config,
+          mock<CameraManagerEngine>(),
+          createDependencies(ptzEntities),
+        );
 
         await camera.initialize();
 
@@ -162,10 +180,11 @@ describe('TPLinkCamera', () => {
             },
           },
         });
-        const camera = new TPLinkCamera(config, mock<CameraManagerEngine>(), {
-          hassManager: createHASSManager(),
-          entityRegistryManager: ptzPopulatedEntityRegistryManager,
-        });
+        const camera = new TPLinkCamera(
+          config,
+          mock<CameraManagerEngine>(),
+          createDependencies(ptzEntities),
+        );
 
         await camera.initialize();
 
@@ -204,10 +223,11 @@ describe('TPLinkCamera', () => {
       const config = createCameraConfig({
         camera_entity: 'camera.tapo_c520ws_39d3_live_view',
       });
-      const camera = new TPLinkCamera(config, mock<CameraManagerEngine>(), {
-        hassManager: createHASSManager(),
-        entityRegistryManager: ptzPopulatedEntityRegistryManager,
-      });
+      const camera = new TPLinkCamera(
+        config,
+        mock<CameraManagerEngine>(),
+        createDependencies(ptzEntities),
+      );
 
       await camera.initialize();
       const executor = mock<ActionsExecutor>();
@@ -226,10 +246,11 @@ describe('TPLinkCamera', () => {
       const config = createCameraConfig({
         camera_entity: 'camera.tapo_c520ws_39d3_live_view',
       });
-      const camera = new TPLinkCamera(config, mock<CameraManagerEngine>(), {
-        hassManager: createHASSManager(),
-        entityRegistryManager: ptzPopulatedEntityRegistryManager,
-      });
+      const camera = new TPLinkCamera(
+        config,
+        mock<CameraManagerEngine>(),
+        createDependencies(ptzEntities),
+      );
 
       await camera.initialize();
       const executor = mock<ActionsExecutor>();
@@ -245,10 +266,11 @@ describe('TPLinkCamera', () => {
       const config = createCameraConfig({
         camera_entity: 'camera.tapo_c520ws_39d3_live_view',
       });
-      const camera = new TPLinkCamera(config, mock<CameraManagerEngine>(), {
-        hassManager: createHASSManager(),
-        entityRegistryManager: ptzPopulatedEntityRegistryManager,
-      });
+      const camera = new TPLinkCamera(
+        config,
+        mock<CameraManagerEngine>(),
+        createDependencies(ptzEntities),
+      );
 
       await camera.initialize();
       const executor = mock<ActionsExecutor>();
@@ -272,10 +294,11 @@ describe('TPLinkCamera', () => {
         const config = createCameraConfig({
           camera_entity: 'camera.tapo_c520ws_39d3_live_view',
         });
-        const camera = new TPLinkCamera(config, mock<CameraManagerEngine>(), {
-          hassManager: createHASSManager(),
-          entityRegistryManager: ptzPopulatedEntityRegistryManager,
-        });
+        const camera = new TPLinkCamera(
+          config,
+          mock<CameraManagerEngine>(),
+          createDependencies(ptzEntities),
+        );
 
         await camera.initialize();
         const executor = mock<ActionsExecutor>();
@@ -299,10 +322,11 @@ describe('TPLinkCamera', () => {
       const config = createCameraConfig({
         camera_entity: 'camera.tapo_c520ws_39d3_live_view',
       });
-      const camera = new TPLinkCamera(config, mock<CameraManagerEngine>(), {
-        hassManager: createHASSManager(),
-        entityRegistryManager: ptzPopulatedEntityRegistryManager,
-      });
+      const camera = new TPLinkCamera(
+        config,
+        mock<CameraManagerEngine>(),
+        createDependencies(ptzEntities),
+      );
 
       await camera.initialize();
       const executor = mock<ActionsExecutor>();
@@ -334,13 +358,11 @@ describe('TPLinkCamera', () => {
           },
         },
       });
-      const camera = new TPLinkCamera(config, mock<CameraManagerEngine>(), {
-        hassManager: createHASSManager(),
-        entityRegistryManager: new EntityRegistryManagerMock([
-          cameraEntity,
-          buttonEntityPanLeft,
-        ]),
-      });
+      const camera = new TPLinkCamera(
+        config,
+        mock<CameraManagerEngine>(),
+        createDependencies([cameraEntity, buttonEntityPanLeft]),
+      );
 
       await camera.initialize();
       const executor = mock<ActionsExecutor>();
@@ -371,13 +393,11 @@ describe('TPLinkCamera', () => {
       const config = createCameraConfig({
         camera_entity: 'camera.tapo_c520ws_39d3',
       });
-      const camera = new TPLinkCamera(config, mock<CameraManagerEngine>(), {
-        hassManager: createHASSManager(),
-        entityRegistryManager: new EntityRegistryManagerMock([
-          cameraWithDifferentUniqueId,
-          buttonEntityPanLeft,
-        ]),
-      });
+      const camera = new TPLinkCamera(
+        config,
+        mock<CameraManagerEngine>(),
+        createDependencies([cameraWithDifferentUniqueId, buttonEntityPanLeft]),
+      );
 
       await camera.initialize();
 
@@ -395,13 +415,11 @@ describe('TPLinkCamera', () => {
       const config = createCameraConfig({
         camera_entity: 'camera.tapo_c520ws_39d3_live_view',
       });
-      const camera = new TPLinkCamera(config, mock<CameraManagerEngine>(), {
-        hassManager: createHASSManager(),
-        entityRegistryManager: new EntityRegistryManagerMock([
-          cameraWithoutUniqueId,
-          buttonEntityPanLeft,
-        ]),
-      });
+      const camera = new TPLinkCamera(
+        config,
+        mock<CameraManagerEngine>(),
+        createDependencies([cameraWithoutUniqueId, buttonEntityPanLeft]),
+      );
 
       await camera.initialize();
 
@@ -416,13 +434,14 @@ describe('TPLinkCamera', () => {
       const config = createCameraConfig({
         camera_entity: 'camera.tapo_c520ws_39d3_live_view',
       });
-      const camera = new TPLinkCamera(config, mock<CameraManagerEngine>(), {
-        hassManager: createHASSManager(),
-        entityRegistryManager: new EntityRegistryManagerMock([
+      const camera = new TPLinkCamera(
+        config,
+        mock<CameraManagerEngine>(),
+        createDependencies([
           cameraEntity,
           buttonEntityPanLeft, // Only left button available
         ]),
-      });
+      );
 
       await camera.initialize();
       const executor = mock<ActionsExecutor>();

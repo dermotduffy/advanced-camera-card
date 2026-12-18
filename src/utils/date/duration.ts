@@ -24,3 +24,7 @@ export function getDurationString(start: Date, end: Date): string {
   duration += `${seconds}s`;
   return duration;
 }
+
+/** The result is zero or negative once `durationSeconds` have passed. */
+export const getSecondsRemaining = (start: Date, durationSeconds: number): number =>
+  durationSeconds - (new Date().getTime() - start.getTime()) / 1000;
