@@ -3,6 +3,7 @@ import { orderBy, uniqBy } from 'lodash-es';
 
 import { QUERY_LIMIT_DEFAULT } from './const';
 import type { Severity } from './severity';
+import { errorToConsole } from './utils/basic';
 import type { PartialDateRange } from './utils/date/range';
 
 export enum QuerySource {
@@ -37,6 +38,52 @@ export interface LimitedDataQuery {
 
 // A query as an engine receives it: what, and optionally how much, to fetch.
 export type Limited<T> = T & Partial<LimitedDataQuery>;
+
+// A request that failed, and the cameras or folders it was for.
+export interface QueryFailure {
+  error: unknown;
+  source: QuerySource;
+  ids: ReadonlySet<string>;
+}
+
+// What a query fetched, and the requests that failed. A camera may have both
+// results and failures as its media may take several requests (e.g. events and
+// recordings).
+export interface QueryOutcome<T> {
+  results: T;
+  failures: QueryFailure[];
+}
+
+/**
+ * Run a request for the media of the given cameras or folders. Returns the
+ * failure when the request throws an exception, so that the caller can still
+ * return the media of its other requests.
+ */
+export const catchRequestFailure = async (
+  source: QuerySource,
+  ids: ReadonlySet<string>,
+  request: () => Promise<void>,
+): Promise<QueryFailure | null> => {
+  try {
+    await request();
+    return null;
+  } catch (error) {
+    return { error, source, ids };
+  }
+};
+
+export const getFailedIDs = (
+  failures: QueryFailure[],
+  source: QuerySource,
+): Set<string> =>
+  new Set(
+    failures
+      .filter((failure) => failure.source === source)
+      .flatMap((failure) => [...failure.ids]),
+  );
+
+export const logQueryFailures = (failures: QueryFailure[]): void =>
+  failures.forEach(({ error }) => errorToConsole(error));
 
 /**
  * Filter properties that can be applied to queries.

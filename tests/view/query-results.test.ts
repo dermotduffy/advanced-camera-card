@@ -3,7 +3,7 @@ import { assert, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ViewFolder, type ViewItem } from '../../src/view/item';
 import { QueryResults } from '../../src/view/query-results';
 import { createFolder } from '../test-utils';
-import { generateViewMediaArray, TestViewMedia } from './test-utils';
+import { createQueryFailure, generateViewMediaArray, TestViewMedia } from './test-utils';
 
 describe('dispatchViewContextChangeEvent', () => {
   beforeEach(() => {
@@ -302,6 +302,13 @@ describe('dispatchViewContextChangeEvent', () => {
 
     expect(results.getSelectedResult()).toBe(folder);
     expect(results.getSelectedResult('camera.office')).not.toBe(folder);
+  });
+
+  it('should keep its failures when cloned', () => {
+    const failures = [createQueryFailure('camera')];
+
+    expect(new QueryResults({ failures }).clone().getFailures()).toBe(failures);
+    expect(new QueryResults().getFailures()).toEqual([]);
   });
 
   describe('removeItem', () => {

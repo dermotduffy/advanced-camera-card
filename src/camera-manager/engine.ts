@@ -1,6 +1,6 @@
 import type { CameraConfig } from '../config/schema/cameras';
 import type { HomeAssistant } from '../ha/types';
-import type { Limited } from '../query-source';
+import type { Limited, QueryOutcome } from '../query-source';
 import type { Endpoint } from '../types';
 import type { ViewMedia } from '../view/item';
 import type { ViewItemCapabilities } from '../view/types';
@@ -69,21 +69,21 @@ export interface CameraManagerEngine {
     store: CameraManagerReadOnlyConfigStore,
     query: Limited<EventQuery>,
     engineOptions?: EngineOptions,
-  ): Promise<EventQueryResultsMap | null>;
+  ): Promise<QueryOutcome<EventQueryResultsMap | null>>;
 
   getRecordings(
     hass: HomeAssistant,
     store: CameraManagerReadOnlyConfigStore,
     query: Limited<RecordingQuery>,
     engineOptions?: EngineOptions,
-  ): Promise<RecordingQueryResultsMap | null>;
+  ): Promise<QueryOutcome<RecordingQueryResultsMap | null>>;
 
   getRecordingSegments(
     hass: HomeAssistant,
     store: CameraManagerReadOnlyConfigStore,
     query: RecordingSegmentsQuery,
     engineOptions?: EngineOptions,
-  ): Promise<RecordingSegmentsQueryResultsMap | null>;
+  ): Promise<QueryOutcome<RecordingSegmentsQueryResultsMap | null>>;
 
   generateDefaultReviewQuery(
     store: CameraManagerReadOnlyConfigStore,
@@ -96,7 +96,7 @@ export interface CameraManagerEngine {
     store: CameraManagerReadOnlyConfigStore,
     query: Limited<ReviewQuery>,
     engineOptions?: EngineOptions,
-  ): Promise<ReviewQueryResultsMap | null>;
+  ): Promise<QueryOutcome<ReviewQueryResultsMap | null>>;
 
   generateMediaFromEvents(
     hass: HomeAssistant,
@@ -154,7 +154,7 @@ export interface CameraManagerEngine {
     store: CameraManagerReadOnlyConfigStore,
     query: MediaMetadataQuery,
     engineOptions?: EngineOptions,
-  ): Promise<MediaMetadataQueryResultsMap | null>;
+  ): Promise<QueryOutcome<MediaMetadataQueryResultsMap | null>>;
 
   getCameraMetadata(hass: HomeAssistant, camera: Camera): CameraManagerCameraMetadata;
 

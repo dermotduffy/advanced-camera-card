@@ -300,6 +300,7 @@ export interface CardIssueManagerAPI {
   getCardElementManager(): CardElementManager;
   getConditionStateManager(): ConditionStateManager;
   getConfigManager(): ConfigManager;
+  getFoldersManager(): FoldersManager;
   getInitializationManager(): InitializationManager;
   getInteractionManager(): InteractionManager;
   getMediaLoadedInfoManager(): MediaLoadedInfoManager;

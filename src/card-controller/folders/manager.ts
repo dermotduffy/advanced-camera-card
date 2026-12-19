@@ -3,7 +3,13 @@ import { cloneDeep } from 'lodash-es';
 import type { ConditionState } from '../../condition-trigger/conditions/types';
 import type { FolderConfig, FolderConfigWithoutID } from '../../config/schema/folders';
 import { localize } from '../../localize/localize';
-import { hasUnsupportedFilters, type Limited } from '../../query-source.js';
+import {
+  catchRequestFailure,
+  hasUnsupportedFilters,
+  QuerySource,
+  type Limited,
+  type QueryOutcome,
+} from '../../query-source.js';
 import type { Endpoint } from '../../types';
 import { getFolderID } from '../../utils/folder';
 import type { ViewFolder, ViewItem, ViewMedia } from '../../view/item';
@@ -73,15 +79,28 @@ export class FoldersManager {
     query: Limited<FolderQuery>,
     conditionState?: ConditionState,
     engineOptions?: EngineOptions,
-  ): Promise<ViewItem[] | null> {
-    if (hasUnsupportedFilters(query)) {
-      return null;
+  ): Promise<QueryOutcome<ViewItem[]>> {
+    const items: ViewItem[] = [];
+    const hass = this._api.getHASSManager().getHASS();
+    if (hasUnsupportedFilters(query) || !hass) {
+      return { results: items, failures: [] };
     }
 
-    const hass = this._api.getHASSManager().getHASS();
-    return hass
-      ? this._executor.expandFolder(hass, query, conditionState, engineOptions)
-      : null;
+    const failure = await catchRequestFailure(
+      QuerySource.Folder,
+      new Set([query.folder.id]),
+      async () => {
+        items.push(
+          ...((await this._executor.expandFolder(
+            hass,
+            query,
+            conditionState,
+            engineOptions,
+          )) ?? []),
+        );
+      },
+    );
+    return { results: items, failures: failure ? [failure] : [] };
   }
 
   public areResultsFresh(resultsTimestamp: Date, query: FolderQuery): boolean {

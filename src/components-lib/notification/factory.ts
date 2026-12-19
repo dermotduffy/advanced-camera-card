@@ -36,17 +36,18 @@ export const createNotificationFromText = (
   ...(options?.in_progress !== undefined && { in_progress: options.in_progress }),
 });
 
+export const getErrorText = (error: NonNullable<unknown>): string =>
+  typeof error === 'object' && 'message' in error
+    ? String(error.message)
+    : typeof error === 'object'
+      ? JSON.stringify(error)
+      : String(error);
+
 export const createNotificationFromError = (
   error: NonNullable<unknown>,
   options?: NotificationOptions,
 ): Notification => {
-  const text =
-    typeof error === 'object' && 'message' in error
-      ? String(error.message)
-      : typeof error === 'object'
-        ? JSON.stringify(error)
-        : String(error);
-
+  const text = getErrorText(error);
   const context = options?.context ?? getContextFromError(error) ?? undefined;
 
   return createNotificationFromText(text, {

@@ -40,7 +40,7 @@ import { rangesOverlap } from '../../utils/date/range';
 import { findBestMediaTimeIndex } from '../../utils/find-best-media-time-index';
 import { fireAdvancedCameraCardEvent } from '../../utils/fire-advanced-camera-card-event';
 import { ViewItemClassifier } from '../../view/item-classifier';
-import { QueryResults } from '../../view/query-results';
+import type { QueryResults } from '../../view/query-results';
 import {
   getTimelinePrefetchWindow,
   getTimelineQueryRange,
@@ -613,8 +613,11 @@ export class TimelineController {
         // - If a folder media was loaded into the timeline from a prior folder
         //   query other than the one stored in the view (e.g. user navigated to
         //   a different folder in the thumbnails carousel).
-        const queryResults = this._buildQueryResultsFromExistingItem(item);
-        if (item && item.query && queryResults) {
+        const queryResults = item.queryResults
+          ?.clone()
+          .resetSelectedResult()
+          .selectResultIfFound((media) => media.getID() === item.id);
+        if (item.query && queryResults?.hasSelectedResult()) {
           this._viewManagerEpoch?.manager.setViewByParameters({
             params: {
               view: 'media',
@@ -642,25 +645,6 @@ export class TimelineController {
     fireAdvancedCameraCardEvent(this._host, `thumbnails:${drawerAction}`);
 
     this._ignoreClick = false;
-  }
-
-  private _buildQueryResultsFromExistingItem(
-    item: AdvancedCameraCardTimelineItem,
-  ): QueryResults | null {
-    const query = item.query;
-    if (!query || !this._source) {
-      return null;
-    }
-    const media = this._source.dataset
-      .get({
-        filter: (timelineItem) => !!timelineItem.query && query === timelineItem.query,
-      })
-      .map((timelineItem) => timelineItem.media)
-      .filter(isTruthy);
-    const selectedIndex = media.findIndex((m) => m.getID() === item.id);
-    return selectedIndex >= 0
-      ? new QueryResults({ results: media, selectedIndex })
-      : null;
   }
 
   /**
@@ -808,7 +792,7 @@ export class TimelineController {
       // the visjs timeline to stop dragging/panning operations which is very
       // disruptive to the user.
       await this._source?.refresh(prefetchedWindow);
-      this._source.addMediaToDataset(view.query, view.queryResults?.getResults());
+      this._source.addMediaToDataset(view.query, view.queryResults);
     }
 
     const currentSelection = this._timeline.getSelection();

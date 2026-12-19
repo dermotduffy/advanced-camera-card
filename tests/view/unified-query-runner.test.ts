@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mock } from 'vitest-mock-extended';
+import { mock, type MockProxy } from 'vitest-mock-extended';
 
 import type { CameraManager } from '../../src/camera-manager/manager';
 import type { FoldersManager } from '../../src/card-controller/folders/manager';
@@ -16,15 +16,29 @@ import { createFolder } from '../test-utils';
 import {
   createEventQuery,
   createFolderQuery,
+  createQueryFailure,
+  createQueryOutcome,
   createQuerySpan,
   TestViewMedia,
 } from './test-utils';
 
+const createCameraManager = (): MockProxy<CameraManager> => {
+  const cameraManager = mock<CameraManager>();
+  cameraManager.executeMediaQueries.mockResolvedValue(createQueryOutcome([]));
+  return cameraManager;
+};
+
+const createFoldersManager = (): MockProxy<FoldersManager> => {
+  const foldersManager = mock<FoldersManager>();
+  foldersManager.expandFolder.mockResolvedValue(createQueryOutcome([]));
+  return foldersManager;
+};
+
 describe('UnifiedQueryRunner', () => {
   describe('execute', () => {
     it('should aggregate results from camera and folder sources', async () => {
-      const cameraManager = mock<CameraManager>();
-      const foldersManager = mock<FoldersManager>();
+      const cameraManager = createCameraManager();
+      const foldersManager = createFoldersManager();
       const conditionStateManager = mock<ConditionStateManagerReadonlyInterface>();
 
       const runner = new UnifiedQueryRunner(
@@ -36,14 +50,16 @@ describe('UnifiedQueryRunner', () => {
       const cameraItem = mock<ViewMedia>();
       const folderItem = mock<ViewMedia>();
 
-      cameraManager.executeMediaQueries.mockResolvedValue([cameraItem]);
-      foldersManager.expandFolder.mockResolvedValue([folderItem]);
+      cameraManager.executeMediaQueries.mockResolvedValue(
+        createQueryOutcome([cameraItem]),
+      );
+      foldersManager.expandFolder.mockResolvedValue(createQueryOutcome([folderItem]));
 
       const query = new UnifiedQuery({
         nodes: [createEventQuery('camera1'), createFolderQuery('f1')],
       });
 
-      const results = await runner.execute(query);
+      const { results } = await runner.execute(query);
 
       expect(results).toHaveLength(2);
       expect(results).toContain(cameraItem);
@@ -61,8 +77,8 @@ describe('UnifiedQueryRunner', () => {
     });
 
     it('should sort results across all sources by time', async () => {
-      const cameraManager = mock<CameraManager>();
-      const foldersManager = mock<FoldersManager>();
+      const cameraManager = createCameraManager();
+      const foldersManager = createFoldersManager();
       const runner = new UnifiedQueryRunner(
         cameraManager,
         foldersManager,
@@ -80,10 +96,10 @@ describe('UnifiedQueryRunner', () => {
 
       // Each source returns its own sorted results, and the last source does
       // not hold the most recent media.
-      cameraManager.executeMediaQueries.mockResolvedValue([camera]);
+      cameraManager.executeMediaQueries.mockResolvedValue(createQueryOutcome([camera]));
       foldersManager.expandFolder
-        .mockResolvedValueOnce([f1Old, f1New])
-        .mockResolvedValueOnce([f2Old, f2New]);
+        .mockResolvedValueOnce(createQueryOutcome([f1Old, f1New]))
+        .mockResolvedValueOnce(createQueryOutcome([f2Old, f2New]));
 
       const query = new UnifiedQuery({
         nodes: [
@@ -93,7 +109,9 @@ describe('UnifiedQueryRunner', () => {
         ],
       });
 
-      expect(await runner.execute(query)).toEqual([f2Old, f1Old, f2New, camera, f1New]);
+      const { results } = await runner.execute(query);
+
+      expect(results).toEqual([f2Old, f1Old, f2New, camera, f1New]);
     });
 
     describe('should cut the results to the window size', () => {
@@ -116,17 +134,16 @@ describe('UnifiedQueryRunner', () => {
       });
 
       const execute = async (span?: QuerySpan): Promise<ViewItem[]> => {
-        const cameraManager = mock<CameraManager>();
-        cameraManager.executeMediaQueries.mockResolvedValue([
-          quietOld,
-          busyOld,
-          quietNew,
-          busyNew,
-        ]);
-        const foldersManager = mock<FoldersManager>();
-        foldersManager.expandFolder.mockResolvedValue([folderOld, folderNew]);
+        const cameraManager = createCameraManager();
+        cameraManager.executeMediaQueries.mockResolvedValue(
+          createQueryOutcome([quietOld, busyOld, quietNew, busyNew]),
+        );
+        const foldersManager = createFoldersManager();
+        foldersManager.expandFolder.mockResolvedValue(
+          createQueryOutcome([folderOld, folderNew]),
+        );
 
-        return await new UnifiedQueryRunner(
+        const { results } = await new UnifiedQueryRunner(
           cameraManager,
           foldersManager,
           mock<ConditionStateManagerReadonlyInterface>(),
@@ -140,6 +157,7 @@ describe('UnifiedQueryRunner', () => {
             span,
           }),
         );
+        return results;
       };
 
       it('should keep the last camera and folder items that fit in the span', async () => {
@@ -162,8 +180,8 @@ describe('UnifiedQueryRunner', () => {
       ['with the span', createLastSpan(2), { limit: 2 }],
       ['without a span', undefined, {}],
     ])('should run every query %s', async (_name, span, expected) => {
-      const cameraManager = mock<CameraManager>();
-      const foldersManager = mock<FoldersManager>();
+      const cameraManager = createCameraManager();
+      const foldersManager = createFoldersManager();
 
       await new UnifiedQueryRunner(
         cameraManager,
@@ -207,8 +225,8 @@ describe('UnifiedQueryRunner', () => {
         });
 
       it('should fetch the results before the reference, and those at or after it', async () => {
-        const cameraManager = mock<CameraManager>();
-        const foldersManager = mock<FoldersManager>();
+        const cameraManager = createCameraManager();
+        const foldersManager = createFoldersManager();
         const span = createQuerySpan(referenceTime, { before: 2, after: 3 });
 
         await new UnifiedQueryRunner(
@@ -245,26 +263,30 @@ describe('UnifiedQueryRunner', () => {
       });
 
       it('should keep the camera and folder items nearest the reference on each side', async () => {
-        const cameraManager = mock<CameraManager>();
+        const cameraManager = createCameraManager();
         cameraManager.executeMediaQueries.mockImplementation(async ([node]) =>
-          node.order === 'newest-first'
-            ? [
-                createMedia('camera-older', '2026-12-01T09:30:00Z'),
-                createMedia('camera-oldest', '2026-12-01T08:00:00Z'),
-              ]
-            : [
-                createMedia('camera-newer', '2026-12-01T10:30:00Z'),
-                createMedia('camera-newest', '2026-12-01T12:00:00Z'),
-              ],
+          createQueryOutcome(
+            node.order === 'newest-first'
+              ? [
+                  createMedia('camera-older', '2026-12-01T09:30:00Z'),
+                  createMedia('camera-oldest', '2026-12-01T08:00:00Z'),
+                ]
+              : [
+                  createMedia('camera-newer', '2026-12-01T10:30:00Z'),
+                  createMedia('camera-newest', '2026-12-01T12:00:00Z'),
+                ],
+          ),
         );
-        const foldersManager = mock<FoldersManager>();
+        const foldersManager = createFoldersManager();
         foldersManager.expandFolder.mockImplementation(async (node) =>
-          node.order === 'newest-first'
-            ? [createFolderMedia('folder-older', '2026-12-01T09:00:00Z')]
-            : [createFolderMedia('folder-newer', '2026-12-01T11:00:00Z')],
+          createQueryOutcome(
+            node.order === 'newest-first'
+              ? [createFolderMedia('folder-older', '2026-12-01T09:00:00Z')]
+              : [createFolderMedia('folder-newer', '2026-12-01T11:00:00Z')],
+          ),
         );
 
-        const results = await new UnifiedQueryRunner(
+        const { results } = await new UnifiedQueryRunner(
           cameraManager,
           foldersManager,
           mock<ConditionStateManagerReadonlyInterface>(),
@@ -285,46 +307,157 @@ describe('UnifiedQueryRunner', () => {
     });
 
     it('should handle empty query gracefully', async () => {
-      const cameraManager = mock<CameraManager>();
-      const foldersManager = mock<FoldersManager>();
+      const cameraManager = createCameraManager();
+      const foldersManager = createFoldersManager();
       const runner = new UnifiedQueryRunner(
         cameraManager,
         foldersManager,
         mock<ConditionStateManagerReadonlyInterface>(),
       );
 
-      const results = await runner.execute(new UnifiedQuery());
+      const { results } = await runner.execute(new UnifiedQuery());
       expect(results).toHaveLength(0);
       expect(cameraManager.executeMediaQueries).not.toHaveBeenCalled();
       expect(foldersManager.expandFolder).not.toHaveBeenCalled();
     });
 
-    it('should handle null returns from managers', async () => {
-      const cameraManager = mock<CameraManager>();
-      const foldersManager = mock<FoldersManager>();
+    it('should return no items when the managers have none', async () => {
+      const cameraManager = createCameraManager();
+      const foldersManager = createFoldersManager();
       const runner = new UnifiedQueryRunner(
         cameraManager,
         foldersManager,
         mock<ConditionStateManagerReadonlyInterface>(),
       );
 
-      cameraManager.executeMediaQueries.mockResolvedValue(null);
-      foldersManager.expandFolder.mockResolvedValue(null);
+      cameraManager.executeMediaQueries.mockResolvedValue(createQueryOutcome([]));
+      foldersManager.expandFolder.mockResolvedValue(createQueryOutcome([]));
 
       const query = new UnifiedQuery({
         nodes: [createEventQuery('camera1'), createFolderQuery('f1')],
       });
 
-      const results = await runner.execute(query);
+      const { results } = await runner.execute(query);
 
       expect(results).toHaveLength(0);
     });
 
+    describe('when a camera or folder fails', () => {
+      const cameraFailure = createQueryFailure('camera1');
+      const folderFailure = createQueryFailure('failing', {
+        source: QuerySource.Folder,
+      });
+      const createFailingManagers = (): {
+        cameraManager: CameraManager;
+        foldersManager: FoldersManager;
+        cameraItem: ViewMedia;
+        folderItem: ViewMedia;
+      } => {
+        const cameraManager = createCameraManager();
+        const foldersManager = createFoldersManager();
+        const cameraItem = new TestViewMedia({ id: 'camera-item' });
+        const folderItem = new TestViewMedia({ id: 'folder-item' });
+
+        cameraManager.executeMediaQueries.mockResolvedValue(
+          createQueryOutcome([cameraItem], [cameraFailure]),
+        );
+        foldersManager.expandFolder.mockImplementation(async ({ folder }) =>
+          folder.id === 'failing'
+            ? createQueryOutcome([], [folderFailure])
+            : createQueryOutcome([folderItem]),
+        );
+        return { cameraManager, foldersManager, cameraItem, folderItem };
+      };
+
+      it('should return the items of the others, and what failed', async () => {
+        const { cameraManager, foldersManager, cameraItem, folderItem } =
+          createFailingManagers();
+        const { results, failures } = await new UnifiedQueryRunner(
+          cameraManager,
+          foldersManager,
+          mock<ConditionStateManagerReadonlyInterface>(),
+        ).execute(
+          new UnifiedQuery({
+            nodes: [
+              createEventQuery('camera1'),
+              createFolderQuery('failing'),
+              createFolderQuery('working'),
+            ],
+          }),
+        );
+
+        expect(new Set(results)).toEqual(new Set([cameraItem, folderItem]));
+        expect(failures).toEqual([cameraFailure, folderFailure]);
+      });
+
+      it('should return the failures from each side of a reference', async () => {
+        const { cameraManager, foldersManager } = createFailingManagers();
+
+        const { failures } = await new UnifiedQueryRunner(
+          cameraManager,
+          foldersManager,
+          mock<ConditionStateManagerReadonlyInterface>(),
+        ).execute(
+          new UnifiedQuery({
+            nodes: [createEventQuery('camera1')],
+            span: createQuerySpan(new Date('2026-12-01T10:00:00Z')),
+          }),
+        );
+
+        expect(failures).toEqual([cameraFailure, cameraFailure]);
+      });
+
+      it('should fail every camera and folder of the query when a manager throws', async () => {
+        const error = new Error('unexpected');
+        const cameraManager = createCameraManager();
+        cameraManager.executeMediaQueries.mockRejectedValue(error);
+
+        const outcome = await new UnifiedQueryRunner(
+          cameraManager,
+          createFoldersManager(),
+          mock<ConditionStateManagerReadonlyInterface>(),
+        ).execute(
+          new UnifiedQuery({
+            nodes: [
+              createEventQuery('camera1'),
+              createEventQuery('camera2'),
+              createFolderQuery('f1'),
+            ],
+          }),
+        );
+
+        expect(outcome).toEqual({
+          results: [],
+          failures: [
+            { error, source: QuerySource.Camera, ids: new Set(['camera1', 'camera2']) },
+            { error, source: QuerySource.Folder, ids: new Set(['f1']) },
+          ],
+        });
+      });
+
+      it('should fail only the folders of a query without cameras when a manager throws', async () => {
+        const error = new Error('unexpected');
+        const foldersManager = createFoldersManager();
+        foldersManager.expandFolder.mockRejectedValue(error);
+
+        const outcome = await new UnifiedQueryRunner(
+          createCameraManager(),
+          foldersManager,
+          mock<ConditionStateManagerReadonlyInterface>(),
+        ).execute(new UnifiedQuery({ nodes: [createFolderQuery('f1')] }));
+
+        expect(outcome).toEqual({
+          results: [],
+          failures: [{ error, source: QuerySource.Folder, ids: new Set(['f1']) }],
+        });
+      });
+    });
+
     it('should pass options to managers', async () => {
-      const cameraManager = mock<CameraManager>();
+      const cameraManager = createCameraManager();
       const runner = new UnifiedQueryRunner(
         cameraManager,
-        mock<FoldersManager>(),
+        createFoldersManager(),
         mock<ConditionStateManagerReadonlyInterface>(),
       );
 
@@ -341,8 +474,8 @@ describe('UnifiedQueryRunner', () => {
 
   describe('areResultsFresh', () => {
     it('should return true if managers report fresh', () => {
-      const cameraManager = mock<CameraManager>();
-      const foldersManager = mock<FoldersManager>();
+      const cameraManager = createCameraManager();
+      const foldersManager = createFoldersManager();
       cameraManager.areMediaQueriesResultsFresh.mockReturnValue(true);
       foldersManager.areResultsFresh.mockReturnValue(true);
 
@@ -360,12 +493,12 @@ describe('UnifiedQueryRunner', () => {
     });
 
     it('should return false if any manager reports stale', () => {
-      const cameraManager = mock<CameraManager>();
+      const cameraManager = createCameraManager();
       cameraManager.areMediaQueriesResultsFresh.mockReturnValue(false);
 
       const runner = new UnifiedQueryRunner(
         cameraManager,
-        mock<FoldersManager>(),
+        createFoldersManager(),
         mock<ConditionStateManagerReadonlyInterface>(),
       );
 
@@ -374,11 +507,11 @@ describe('UnifiedQueryRunner', () => {
     });
 
     it('should return false if folder manager reports stale', () => {
-      const foldersManager = mock<FoldersManager>();
+      const foldersManager = createFoldersManager();
       foldersManager.areResultsFresh.mockReturnValue(false);
 
       const runner = new UnifiedQueryRunner(
-        mock<CameraManager>(),
+        createCameraManager(),
         foldersManager,
         mock<ConditionStateManagerReadonlyInterface>(),
       );
@@ -390,8 +523,8 @@ describe('UnifiedQueryRunner', () => {
 
   describe('fetchChunk', () => {
     const createRunner = (
-      cameraManager = mock<CameraManager>(),
-      foldersManager = mock<FoldersManager>(),
+      cameraManager = createCameraManager(),
+      foldersManager = createFoldersManager(),
     ): UnifiedQueryRunner =>
       new UnifiedQueryRunner(
         cameraManager,
@@ -417,8 +550,8 @@ describe('UnifiedQueryRunner', () => {
       new UnifiedQuery({ nodes: [createEventQuery('camera1'), folderQuery] });
 
     it('should return null without results to continue from', async () => {
-      const cameraManager = mock<CameraManager>();
-      const foldersManager = mock<FoldersManager>();
+      const cameraManager = createCameraManager();
+      const foldersManager = createFoldersManager();
 
       expect(
         await createRunner(cameraManager, foldersManager).fetchChunk(
@@ -440,8 +573,8 @@ describe('UnifiedQueryRunner', () => {
       async (direction, furthestID) => {
         const folderItem = createFolderMedia('folder-item', '2026-11-30T09:00:00');
         const furthest = furthestID === 'shown' ? shown : folderItem;
-        const cameraManager = mock<CameraManager>();
-        const foldersManager = mock<FoldersManager>();
+        const cameraManager = createCameraManager();
+        const foldersManager = createFoldersManager();
 
         await createRunner(cameraManager, foldersManager).fetchChunk(
           createCameraAndFolderQuery(),
@@ -489,10 +622,12 @@ describe('UnifiedQueryRunner', () => {
     ])(
       'should fetch the nearest items %s the furthest item, across sources',
       async (direction, cameraItems, folderItems, expectedIDs) => {
-        const cameraManager = mock<CameraManager>();
-        cameraManager.executeMediaQueries.mockResolvedValue(cameraItems);
-        const foldersManager = mock<FoldersManager>();
-        foldersManager.expandFolder.mockResolvedValue(folderItems);
+        const cameraManager = createCameraManager();
+        cameraManager.executeMediaQueries.mockResolvedValue(
+          createQueryOutcome(cameraItems),
+        );
+        const foldersManager = createFoldersManager();
+        foldersManager.expandFolder.mockResolvedValue(createQueryOutcome(folderItems));
 
         const chunk = await createRunner(cameraManager, foldersManager).fetchChunk(
           createCameraAndFolderQuery(),
@@ -501,43 +636,22 @@ describe('UnifiedQueryRunner', () => {
           direction,
         );
 
-        expect(chunk?.map((item) => item.getID())).toEqual(expectedIDs);
+        expect(chunk?.results.map((item) => item.getID())).toEqual(expectedIDs);
       },
     );
 
-    it('should return null when nothing beyond the shown media is fetched', async () => {
-      const cameraManager = mock<CameraManager>();
-      cameraManager.executeMediaQueries.mockResolvedValue([]);
-      const foldersManager = mock<FoldersManager>();
-      foldersManager.expandFolder.mockResolvedValue([]);
+    it('should return no items when there are none beyond the shown media', async () => {
+      const foldersManager = createFoldersManager();
+      foldersManager.expandFolder.mockResolvedValue(createQueryOutcome([]));
 
       expect(
-        await createRunner(cameraManager, foldersManager).fetchChunk(
+        await createRunner(createCameraManager(), foldersManager).fetchChunk(
           createCameraAndFolderQuery(),
           [shown],
           1,
           'before',
         ),
-      ).toBeNull();
-    });
-
-    it.each([
-      ['camera manager', createEventQuery('camera1')],
-      ['folders manager', folderQuery],
-    ])('should return null if the %s fails', async (_name, node) => {
-      const cameraManager = mock<CameraManager>();
-      cameraManager.executeMediaQueries.mockResolvedValue(null);
-      const foldersManager = mock<FoldersManager>();
-      foldersManager.expandFolder.mockResolvedValue(null);
-
-      expect(
-        await createRunner(cameraManager, foldersManager).fetchChunk(
-          new UnifiedQuery({ nodes: [node] }),
-          [shown],
-          1,
-          'before',
-        ),
-      ).toBeNull();
+      ).toEqual({ results: [], failures: [] });
     });
 
     it.each([
@@ -546,8 +660,8 @@ describe('UnifiedQueryRunner', () => {
     ])(
       'should fetch a chunk %s the furthest item from every source, %s',
       async (direction, order) => {
-        const cameraManager = mock<CameraManager>();
-        const foldersManager = mock<FoldersManager>();
+        const cameraManager = createCameraManager();
+        const foldersManager = createFoldersManager();
 
         await createRunner(cameraManager, foldersManager).fetchChunk(
           createCameraAndFolderQuery(),
@@ -573,10 +687,10 @@ describe('UnifiedQueryRunner', () => {
     it('should continue from an item without a start time', async () => {
       const undated = createFolderMedia('b-undated');
       const olderUndated = createFolderMedia('a-undated');
-      const cameraManager = mock<CameraManager>();
-      cameraManager.executeMediaQueries.mockResolvedValue([]);
-      const foldersManager = mock<FoldersManager>();
-      foldersManager.expandFolder.mockResolvedValue([olderUndated]);
+      const cameraManager = createCameraManager();
+      cameraManager.executeMediaQueries.mockResolvedValue(createQueryOutcome([]));
+      const foldersManager = createFoldersManager();
+      foldersManager.expandFolder.mockResolvedValue(createQueryOutcome([olderUndated]));
 
       const chunk = await createRunner(cameraManager, foldersManager).fetchChunk(
         createCameraAndFolderQuery(),
@@ -595,7 +709,25 @@ describe('UnifiedQueryRunner', () => {
         undefined,
         expect.anything(),
       );
-      expect(chunk).toEqual([olderUndated]);
+      expect(chunk?.results).toEqual([olderUndated]);
+    });
+
+    it('should fail only the cameras of a query without folders when a manager throws', async () => {
+      const error = new Error('unexpected');
+      const cameraManager = createCameraManager();
+      cameraManager.executeMediaQueries.mockRejectedValue(error);
+
+      expect(
+        await createRunner(cameraManager).fetchChunk(
+          new UnifiedQuery({ nodes: [createEventQuery('camera1')] }),
+          [shown],
+          1,
+          'before',
+        ),
+      ).toEqual({
+        results: [],
+        failures: [{ error, source: QuerySource.Camera, ids: new Set(['camera1']) }],
+      });
     });
   });
 });

@@ -29,6 +29,7 @@ import type {
   TimelineCoreComponentConfig,
   TimelinePanMode,
 } from '../../../src/config/schema/common/controls/timeline';
+import type { QueryOutcome } from '../../../src/query-source';
 import { ViewMediaType, type ViewMedia } from '../../../src/view/item';
 import { QueryResults } from '../../../src/view/query-results';
 import {
@@ -39,7 +40,13 @@ import {
 } from '../../../src/view/unified-query';
 import { createCameraManager, createStore } from '../../camera-manager/test-utils';
 import { createHASS, stubDateTimeLocale, stubMatchMedia } from '../../test-utils';
-import { createReviewQuery, createView, TestViewMedia } from '../../view/test-utils';
+import {
+  createQueryFailure,
+  createQueryOutcome,
+  createReviewQuery,
+  createView,
+  TestViewMedia,
+} from '../../view/test-utils';
 
 // Vitest hoists vi.mock above this, so its factory can only reach a vi.hoisted value.
 const { timelineConstructor } = vi.hoisted(() => ({
@@ -92,6 +99,9 @@ const createHarness = async (options?: {
   loading?: boolean;
   window?: TimelineWindow;
   defaultFor?: DefaultQueryTarget;
+
+  // What the timeline's own query returns.
+  timelineOutcome?: QueryOutcome<ViewMedia[]>;
 }): Promise<TestHarness> => {
   stubMatchMedia().mockReturnValue({ matches: true });
 
@@ -119,7 +129,9 @@ const createHarness = async (options?: {
     title: 'Camera Title',
     icon: { icon: 'mdi:camera' },
   });
-  vi.mocked(cameraManager.executeMediaQueries).mockResolvedValue([]);
+  vi.mocked(cameraManager.executeMediaQueries).mockResolvedValue(
+    options?.timelineOutcome ?? createQueryOutcome([]),
+  );
 
   const query = new UnifiedQuery({
     nodes: [createReviewQuery(CAMERA_ID)],
@@ -299,6 +311,7 @@ describe('TimelineController', () => {
       type,
       media,
       query: new UnifiedQuery(),
+      queryResults: new QueryResults(),
     });
 
     const getCriteria = async (
@@ -531,6 +544,29 @@ describe('TimelineController', () => {
         harness.manager.setViewByParametersWithExistingQuery,
       ).not.toHaveBeenCalled();
     });
+
+    it('should avoid looping by not fetching again when the fetched results have a failure', async () => {
+      const failures = [createQueryFailure('camera-2')];
+      const harness = await createHarness({
+        mini: false,
+        timelineOutcome: createQueryOutcome([], failures),
+      });
+      vi.mocked(harness.cameraManager.areMediaQueriesResultsFresh).mockReturnValue(true);
+      const fetch = vi.mocked(harness.manager.setViewByParametersWithExistingQuery);
+
+      vi.mocked(harness.manager.getView).mockReturnValue(
+        createView({
+          query: fetch.mock.calls[0]?.[0]?.params?.query,
+          queryResults: new QueryResults({ results: [], failures }),
+        }),
+      );
+      await harness.controller.setView(
+        mock<ViewManagerEpoch>({ manager: harness.manager }),
+      );
+
+      expect(harness.cameraManager.executeMediaQueries).toHaveBeenCalledTimes(2);
+      expect(fetch).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('should handle the window changing', () => {
@@ -688,6 +724,74 @@ describe('TimelineController', () => {
       parameters?.modifiers?.forEach((modifier) => modifier.modify(view));
 
       expect(view.context?.mediaViewer?.seek).toBeUndefined();
+    });
+
+    describe('when the item is not in the results of the view', () => {
+      const failure = createQueryFailure('camera-2');
+
+      const clickReview = (harness: TestHarness): QueryResults | null => {
+        harness.trigger('click', {
+          what: 'item',
+          item: 'review-1',
+          group: CAMERA_ID,
+          time: add(WINDOW.start, { minutes: 30 }),
+          event: new Event('click'),
+        });
+        return (
+          vi.mocked(harness.manager.setViewByParameters).mock.calls[0]?.[0]?.params
+            ?.queryResults ?? null
+        );
+      };
+
+      it('should open the results and failures of the query run by the timeline', async () => {
+        const harness = await createHarness({
+          timelineOutcome: createQueryOutcome([createReviewMedia()], [failure]),
+        });
+
+        const results = clickReview(harness);
+
+        expect(results?.getSelectedResult()?.getID()).toBe('review-1');
+        expect(results?.getFailures()).toEqual([failure]);
+      });
+
+      it('should open the earlier view results and failures', async () => {
+        const harness = await createHarness();
+        const setViewResults = async (queryResults: QueryResults): Promise<void> => {
+          vi.mocked(harness.manager.getView).mockReturnValue(
+            createView({ query: harness.controllerOptions.query, queryResults }),
+          );
+          await harness.controller.setView(
+            mock<ViewManagerEpoch>({ manager: harness.manager }),
+          );
+        };
+        await setViewResults(
+          new QueryResults({ results: [createReviewMedia()], failures: [failure] }),
+        );
+        await setViewResults(new QueryResults());
+
+        const results = clickReview(harness);
+
+        expect(results?.getSelectedResult()?.getID()).toBe('review-1');
+        expect(results?.getFailures()).toEqual([failure]);
+      });
+
+      it('should open every result of the query that fetched the item', async () => {
+        const recording = new TestViewMedia({
+          mediaType: ViewMediaType.Recording,
+          cameraID: CAMERA_ID,
+          id: 'recording-1',
+          startTime: WINDOW.start,
+        });
+        const review = createReviewMedia();
+        const harness = await createHarness({
+          timelineOutcome: createQueryOutcome([review, recording]),
+        });
+
+        const results = clickReview(harness);
+
+        expect(new Set(results?.getResults())).toEqual(new Set([review, recording]));
+        expect(results?.getSelectedResult()?.getID()).toBe('review-1');
+      });
     });
   });
 });

@@ -2,7 +2,10 @@ import { sub } from 'date-fns';
 
 import type { AdvancedCameraCardView } from '../../config/schema/common/const';
 import type { AdvancedCameraCardConfig } from '../../config/schema/types';
+import { getFailedIDs, QuerySource } from '../../query-source';
+import { isSuperset } from '../../utils/basic';
 import type { ViewItem } from '../../view/item';
+import type { QueryResults } from '../../view/query-results';
 import { getTimelineQueryRange } from '../../view/timeline-window';
 import {
   createLastSpan,
@@ -123,6 +126,34 @@ export class ViewTransitionPolicy {
    */
   public isDefaultQuery(view: View, query: UnifiedQuery): boolean {
     return query.isDefaultFor(this._getDefaultQueryTarget(view));
+  }
+
+  /**
+   * Whether a view should replace its results with those of a retried query: fewer
+   * cameras or folders failed, or there is new media, without any other camera or
+   * folder having failed.
+   */
+  public shouldUseRetriedResults(
+    currentResults: QueryResults,
+    newResults: QueryResults,
+  ): boolean {
+    let hasFewerFailures = false;
+
+    // Compare each source on its own, as a camera and a folder may have the same ID.
+    for (const source of Object.values(QuerySource)) {
+      const currentFailed = getFailedIDs(currentResults.getFailures(), source);
+      const newFailed = getFailedIDs(newResults.getFailures(), source);
+      if (!isSuperset(currentFailed, newFailed)) {
+        return false;
+      }
+      hasFewerFailures ||= newFailed.size < currentFailed.size;
+    }
+
+    const currentIDs = new Set(currentResults.getResults()?.map((item) => item.getID()));
+    return (
+      hasFewerFailures ||
+      !!newResults.getResults()?.some((item) => !currentIDs.has(item.getID()))
+    );
   }
 
   /**

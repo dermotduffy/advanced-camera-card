@@ -29,13 +29,16 @@ import type { BrowseMediaTargetConfig } from '../../ha/browse-media/walker';
 import { isMediaWithinDates } from '../../ha/browse-media/within-dates';
 import type { HomeAssistant } from '../../ha/types';
 import {
+  catchRequestFailure,
   getItemsBeyondCursor,
   getTimeRangeBeyondCursor,
   hasUnsupportedFilters,
+  QuerySource,
   sortByKeyWithLimit,
   type Limited,
+  type QueryOutcome,
 } from '../../query-source.js';
-import { allPromises } from '../../utils/basic';
+import { allPromises, isTruthy } from '../../utils/basic';
 import { formatISODate } from '../../utils/date/iso';
 import type { PartialDateRange } from '../../utils/date/range';
 import { isValidDate } from '../../utils/date/validity';
@@ -276,10 +279,10 @@ export class MotionEyeCameraManagerEngine extends BrowseMediaCameraManagerEngine
     store: CameraManagerReadOnlyConfigStore,
     query: Limited<EventQuery>,
     engineOptions?: EngineOptions,
-  ): Promise<EventQueryResultsMap | null> {
+  ): Promise<QueryOutcome<EventQueryResultsMap | null>> {
     const range = getTimeRangeBeyondCursor(query);
     if (hasUnsupportedFilters(query) || !range) {
-      return null;
+      return { results: null, failures: [] };
     }
     const cursor = query.cursor;
     const order = query.order ?? 'newest-first';
@@ -381,8 +384,12 @@ export class MotionEyeCameraManagerEngine extends BrowseMediaCameraManagerEngine
       output.set(perCameraQuery, result);
     };
 
-    await allPromises(query.cameraIDs, (cameraID) => getEventsForCamera(cameraID));
-    return output.size ? output : null;
+    const failures = await allPromises(query.cameraIDs, (cameraID) =>
+      catchRequestFailure(QuerySource.Camera, new Set([cameraID]), () =>
+        getEventsForCamera(cameraID),
+      ),
+    );
+    return { results: output.size ? output : null, failures: failures.filter(isTruthy) };
   }
 
   public generateMediaFromEvents(
@@ -402,7 +409,7 @@ export class MotionEyeCameraManagerEngine extends BrowseMediaCameraManagerEngine
     store: CameraManagerReadOnlyConfigStore,
     query: MediaMetadataQuery,
     engineOptions?: EngineOptions,
-  ): Promise<MediaMetadataQueryResultsMap | null> {
+  ): Promise<QueryOutcome<MediaMetadataQueryResultsMap | null>> {
     const output: MediaMetadataQueryResultsMap = new Map();
     if ((engineOptions?.allowCached ?? true) && this._requestCache.has(query)) {
       const cachedResult = <MediaMetadataQueryResults | null>(
@@ -410,7 +417,7 @@ export class MotionEyeCameraManagerEngine extends BrowseMediaCameraManagerEngine
       );
       if (cachedResult) {
         output.set(query, cachedResult as MediaMetadataQueryResults);
-        return output;
+        return { results: output, failures: [] };
       }
     }
 
@@ -454,7 +461,13 @@ export class MotionEyeCameraManagerEngine extends BrowseMediaCameraManagerEngine
       }
     };
 
-    await allPromises(query.cameraIDs, (cameraID) => getDaysForCamera(cameraID));
+    const failures = (
+      await allPromises(query.cameraIDs, (cameraID) =>
+        catchRequestFailure(QuerySource.Camera, new Set([cameraID]), () =>
+          getDaysForCamera(cameraID),
+        ),
+      )
+    ).filter(isTruthy);
 
     const result: MediaMetadataQueryResults = {
       type: QueryResultsType.MediaMetadata,
@@ -466,9 +479,12 @@ export class MotionEyeCameraManagerEngine extends BrowseMediaCameraManagerEngine
       cached: false,
     };
 
-    this._requestCache.set(query, { ...result, cached: true }, result.expiry);
+    // Do not cache failures.
+    if (!failures.length) {
+      this._requestCache.set(query, { ...result, cached: true }, result.expiry);
+    }
     output.set(query, result);
-    return output;
+    return { results: output, failures };
   }
 
   public getCameraMetadata(

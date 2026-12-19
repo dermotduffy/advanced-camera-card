@@ -22,13 +22,16 @@ import type { DeviceRegistryManager } from '../../ha/registry/device';
 import type { EntityRegistryManager } from '../../ha/registry/entity/types';
 import type { HomeAssistant } from '../../ha/types';
 import {
+  catchRequestFailure,
   getItemsBeyondCursor,
   getTimeRangeBeyondCursor,
   hasUnsupportedFilters,
+  QuerySource,
   sortByKeyWithLimit,
   type Limited,
+  type QueryOutcome,
 } from '../../query-source.js';
-import { allPromises } from '../../utils/basic';
+import { allPromises, isTruthy } from '../../utils/basic';
 import { formatISODate } from '../../utils/date/iso';
 import type { PartialDateRange } from '../../utils/date/range';
 import { getEndTimeIfAfterStartTime, isValidDate } from '../../utils/date/validity';
@@ -255,10 +258,10 @@ export class ReolinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
     store: CameraManagerReadOnlyConfigStore,
     query: Limited<EventQuery>,
     engineOptions?: EngineOptions,
-  ): Promise<EventQueryResultsMap | null> {
+  ): Promise<QueryOutcome<EventQueryResultsMap | null>> {
     const range = getTimeRangeBeyondCursor(query);
     if (hasUnsupportedFilters(query) || query.hasSnapshot || !range) {
-      return null;
+      return { results: null, failures: [] };
     }
     const cursor = query.cursor;
     const order = query.order ?? 'newest-first';
@@ -321,8 +324,12 @@ export class ReolinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
       output.set(perCameraQuery, result);
     };
 
-    await allPromises(query.cameraIDs, (cameraID) => getEventsForCamera(cameraID));
-    return output;
+    const failures = await allPromises(query.cameraIDs, (cameraID) =>
+      catchRequestFailure(QuerySource.Camera, new Set([cameraID]), () =>
+        getEventsForCamera(cameraID),
+      ),
+    );
+    return { results: output, failures: failures.filter(isTruthy) };
   }
 
   public generateMediaFromEvents(
@@ -342,14 +349,14 @@ export class ReolinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
     store: CameraManagerReadOnlyConfigStore,
     query: MediaMetadataQuery,
     engineOptions?: EngineOptions,
-  ): Promise<MediaMetadataQueryResultsMap | null> {
+  ): Promise<QueryOutcome<MediaMetadataQueryResultsMap | null>> {
     const output: MediaMetadataQueryResultsMap = new Map();
     const cachedResult =
       engineOptions?.allowCached ?? true ? this._requestCache.get(query) : null;
 
     if (cachedResult) {
       output.set(query, cachedResult as MediaMetadataQueryResults);
-      return output;
+      return { results: output, failures: [] };
     }
 
     const days: Set<string> = new Set();
@@ -379,7 +386,13 @@ export class ReolinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
       }
     };
 
-    await allPromises(query.cameraIDs, (cameraID) => getDaysForCamera(cameraID));
+    const failures = (
+      await allPromises(query.cameraIDs, (cameraID) =>
+        catchRequestFailure(QuerySource.Camera, new Set([cameraID]), () =>
+          getDaysForCamera(cameraID),
+        ),
+      )
+    ).filter(isTruthy);
 
     const result: MediaMetadataQueryResults = {
       type: QueryResultsType.MediaMetadata,
@@ -391,9 +404,12 @@ export class ReolinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
       cached: false,
     };
 
-    this._requestCache.set(query, { ...result, cached: true }, result.expiry);
+    // Do not cache failures.
+    if (!failures.length) {
+      this._requestCache.set(query, { ...result, cached: true }, result.expiry);
+    }
     output.set(query, result);
-    return output;
+    return { results: output, failures };
   }
 
   public getCameraMetadata(

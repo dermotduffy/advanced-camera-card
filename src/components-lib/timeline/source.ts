@@ -7,6 +7,7 @@ import type { RecordingSegment } from '../../camera-manager/types';
 import type { FoldersManager } from '../../card-controller/folders/manager';
 import type { ConditionStateManagerReadonlyInterface } from '../../condition-trigger/conditions/types';
 import type { FolderConfig } from '../../config/schema/folders';
+import { logQueryFailures } from '../../query-source';
 import { errorToConsole } from '../../utils/basic.js';
 import { capEndDate } from '../../utils/date/cap-end-date';
 import {
@@ -22,6 +23,7 @@ import type {
   ViewMedia,
 } from '../../view/item';
 import { ViewItemClassifier } from '../../view/item-classifier';
+import { QueryResults } from '../../view/query-results';
 import type { UnifiedQuery } from '../../view/unified-query';
 import { UnifiedQueryBuilder } from '../../view/unified-query-builder';
 import { UnifiedQueryRunner } from '../../view/unified-query-runner';
@@ -51,14 +53,16 @@ export type AdvancedCameraCardTimelineItem = TimelineItem & {
   // directly on the item object to render them as data-* HTML attributes for
   // CSS styling.
   severity?: string;
-} & ( // Ensure that if there's a media item there is a query it is associated with.
+} & ( // Ensure that a media item has the query that fetched it, and its results.
     | {
         media: ViewMedia;
         query: UnifiedQuery;
+        queryResults: QueryResults;
       }
     | {
         media?: never;
         query?: never;
+        queryResults?: never;
       }
   );
 
@@ -184,10 +188,21 @@ export class TimelineDataSource {
     }
   }
 
-  public addMediaToDataset(query: UnifiedQuery, mediaArray?: ViewItem[] | null): void {
+  public addMediaToDataset(
+    query: UnifiedQuery,
+    queryResults?: QueryResults | null,
+  ): void {
+    if (!queryResults) {
+      return;
+    }
+
     const data: AdvancedCameraCardTimelineItem[] = [];
 
-    for (const media of mediaArray ?? []) {
+    /* v8 ignore next: defensive guard, getResults() without a camera ID returns
+       the main results, which are never null -- @preserve */
+    const results = queryResults.getResults() ?? [];
+
+    for (const media of results) {
       if (!canMediaBeShownAsTimelineItem(media)) {
         continue;
       }
@@ -214,6 +229,7 @@ export class TimelineDataSource {
             severity: media.getSeverity() ?? undefined,
           }),
           query,
+          queryResults,
         });
       }
     }
@@ -247,7 +263,17 @@ export class TimelineDataSource {
       end: cacheFriendlyWindow.end,
     });
 
-    this.addMediaToDataset(query, await this._runner.execute(query));
+    const queryResults = new QueryResults(await this._runner.execute(query));
+    this.addMediaToDataset(query, queryResults);
+
+    const failures = queryResults.getFailures();
+
+    // Do not cache failed queries.
+    if (failures.length) {
+      logQueryFailures(failures);
+      return;
+    }
+
     this._cache.add({
       ...cacheFriendlyWindow,
       expires: add(new Date(), { seconds: TIMELINE_FRESHNESS_TOLERANCE_SECONDS }),
@@ -340,7 +366,8 @@ export class TimelineDataSource {
     if (!recordingQueries) {
       return;
     }
-    const results = await this._cameraManager.getRecordingSegments(recordingQueries);
+    const { results, failures } =
+      await this._cameraManager.getRecordingSegments(recordingQueries);
 
     const newSegments: Map<string, RecordingSegment[]> = new Map();
     for (const [query, result] of results) {
@@ -366,6 +393,12 @@ export class TimelineDataSource {
 
       deleteRecordingsForCameraID(cameraID);
       addRecordings(compressedRecordings);
+    }
+
+    // Do not cache failed queries.
+    if (failures.length) {
+      logQueryFailures(failures);
+      return;
     }
 
     this._recordingRanges.add({

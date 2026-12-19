@@ -24,6 +24,7 @@ import {
 } from '../../../src/ha/browse-media/walker';
 import type { Entity } from '../../../src/ha/registry/entity/types';
 import { QuerySource } from '../../../src/query-source';
+import { isTruthy } from '../../../src/utils/basic';
 import { formatISODate } from '../../../src/utils/date/iso';
 import { createCameraConfig } from '../../config/test-utils';
 import { mockBrowseMediaTree } from '../../ha/browse-media/test-utils';
@@ -202,13 +203,15 @@ describe('MotionEyeCameraManagerEngine', () => {
       const engine = createEngine();
       const store = await createMotionEyeStore(engine);
 
-      const result = await engine.getEvents(
-        createHASS(),
-        store,
-        createDefaultEventQuery({ favorite: true }),
-      );
+      const results = (
+        await engine.getEvents(
+          createHASS(),
+          store,
+          createDefaultEventQuery({ favorite: true }),
+        )
+      ).results;
 
-      expect(result).toBeNull();
+      expect(results).toBeNull();
     });
 
     it('should return null when camera is not EntityCamera', async () => {
@@ -220,13 +223,11 @@ describe('MotionEyeCameraManagerEngine', () => {
       camera.setID('camera-1');
       store.setCameras([camera]);
 
-      const result = await engine.getEvents(
-        createHASS(),
-        store,
-        createDefaultEventQuery(),
-      );
+      const results = (
+        await engine.getEvents(createHASS(), store, createDefaultEventQuery())
+      ).results;
 
-      expect(result).toBeNull();
+      expect(results).toBeNull();
     });
 
     it('should return null when entity has no config_entry_id', async () => {
@@ -236,13 +237,11 @@ describe('MotionEyeCameraManagerEngine', () => {
         entityOverrides: { config_entry_id: null },
       });
 
-      const result = await engine.getEvents(
-        createHASS(),
-        store,
-        createDefaultEventQuery(),
-      );
+      const results = (
+        await engine.getEvents(createHASS(), store, createDefaultEventQuery())
+      ).results;
 
-      expect(result).toBeNull();
+      expect(results).toBeNull();
     });
 
     it('should return null when entity has no device_id', async () => {
@@ -252,13 +251,11 @@ describe('MotionEyeCameraManagerEngine', () => {
         entityOverrides: { device_id: null },
       });
 
-      const result = await engine.getEvents(
-        createHASS(),
-        store,
-        createDefaultEventQuery(),
-      );
+      const results = (
+        await engine.getEvents(createHASS(), store, createDefaultEventQuery())
+      ).results;
 
-      expect(result).toBeNull();
+      expect(results).toBeNull();
     });
 
     it('should return no media when the camera has no directories', async () => {
@@ -267,13 +264,11 @@ describe('MotionEyeCameraManagerEngine', () => {
       const engine = createEngine({ walker });
       const store = await createMotionEyeStore(engine);
 
-      const result = await engine.getEvents(
-        createHASS(),
-        store,
-        createDefaultEventQuery(),
-      );
+      const results = (
+        await engine.getEvents(createHASS(), store, createDefaultEventQuery())
+      ).results;
 
-      expect(getTitles(result)).toEqual([]);
+      expect(getTitles(results)).toEqual([]);
     });
 
     it('should return null when the query asks for neither clips nor snapshots', async () => {
@@ -281,13 +276,15 @@ describe('MotionEyeCameraManagerEngine', () => {
       const engine = createEngine({ walker });
       const store = await createMotionEyeStore(engine);
 
-      const result = await engine.getEvents(
-        createHASS(),
-        store,
-        createDefaultEventQuery({ hasClip: false, hasSnapshot: false }),
-      );
+      const results = (
+        await engine.getEvents(
+          createHASS(),
+          store,
+          createDefaultEventQuery({ hasClip: false, hasSnapshot: false }),
+        )
+      ).results;
 
-      expect(result).toBeNull();
+      expect(results).toBeNull();
       expect(walker.walk).not.toHaveBeenCalled();
     });
 
@@ -296,13 +293,15 @@ describe('MotionEyeCameraManagerEngine', () => {
       const engine = createEngine({ walker });
       const store = await createMotionEyeStore(engine);
 
-      const result = await engine.getEvents(
-        createHASS(),
-        store,
-        createDefaultEventQuery({ cameraIDs: new Set(['nonexistent']) }),
-      );
+      const results = (
+        await engine.getEvents(
+          createHASS(),
+          store,
+          createDefaultEventQuery({ cameraIDs: new Set(['nonexistent']) }),
+        )
+      ).results;
 
-      expect(result).toBeNull();
+      expect(results).toBeNull();
     });
 
     it('should return event results from walker', async () => {
@@ -324,15 +323,13 @@ describe('MotionEyeCameraManagerEngine', () => {
       const engine = createEngine({ walker });
       const store = await createMotionEyeStore(engine);
 
-      const result = await engine.getEvents(
-        createHASS(),
-        store,
-        createDefaultEventQuery(),
-      );
+      const results = (
+        await engine.getEvents(createHASS(), store, createDefaultEventQuery())
+      ).results;
 
-      assert(result);
-      expect(result.size).toBe(1);
-      const queryResult = [...result.values()][0];
+      assert(results);
+      expect(results.size).toBe(1);
+      const queryResult = [...results.values()][0];
       expect(queryResult.engine).toBe(Engine.MotionEye);
       expect(queryResult.type).toBe(QueryResultsType.Event);
     });
@@ -458,15 +455,17 @@ describe('MotionEyeCameraManagerEngine', () => {
         const engine = createEngine({ walker });
         const store = await createMotionEyeStore(engine);
 
-        const result = await engine.getEvents(
-          createHASS(),
-          store,
-          createDefaultEventQuery({ limit: 1, order }),
-        );
+        const results = (
+          await engine.getEvents(
+            createHASS(),
+            store,
+            createDefaultEventQuery({ limit: 1, order }),
+          )
+        ).results;
 
         expect(walker.walk.mock.calls[0][3]?.openingOrder?.order).toBe(expectedOrder);
-        assert(result);
-        const queryResult = [...result.values()][0] as MotionEyeEventQueryResults;
+        assert(results);
+        const queryResult = [...results.values()][0] as MotionEyeEventQueryResults;
         expect(queryResult.browseMedia).toHaveLength(1);
         expect(queryResult.browseMedia[0].title).toBe(title);
       },
@@ -1048,14 +1047,16 @@ describe('MotionEyeCameraManagerEngine', () => {
       const store = await createMotionEyeStore(engine);
       const { requested } = mockMovieDays();
 
-      const result = await engine.getEvents(
-        createHASS(),
-        store,
-        createDefaultEventQuery({ hasClip: true, limit: 2 }),
-      );
+      const results = (
+        await engine.getEvents(
+          createHASS(),
+          store,
+          createDefaultEventQuery({ hasClip: true, limit: 2 }),
+        )
+      ).results;
 
       expect(requested).toEqual([MOVIES_ROOT, DAY_14]);
-      expect(getTitles(result)).toEqual(['21-00-00.mp4', '20-15-00.mp4']);
+      expect(getTitles(results)).toEqual(['21-00-00.mp4', '20-15-00.mp4']);
     });
 
     it('should open every day in parallel when there is no item limit', async () => {
@@ -1063,15 +1064,17 @@ describe('MotionEyeCameraManagerEngine', () => {
       const store = await createMotionEyeStore(engine);
       const { requested, maxInFlight } = mockMovieDays();
 
-      const result = await engine.getEvents(
-        createHASS(),
-        store,
-        createDefaultEventQuery({ hasClip: true }),
-      );
+      const results = (
+        await engine.getEvents(
+          createHASS(),
+          store,
+          createDefaultEventQuery({ hasClip: true }),
+        )
+      ).results;
 
       expect(requested).toEqual([MOVIES_ROOT, DAY_12, DAY_13, DAY_14]);
       expect(maxInFlight()).toBe(3);
-      expect(getTitles(result)).toEqual([
+      expect(getTitles(results)).toEqual([
         '21-00-00.mp4',
         '20-15-00.mp4',
         '10-00-00.mp4',
@@ -1094,24 +1097,26 @@ describe('MotionEyeCameraManagerEngine', () => {
         const store = await createMotionEyeStore(engine);
         const { requested } = mockMovieDays();
 
-        const result = await engine.getEvents(
-          createHASS(),
-          store,
-          createDefaultEventQuery({
-            hasClip: true,
-            limit: titles.length,
-            order,
-            // The cursor is taken from a movie on the 14th.
-            cursor: {
-              startTime: new Date(`2026-03-14T${cursorTime}`),
-              isFolder: false,
-              id: `camera-1/2026-03-14 ${cursorTime}`,
-            },
-          }),
-        );
+        const results = (
+          await engine.getEvents(
+            createHASS(),
+            store,
+            createDefaultEventQuery({
+              hasClip: true,
+              limit: titles.length,
+              order,
+              // The cursor is taken from a movie on the 14th.
+              cursor: {
+                startTime: new Date(`2026-03-14T${cursorTime}`),
+                isFolder: false,
+                id: `camera-1/2026-03-14 ${cursorTime}`,
+              },
+            }),
+          )
+        ).results;
 
         expect(requested).toEqual([MOVIES_ROOT, ...days]);
-        expect(getTitles(result)).toEqual(titles);
+        expect(getTitles(results)).toEqual(titles);
       },
     );
 
@@ -1121,15 +1126,17 @@ describe('MotionEyeCameraManagerEngine', () => {
       const { requested } = mockMovieDays();
 
       expect(
-        await engine.getEvents(
-          createHASS(),
-          store,
-          createDefaultEventQuery({
-            hasClip: true,
-            order: 'newest-first',
-            cursor: { startTime: null, isFolder: false, id: 'cursor' },
-          }),
-        ),
+        (
+          await engine.getEvents(
+            createHASS(),
+            store,
+            createDefaultEventQuery({
+              hasClip: true,
+              order: 'newest-first',
+              cursor: { startTime: null, isFolder: false, id: 'cursor' },
+            }),
+          )
+        ).results,
       ).toBeNull();
       expect(requested).toEqual([]);
     });
@@ -1166,14 +1173,16 @@ describe('MotionEyeCameraManagerEngine', () => {
         ]),
       });
 
-      const result = await engine.getEvents(
-        createHASS(),
-        store,
-        createDefaultEventQuery({ hasClip: true, limit: 1 }),
-      );
+      const results = (
+        await engine.getEvents(
+          createHASS(),
+          store,
+          createDefaultEventQuery({ hasClip: true, limit: 1 }),
+        )
+      ).results;
 
       expect(requested).toEqual([MOVIES_ROOT, DAY_14, HOUR_14_21]);
-      expect(getTitles(result)).toEqual(['21-00-00.mp4']);
+      expect(getTitles(results)).toEqual(['21-00-00.mp4']);
     });
 
     it('should find media mid-month in a month directory', async () => {
@@ -1192,17 +1201,19 @@ describe('MotionEyeCameraManagerEngine', () => {
         [DAY]: createDirectory(DAY, '14', [createMovie(`${DAY}/a`, '10-00-00.mp4')]),
       });
 
-      const result = await engine.getEvents(
-        createHASS(),
-        store,
-        createDefaultEventQuery({
-          hasClip: true,
-          start: new Date('2026-03-14T09:00:00'),
-          end: new Date('2026-03-14T11:00:00'),
-        }),
-      );
+      const results = (
+        await engine.getEvents(
+          createHASS(),
+          store,
+          createDefaultEventQuery({
+            hasClip: true,
+            start: new Date('2026-03-14T09:00:00'),
+            end: new Date('2026-03-14T11:00:00'),
+          }),
+        )
+      ).results;
 
-      expect(getTitles(result)).toEqual(['10-00-00.mp4']);
+      expect(getTitles(results)).toEqual(['10-00-00.mp4']);
     });
 
     it('should find media in a time range under a directory without a date', async () => {
@@ -1225,17 +1236,19 @@ describe('MotionEyeCameraManagerEngine', () => {
         ]),
       });
 
-      const result = await engine.getEvents(
-        createHASS(),
-        store,
-        createDefaultEventQuery({
-          hasClip: true,
-          start: new Date('2026-03-14T09:00:00'),
-          end: new Date('2026-03-14T11:00:00'),
-        }),
-      );
+      const results = (
+        await engine.getEvents(
+          createHASS(),
+          store,
+          createDefaultEventQuery({
+            hasClip: true,
+            start: new Date('2026-03-14T09:00:00'),
+            end: new Date('2026-03-14T11:00:00'),
+          }),
+        )
+      ).results;
 
-      expect(getTitles(result)).toEqual(['10-00-00.mp4']);
+      expect(getTitles(results)).toEqual(['10-00-00.mp4']);
     });
 
     it('should stop each of movies and images on its own and merge them', async () => {
@@ -1270,16 +1283,18 @@ describe('MotionEyeCameraManagerEngine', () => {
         ]),
       });
 
-      const result = await engine.getEvents(
-        createHASS(),
-        store,
-        createDefaultEventQuery({ limit: 1 }),
-      );
+      const results = (
+        await engine.getEvents(
+          createHASS(),
+          store,
+          createDefaultEventQuery({ limit: 1 }),
+        )
+      ).results;
 
       expect([...requested].sort()).toEqual(
         [MOVIES_ROOT, DAY_14, IMAGES_ROOT, IMAGES_DAY_14, IMAGES_HOUR_14_20].sort(),
       );
-      expect(getTitles(result)).toEqual(['21-00-00.mp4']);
+      expect(getTitles(results)).toEqual(['21-00-00.mp4']);
     });
 
     it('should count a movie and an image from the same second as one towards the limit', async () => {
@@ -1305,13 +1320,15 @@ describe('MotionEyeCameraManagerEngine', () => {
         ]),
       });
 
-      const result = await engine.getEvents(
-        createHASS(),
-        store,
-        createDefaultEventQuery({ limit: 2 }),
-      );
+      const results = (
+        await engine.getEvents(
+          createHASS(),
+          store,
+          createDefaultEventQuery({ limit: 2 }),
+        )
+      ).results;
 
-      expect(getTitles(result)).toEqual(['21-00-00.mp4', '10-00-00.mp4']);
+      expect(getTitles(results)).toEqual(['21-00-00.mp4', '10-00-00.mp4']);
     });
   });
 
@@ -1378,13 +1395,15 @@ describe('MotionEyeCameraManagerEngine', () => {
       const engine = createEngine({ walker });
       const store = await createMotionEyeStore(engine);
 
-      const result = await engine.getMediaMetadata(createHASS(), store, {
-        type: QueryType.MediaMetadata,
-        cameraIDs: new Set(['camera-1']),
-      });
+      const results = (
+        await engine.getMediaMetadata(createHASS(), store, {
+          type: QueryType.MediaMetadata,
+          cameraIDs: new Set(['camera-1']),
+        })
+      ).results;
 
-      assert(result);
-      const queryResult = [...result.values()][0];
+      assert(results);
+      const queryResult = [...results.values()][0];
       assert(queryResult.metadata.days);
       expect(queryResult.metadata.days.size).toBe(2);
     });
@@ -1414,13 +1433,15 @@ describe('MotionEyeCameraManagerEngine', () => {
       const engine = createEngine({ walker });
       const store = await createMotionEyeStore(engine);
 
-      const result = await engine.getMediaMetadata(createHASS(), store, {
-        type: QueryType.MediaMetadata,
-        cameraIDs: new Set(['camera-1']),
-      });
+      const results = (
+        await engine.getMediaMetadata(createHASS(), store, {
+          type: QueryType.MediaMetadata,
+          cameraIDs: new Set(['camera-1']),
+        })
+      ).results;
 
-      assert(result);
-      const days = [...result.values()][0].metadata.days;
+      assert(results);
+      const days = [...results.values()][0].metadata.days;
       assert(days);
       expect(days).toContain('2025-01-01');
       expect(days).toContain('2025-12-31');
@@ -1440,13 +1461,15 @@ describe('MotionEyeCameraManagerEngine', () => {
       const engine = createEngine({ walker });
       const store = await createMotionEyeStore(engine);
 
-      const result = await engine.getMediaMetadata(createHASS(), store, {
-        type: QueryType.MediaMetadata,
-        cameraIDs: new Set(['camera-1']),
-      });
+      const results = (
+        await engine.getMediaMetadata(createHASS(), store, {
+          type: QueryType.MediaMetadata,
+          cameraIDs: new Set(['camera-1']),
+        })
+      ).results;
 
-      assert(result);
-      expect([...result.values()][0].metadata.days).toEqual(new Set(['2026-03-14']));
+      assert(results);
+      expect([...results.values()][0].metadata.days).toEqual(new Set(['2026-03-14']));
     });
 
     it('should report only its first day for a directory that starts after today', async () => {
@@ -1462,13 +1485,15 @@ describe('MotionEyeCameraManagerEngine', () => {
       const engine = createEngine({ walker });
       const store = await createMotionEyeStore(engine);
 
-      const result = await engine.getMediaMetadata(createHASS(), store, {
-        type: QueryType.MediaMetadata,
-        cameraIDs: new Set(['camera-1']),
-      });
+      const results = (
+        await engine.getMediaMetadata(createHASS(), store, {
+          type: QueryType.MediaMetadata,
+          cameraIDs: new Set(['camera-1']),
+        })
+      ).results;
 
-      assert(result);
-      expect([...result.values()][0].metadata.days).toEqual(
+      assert(results);
+      expect([...results.values()][0].metadata.days).toEqual(
         new Set([formatISODate(startTime)]),
       );
     });
@@ -1549,13 +1574,15 @@ describe('MotionEyeCameraManagerEngine', () => {
       const engine = createEngine({ walker });
       const store = await createMotionEyeStore(engine);
 
-      const result = await engine.getMediaMetadata(createHASS(), store, {
-        type: QueryType.MediaMetadata,
-        cameraIDs: new Set(['camera-1']),
-      });
+      const results = (
+        await engine.getMediaMetadata(createHASS(), store, {
+          type: QueryType.MediaMetadata,
+          cameraIDs: new Set(['camera-1']),
+        })
+      ).results;
 
-      assert(result);
-      const queryResult = [...result.values()][0];
+      assert(results);
+      const queryResult = [...results.values()][0];
       expect(queryResult.metadata.days).toBeUndefined();
     });
 
@@ -1568,13 +1595,15 @@ describe('MotionEyeCameraManagerEngine', () => {
       camera.setID('camera-1');
       store.setCameras([camera]);
 
-      const result = await engine.getMediaMetadata(createHASS(), store, {
-        type: QueryType.MediaMetadata,
-        cameraIDs: new Set(['camera-1']),
-      });
+      const results = (
+        await engine.getMediaMetadata(createHASS(), store, {
+          type: QueryType.MediaMetadata,
+          cameraIDs: new Set(['camera-1']),
+        })
+      ).results;
 
-      assert(result);
-      const queryResult = [...result.values()][0];
+      assert(results);
+      const queryResult = [...results.values()][0];
       expect(queryResult.metadata.days).toBeUndefined();
     });
 
@@ -1585,13 +1614,15 @@ describe('MotionEyeCameraManagerEngine', () => {
         entityOverrides: { config_entry_id: null },
       });
 
-      const result = await engine.getMediaMetadata(createHASS(), store, {
-        type: QueryType.MediaMetadata,
-        cameraIDs: new Set(['camera-1']),
-      });
+      const results = (
+        await engine.getMediaMetadata(createHASS(), store, {
+          type: QueryType.MediaMetadata,
+          cameraIDs: new Set(['camera-1']),
+        })
+      ).results;
 
-      assert(result);
-      const queryResult = [...result.values()][0];
+      assert(results);
+      const queryResult = [...results.values()][0];
       expect(queryResult.metadata.days).toBeUndefined();
       expect(walker.walk).not.toHaveBeenCalled();
     });
@@ -1635,6 +1666,63 @@ describe('MotionEyeCameraManagerEngine', () => {
 
       expect(metadata.title).toBe('My Camera');
       expect(metadata.engineIcon).toBe('motioneye');
+    });
+  });
+
+  describe('when a request fails', () => {
+    const error = new Error('request failed');
+    const failure = { error, source: QuerySource.Camera, ids: new Set(['failing']) };
+
+    // The engine fetches the media of the camera `failing` first.
+    const cameraIDs = new Set(['failing', 'working']);
+
+    const createTwoCameraStore = async (
+      engine: MotionEyeCameraManagerEngine,
+    ): Promise<CameraManagerStore> => {
+      const cameras = await Promise.all(
+        [...cameraIDs].map(async (cameraID) =>
+          (await createMotionEyeStore(engine, { cameraID })).getCamera(cameraID),
+        ),
+      );
+      const store = new CameraManagerStore();
+      store.setCameras(cameras.filter(isTruthy));
+      return store;
+    };
+
+    it('should return the events of the other cameras', async () => {
+      const walker = mock<BrowseMediaWalker>();
+      walker.walk.mockRejectedValueOnce(error).mockResolvedValue([]);
+      const engine = createEngine({ walker });
+
+      const { results, failures } = await engine.getEvents(
+        createHASS(),
+        await createTwoCameraStore(engine),
+        createDefaultEventQuery({ cameraIDs }),
+      );
+
+      expect([...(results?.keys() ?? [])].map((query) => query.cameraIDs)).toEqual([
+        new Set(['working']),
+      ]);
+      expect(failures).toEqual([failure]);
+    });
+
+    it('should not cache the metadata of a call with a failed request', async () => {
+      const walker = mock<BrowseMediaWalker>();
+      walker.walk
+        .mockRejectedValueOnce(error)
+        .mockResolvedValue([createDirectoryResult()]);
+      const engine = createEngine({ walker });
+      const store = await createTwoCameraStore(engine);
+      const query = { type: QueryType.MediaMetadata as const, cameraIDs };
+
+      const first = await engine.getMediaMetadata(createHASS(), store, query);
+      const walksInFirstCall = walker.walk.mock.calls.length;
+      const second = await engine.getMediaMetadata(createHASS(), store, query);
+
+      expect(first.results?.get(query)?.metadata.days?.size).toBe(1);
+      expect(first.failures).toEqual([failure]);
+      expect(walker.walk.mock.calls.length).toBeGreaterThan(walksInFirstCall);
+      expect(second.failures).toEqual([]);
     });
   });
 });

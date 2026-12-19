@@ -13,6 +13,7 @@ import type {
 import type { PartialAdvancedCameraCardConfig } from '../../src/config/types';
 import type { ResolvedMedia } from '../../src/ha/types';
 import { createFrigateEvent, createFrigateReview } from '../test-utils';
+import { createPromiseWithResolvers } from '../utils/test-utils';
 import type { FakeHASS, WSCommandHandler } from './fake-hass';
 import {
   CLIP_FIXTURE_FILENAME,
@@ -22,15 +23,23 @@ import {
 import { MountedCardFactory, type MountedCard, type MountOptions } from './mounted-card';
 import {
   CAMERA_ENTITY,
+  CAMERA_NAME,
   createCameraHASS,
+  createStillImageCameraConfig,
   createStillImageCardConfig,
   type CameraHASSOptions,
   type FakeCameraDescription,
 } from './test-utils';
 
 export const FRIGATE_CLIENT_ID = 'frigate';
-export type FrigateMediaType = 'clips' | 'snapshots';
 const FRIGATE_CONFIG_ENTRY_ID = 'frigate-config-entry';
+
+// A second Frigate instance, which fails every request.
+const UNREACHABLE_FRIGATE_CLIENT_ID = 'unreachable-frigate';
+export const UNREACHABLE_CAMERA_ENTITY = 'camera.cabin';
+export const UNREACHABLE_CAMERA_TITLE = 'Cabin';
+
+export type FrigateMediaType = 'clips' | 'snapshots';
 
 /**
  * Frigate's name for a test camera, which this harness keeps equal to the
@@ -44,12 +53,13 @@ export const getTestFrigateCameraName = (cameraEntity: string): string =>
  */
 export const createFrigateCameraDescription = (
   entityID: string = CAMERA_ENTITY,
+  clientID: string = FRIGATE_CLIENT_ID,
 ): FakeCameraDescription => ({
   entityID,
-  entity: { state: 'idle', attributes: { client_id: FRIGATE_CLIENT_ID } },
+  entity: { state: 'idle', attributes: { client_id: clientID } },
   registry: {
     platform: 'frigate',
-    unique_id: `${FRIGATE_CLIENT_ID}:camera:${getTestFrigateCameraName(entityID)}`,
+    unique_id: `${clientID}:camera:${getTestFrigateCameraName(entityID)}`,
     config_entry_id: FRIGATE_CONFIG_ENTRY_ID,
   },
 });
@@ -121,6 +131,76 @@ export const mountCardWithFrigate = async (
   );
 
   return { card, frigate, hass };
+};
+
+/**
+ * A card with two cameras: Frigate answers for the first, which has the given
+ * events and reviews, and fails every request for the second.
+ */
+export const mountCardWithUnreachableCamera = async (
+  config?: PartialAdvancedCameraCardConfig,
+  media?: { events?: FrigateEvent[]; reviews?: FrigateReview[] },
+  options?: MountOptions,
+  prepareHASS?: (hass: FakeHASS) => void,
+): Promise<CardWithFrigate> => {
+  const hass = createCameraHASS([
+    createFrigateCameraDescription(),
+    createFrigateCameraDescription(
+      UNREACHABLE_CAMERA_ENTITY,
+      UNREACHABLE_FRIGATE_CLIENT_ID,
+    ),
+  ]);
+  const frigate = new FakeFrigate(hass);
+  frigate.setEvents(media?.events ?? []);
+  frigate.setReviews(media?.reviews ?? []);
+  prepareHASS?.(hass);
+
+  const card = await MountedCardFactory.createFromSource(
+    createStillImageCardConfig({
+      cameras: [
+        {
+          ...createStillImageCameraConfig(),
+          title: CAMERA_NAME,
+
+          // Galleries and the viewer show the media of both cameras.
+          dependencies: { all_cameras: true },
+        },
+        {
+          ...createStillImageCameraConfig(UNREACHABLE_CAMERA_ENTITY),
+          title: UNREACHABLE_CAMERA_TITLE,
+        },
+      ],
+      ...config,
+    }),
+    hass,
+    options,
+  );
+  return { card, frigate, hass };
+};
+
+const PTZ_INFO_COMMAND = 'frigate/ptz/info';
+
+/**
+ * Hold the initialization of the cameras of a Frigate client. Returns a callback
+ * that lets the cameras finish initializing.
+ */
+export const holdFrigateCameraInitialization = (
+  hass: FakeHASS,
+  clientID: string,
+): (() => void) => {
+  const answer = hass.getCommandHandler(PTZ_INFO_COMMAND);
+  if (!answer) {
+    throw new Error('FakeFrigate does not answer PTZ info requests');
+  }
+
+  const held = createPromiseWithResolvers();
+  hass.registerCommand(PTZ_INFO_COMMAND, async (message) => {
+    if (message['instance_id'] === clientID) {
+      await held.promise;
+    }
+    return await answer(message);
+  });
+  return () => held.resolve();
 };
 
 // An event's media content ID, as `getEventMediaContentID` builds it:
@@ -431,6 +511,9 @@ export class FakeFrigate {
   ): WSCommandHandler {
     return (message: MessageBase): unknown => {
       const instanceID: unknown = message['instance_id'];
+      if (instanceID === UNREACHABLE_FRIGATE_CLIENT_ID) {
+        throw new Error('Frigate is unreachable');
+      }
       if (instanceID !== FRIGATE_CLIENT_ID) {
         throw new Error(
           `FakeFrigate was asked for another instance: ${String(instanceID)}`,

@@ -2,6 +2,7 @@ import type { ViewContext } from 'view';
 
 import type { CameraManagerEpoch } from '../../camera-manager/lifecycle';
 import { log } from '../../utils/debug';
+import type { QueryResults } from '../../view/query-results';
 import { getStreamCameraID } from '../../view/substream';
 import { getViewTargetID } from '../../view/target-id';
 import type { QueryExtendDirection } from '../../view/types';
@@ -14,7 +15,7 @@ import { applyViewModifiers } from './modifiers';
 import {
   ViewDeferred,
   type NewQueryViewFactoryOptions,
-  type QueryRetry,
+  type ResultSelection,
   type ViewFactoryOptions,
   type ViewManagerEpoch,
   type ViewManagerInterface,
@@ -22,13 +23,6 @@ import {
 } from './types';
 import { ViewQueryExecutor } from './view-query-executor';
 import { ViewTransitionPolicy } from './view-transition-policy';
-
-interface InternalViewFactoryOptions extends NewQueryViewFactoryOptions {
-  // Whether this re-runs a query that failed. The error from the failure is
-  // then not cleared before the query runs, so it persists until this attempt
-  // is complete.
-  isRetry?: boolean;
-}
 
 export class ViewManager implements ViewManagerInterface {
   private _view: View | null = null;
@@ -164,17 +158,14 @@ export class ViewManager implements ViewManagerInterface {
         ...options,
         modifiers: this._getModifiers(options),
       });
-      // A non-throwing factory call clears any prior view_incompatible /
-      // media_query state -- ensures a previously-dismissed mid-session popup
-      // does not linger invisibly and re-pop on the next evaluation cycle,
-      // and that a stale media_query failure from an abandoned gallery /
-      // viewer doesn't follow the user into an unrelated view.
+      // A non-throwing factory call clears any prior view_incompatible state --
+      // ensures a previously-dismissed mid-session popup does not linger
+      // invisibly and re-pop on the next evaluation cycle.
       //
-      // Diagnostics is the exception: those issues are part of what its report
-      // shows, so opening it must not erase them.
+      // Diagnostics is the exception: the issues are part of what its report
+      // shows, so opening it must not change them.
       if (!isDiagnosticsRequest) {
         this._api.getIssueManager().reset('view_incompatible');
-        this._api.getIssueManager().reset('media_query');
       }
     } catch (e) {
       // A camera that may serve this view is still initializing.
@@ -190,8 +181,18 @@ export class ViewManager implements ViewManagerInterface {
       return;
     }
     if (view) {
+      const previousFailures = this._view?.queryResults?.getFailures() ?? null;
+
       this._viewTransitionPolicy.prepareView(this._view, view);
       this._setView(view);
+
+      // `clone()` keeps the failures array, so the same array means the view kept
+      // the previous view's results (e.g. with another selected result), whose
+      // failures the issue already describes.
+      const failures = view.queryResults?.getFailures() ?? null;
+      if (!isDiagnosticsRequest && (!failures || failures !== previousFailures)) {
+        this._updateMediaQueryIssueFromFailures(view.queryResults);
+      }
     }
   }
 
@@ -253,7 +254,7 @@ export class ViewManager implements ViewManagerInterface {
   private async _setViewThenModifyAsync(
     viewFactoryFunc: (options?: ViewFactoryOptions) => View | null,
     queryType: 'new' | 'existing',
-    options?: InternalViewFactoryOptions,
+    options?: NewQueryViewFactoryOptions,
   ): Promise<void> {
     if (!this._isAllowedToProposeView()) {
       return;
@@ -288,13 +289,8 @@ export class ViewManager implements ViewManagerInterface {
     }
 
     // A new query is about to run and is allowed to commit, so any stale
-    // media_query error from a previous attempt is no longer meaningful (on
-    // failure it re-triggers below). A retry is the exception: it re-runs the
-    // same failing query, so its error must persist until this attempt resolves
-    // rather than being cleared here and re-appearing on the next failure.
-    if (!options?.isRetry) {
-      this._api.getIssueManager().reset('media_query');
-    }
+    // media_query error from a previous query is no longer meaningful.
+    this._api.getIssueManager().reset('media_query');
 
     const queryExecutorOptions = {
       ...options?.queryExecutorOptions,
@@ -313,19 +309,13 @@ export class ViewManager implements ViewManagerInterface {
 
     this._setView(initialView);
 
-    let viewModifiers: ViewModifier[] | null = null;
-    let error: Error | null = null;
-    try {
-      viewModifiers = await this._viewQueryExecutor.getQueryModifiers(
-        initialView.query,
-        // A new query skips the cache, so that it shows the latest media.
-        queryType === 'new'
-          ? { allowCached: false, ...queryExecutorOptions }
-          : queryExecutorOptions,
-      );
-    } catch (e) {
-      error = e as Error;
-    }
+    const viewModifiers = await this._viewQueryExecutor.getQueryModifiers(
+      initialView.query,
+      // A new query skips the cache, so that it shows the latest media.
+      queryType === 'new'
+        ? { allowCached: false, ...queryExecutorOptions }
+        : queryExecutorOptions,
+    );
 
     if (
       this._view &&
@@ -347,33 +337,9 @@ export class ViewManager implements ViewManagerInterface {
       return;
     }
 
-    if (error) {
-      // Clear the loading flag before surfacing the error. Otherwise the
-      // view stays marked in-flight and components (gallery, viewer) keep
-      // rendering "Awaiting media" on top of the error notification.
-      if (this._view?.context?.loading?.query === loadingIndex) {
-        const view = this._view.clone();
-        this._markViewAsNotLoadingQuery(view);
-        this._setView(view);
-      }
-      this._api.getIssueManager().trigger('media_query', {
-        error,
-        retry: { type: 'existing', queryExecutorOptions },
-      });
-      return;
-    }
-
-    /* v8 ignore if: the if path cannot be reached as the view is set
-    above -- @preserve */
+    // The card reset the view while the query ran.
     if (!this._view) {
       return;
-    }
-
-    // Only a retry clears the issue here: any other query cleared it before it
-    // ran (above), so an issue present now is for another query (e.g. a failed
-    // rebuild).
-    if (options?.isRetry) {
-      this._api.getIssueManager().reset('media_query');
     }
 
     const newView = this._view.clone();
@@ -382,12 +348,33 @@ export class ViewManager implements ViewManagerInterface {
     }
     applyViewModifiers(newView, viewModifiers);
     this._setView(newView);
+
+    this._updateMediaQueryIssueFromFailures(
+      newView.queryResults,
+      queryExecutorOptions.selectResult,
+    );
+  }
+
+  // Trigger the `media_query` issue when the results are missing media,
+  // otherwise reset it.
+  private _updateMediaQueryIssueFromFailures(
+    queryResults: QueryResults | null,
+    selectResult?: ResultSelection,
+  ): void {
+    const failures = queryResults?.getFailures() ?? [];
+    if (failures.length) {
+      this._api.getIssueManager().trigger('media_query', {
+        failures,
+        selectResult,
+      });
+    } else {
+      this._api.getIssueManager().reset('media_query');
+    }
   }
 
   /**
    * Add the next media in a direction to the results being shown, keeping those
-   * results. A failure triggers the `media_query` issue, whose retry runs the
-   * same extension again.
+   * results.
    */
   public async setViewWithExtendedQuery(direction: QueryExtendDirection): Promise<void> {
     const view = this._view;
@@ -396,59 +383,62 @@ export class ViewManager implements ViewManagerInterface {
       return;
     }
 
+    const modifiers = await this._viewQueryExecutor.getExtendedQueryModifiers(
+      view,
+      direction,
+    );
+
     // Other results may replace these while the media is fetched (e.g. the user
     // changes view), in which case neither the fetched media nor a failure to
     // fetch it should apply.
-    const hasReplacedQueryResults = (): boolean => {
-      // Consider the results replaced (and so abandon this setViewWithExtendedQuery
-      // call) if the results at the start of the async call below include any
-      // result missing AFTER the completion of the call. *Additional* results are
-      // okay.
-      const current = new Set(this._view?.queryResults?.getResults());
-      return results.some((item) => !current.has(item));
-    };
-
-    let modifiers: ViewModifier[] | null;
-    try {
-      modifiers = await this._viewQueryExecutor.getExtendedQueryModifiers(
-        view,
-        direction,
-      );
-    } catch (error) {
-      if (!hasReplacedQueryResults()) {
-        this._api.getIssueManager().trigger('media_query', {
-          error,
-          retry: { type: 'extend', direction },
-        });
-      }
+    //
+    // Consider the results replaced (and so abandon this setViewWithExtendedQuery
+    // call) if the results at the start of the async call above include any
+    // result missing AFTER the completion of the call. *Additional* results are
+    // okay.
+    const current = new Set(this._view?.queryResults?.getResults());
+    if (!this._view || results.some((item) => !current.has(item))) {
       return;
     }
-
-    if (hasReplacedQueryResults()) {
-      return;
-    }
-
-    this._api.getIssueManager().reset('media_query');
 
     if (modifiers) {
       this.setViewWithModifiers(modifiers);
     }
+
+    this._updateMediaQueryIssueFromFailures(this._view.queryResults);
   }
 
-  // Run a failed query again, as the `media_query` issue describes it.
-  public async setViewWithRetriedQuery(retry: QueryRetry): Promise<void> {
-    if (retry.type === 'extend') {
-      await this.setViewWithExtendedQuery(retry.direction);
-    } else {
-      await this._setViewThenModifyAsync(
-        this._viewFactory.getViewByParameters.bind(this._viewFactory),
-        'existing',
-        {
-          isRetry: true,
-          params: { query: this._view?.query ?? null },
-          queryExecutorOptions: retry.queryExecutorOptions,
-        },
-      );
+  /**
+   * Run the view's query again to fetch media that is missing from its results.
+   */
+  public async setViewWithRetriedQuery(selectResult?: ResultSelection): Promise<void> {
+    const query = this._view?.query;
+    if (!query) {
+      return;
+    }
+
+    const viewModifiers = await this._viewQueryExecutor.getQueryModifiers(query, {
+      selectResult,
+    });
+
+    const view = this._view;
+    if (!view || !viewModifiers || !this._isSameQuery(view.query, query)) {
+      return;
+    }
+
+    // The view manager keeps the current view, whose failures the issue already
+    // describes, unless the retried results are better.
+    const newView = this._createViewKeepingSelection(view, query, viewModifiers);
+    if (
+      view.queryResults &&
+      newView.queryResults &&
+      this._viewTransitionPolicy.shouldUseRetriedResults(
+        view.queryResults,
+        newView.queryResults,
+      )
+    ) {
+      this._setView(newView);
+      this._updateMediaQueryIssueFromFailures(newView.queryResults, selectResult);
     }
   }
 
@@ -586,16 +576,10 @@ export class ViewManager implements ViewManagerInterface {
       return false;
     }
 
-    let viewModifiers: ViewModifier[] | null = null;
-    let error: unknown = null;
-    try {
-      viewModifiers = await this._viewQueryExecutor.getQueryModifiers(query, {
-        // A new query skips the cache.
-        allowCached: false,
-      });
-    } catch (e) {
-      error = e;
-    }
+    const viewModifiers = await this._viewQueryExecutor.getQueryModifiers(query, {
+      // A new query skips the cache.
+      allowCached: false,
+    });
 
     const currentView = this._view;
 
@@ -605,9 +589,8 @@ export class ViewManager implements ViewManagerInterface {
       return false;
     }
 
-    // Drop the results (and any failure) when the user changed view or camera,
-    // or the view's query changed (e.g. the gallery loaded more media), while
-    // the query ran.
+    // Drop the results when the user changed view or camera, or the view's query
+    // changed (e.g. the gallery loaded more media), while the query ran.
     if (
       !this._viewTransitionPolicy.isDefaultQuery(currentView, query) ||
       !this._isSameQuery(currentView.query, view.query)
@@ -615,47 +598,38 @@ export class ViewManager implements ViewManagerInterface {
       return true;
     }
 
-    if (error) {
-      // Keep the rebuilt query even though it failed, so that the view includes
-      // every camera that *is* ready.
-      this._setViewWithRebuiltQuery(currentView, query, []);
-
-      const selectedID = currentView.queryResults?.getSelectedResult()?.getID();
-      this._api.getIssueManager().trigger('media_query', {
-        error,
-        retry: {
-          type: 'existing',
-          ...(selectedID && {
-            queryExecutorOptions: { selectResult: { id: selectedID } },
-          }),
-        },
-      });
-    } else if (viewModifiers) {
-      this._api.getIssueManager().reset('media_query');
-      this._setViewWithRebuiltQuery(currentView, query, viewModifiers);
+    if (viewModifiers) {
+      const newView = this._createViewKeepingSelection(
+        currentView,
+        query,
+        viewModifiers,
+      );
+      this._setView(newView);
+      this._updateMediaQueryIssueFromFailures(newView.queryResults);
     }
     return false;
   }
 
-  private _setViewWithRebuiltQuery(
+  // Create a copy of the view with a new query and modifiers, keeping the
+  // selected item.
+  private _createViewKeepingSelection(
     view: View,
     query: UnifiedQuery,
     viewModifiers: ViewModifier[],
-  ): void {
+  ): View {
     const previouslySelectedID = view.queryResults?.getSelectedResult()?.getID();
 
     const newView = view.clone();
     newView.query = query;
     applyViewModifiers(newView, viewModifiers);
 
-    // Re-select the item the user was looking at before the rebuild.
+    // Re-select the item the user was looking at.
     if (previouslySelectedID && newView.queryResults) {
       newView.queryResults.selectResultIfFound(
         (item) => item.getID() === previouslySelectedID,
       );
     }
-
-    this._setView(newView);
+    return newView;
   }
 
   private _setView(view: Readonly<View> | null): void {

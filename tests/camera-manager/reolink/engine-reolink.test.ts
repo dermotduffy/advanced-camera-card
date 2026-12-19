@@ -363,12 +363,14 @@ describe('ReolinkCameraManagerEngine', () => {
       ])('%s', async (_name: string, query: Partial<EventQuery>) => {
         const engine = createEngine();
         expect(
-          await engine.getEvents(createHASS(), createStore(), {
-            ...query,
-            source: QuerySource.Camera,
-            cameraIDs: new Set(['office']),
-            type: QueryType.Event,
-          }),
+          (
+            await engine.getEvents(createHASS(), createStore(), {
+              ...query,
+              source: QuerySource.Camera,
+              cameraIDs: new Set(['office']),
+              type: QueryType.Event,
+            })
+          ).results,
         ).toBeNull();
       });
     });
@@ -382,20 +384,22 @@ describe('ReolinkCameraManagerEngine', () => {
         .mockResolvedValueOnce(TEST_DIRECTORIES)
         .mockResolvedValueOnce(TEST_FILES);
 
-      const events = await engine.getEvents(
-        createHASS(),
-        store,
-        {
-          source: QuerySource.Camera,
-          type: QueryType.Event,
-          cameraIDs: new Set(['office']),
-          start: new Date('2024-11-04T21:00:00'),
-          end: new Date('2024-11-04T22:00:00'),
-        },
-        {
-          allowCached: false,
-        },
-      );
+      const events = (
+        await engine.getEvents(
+          createHASS(),
+          store,
+          {
+            source: QuerySource.Camera,
+            type: QueryType.Event,
+            cameraIDs: new Set(['office']),
+            start: new Date('2024-11-04T21:00:00'),
+            end: new Date('2024-11-04T22:00:00'),
+          },
+          {
+            allowCached: false,
+          },
+        )
+      ).results;
 
       expect(events).toEqual(
         new Map([
@@ -659,12 +663,14 @@ describe('ReolinkCameraManagerEngine', () => {
         const store = await createStoreWithReolinkCamera(engine);
         const { requested } = mockDays();
 
-        const results = await engine.getEvents(createHASS(), store, {
-          source: QuerySource.Camera,
-          type: QueryType.Event,
-          cameraIDs: new Set(['office']),
-          limit: 2,
-        });
+        const results = (
+          await engine.getEvents(createHASS(), store, {
+            source: QuerySource.Camera,
+            type: QueryType.Event,
+            cameraIDs: new Set(['office']),
+            limit: 2,
+          })
+        ).results;
 
         expect(requested).toEqual([
           TEST_CAMERAS.media_content_id,
@@ -679,13 +685,15 @@ describe('ReolinkCameraManagerEngine', () => {
         const store = await createStoreWithReolinkCamera(engine);
         const { requested } = mockDays();
 
-        const results = await engine.getEvents(createHASS(), store, {
-          source: QuerySource.Camera,
-          type: QueryType.Event,
-          cameraIDs: new Set(['office']),
-          limit: 2,
-          order: 'oldest-first',
-        });
+        const results = (
+          await engine.getEvents(createHASS(), store, {
+            source: QuerySource.Camera,
+            type: QueryType.Event,
+            cameraIDs: new Set(['office']),
+            limit: 2,
+            order: 'oldest-first',
+          })
+        ).results;
 
         expect(requested).toEqual([
           TEST_CAMERAS.media_content_id,
@@ -701,11 +709,13 @@ describe('ReolinkCameraManagerEngine', () => {
         const store = await createStoreWithReolinkCamera(engine);
         const { requested, maxInFlight } = mockDays();
 
-        const results = await engine.getEvents(createHASS(), store, {
-          source: QuerySource.Camera,
-          type: QueryType.Event,
-          cameraIDs: new Set(['office']),
-        });
+        const results = (
+          await engine.getEvents(createHASS(), store, {
+            source: QuerySource.Camera,
+            type: QueryType.Event,
+            cameraIDs: new Set(['office']),
+          })
+        ).results;
 
         expect(requested).toEqual([
           TEST_CAMERAS.media_content_id,
@@ -746,11 +756,13 @@ describe('ReolinkCameraManagerEngine', () => {
           const store = await createStoreWithReolinkCamera(engine);
           mockCrossingDays();
 
-          const results = await engine.getEvents(createHASS(), store, {
-            source: QuerySource.Camera,
-            type: QueryType.Event,
-            cameraIDs: new Set(['office']),
-          });
+          const results = (
+            await engine.getEvents(createHASS(), store, {
+              source: QuerySource.Camera,
+              type: QueryType.Event,
+              cameraIDs: new Set(['office']),
+            })
+          ).results;
 
           expect(getTitles(results)).toEqual([
             '00:00:01 0:00:25',
@@ -764,12 +776,14 @@ describe('ReolinkCameraManagerEngine', () => {
           const store = await createStoreWithReolinkCamera(engine);
           const { requested } = mockCrossingDays();
 
-          const results = await engine.getEvents(createHASS(), store, {
-            source: QuerySource.Camera,
-            type: QueryType.Event,
-            cameraIDs: new Set(['office']),
-            limit: 3,
-          });
+          const results = (
+            await engine.getEvents(createHASS(), store, {
+              source: QuerySource.Camera,
+              type: QueryType.Event,
+              cameraIDs: new Set(['office']),
+              limit: 3,
+            })
+          ).results;
 
           expect(requested).toContain(getDayID(4));
           expect(getTitles(results)).toEqual([
@@ -793,12 +807,14 @@ describe('ReolinkCameraManagerEngine', () => {
           [getDayID(6)]: createDay(6, ['09:00:00', '09:00:00 0:00:30']),
         });
 
-        const results = await engine.getEvents(createHASS(), store, {
-          source: QuerySource.Camera,
-          type: QueryType.Event,
-          cameraIDs: new Set(['office']),
-          limit: 2,
-        });
+        const results = (
+          await engine.getEvents(createHASS(), store, {
+            source: QuerySource.Camera,
+            type: QueryType.Event,
+            cameraIDs: new Set(['office']),
+            limit: 2,
+          })
+        ).results;
 
         expect(getTitles(results)).toEqual(['09:00:00', '10:00:00']);
       });
@@ -808,12 +824,14 @@ describe('ReolinkCameraManagerEngine', () => {
         const store = await createStoreWithReolinkCamera(engine);
         mockDays();
 
-        const results = await engine.getEvents(createHASS(), store, {
-          source: QuerySource.Camera,
-          type: QueryType.Event,
-          cameraIDs: new Set(['office']),
-          start: new Date('2024-11-05T09:00:00'),
-        });
+        const results = (
+          await engine.getEvents(createHASS(), store, {
+            source: QuerySource.Camera,
+            type: QueryType.Event,
+            cameraIDs: new Set(['office']),
+            start: new Date('2024-11-05T09:00:00'),
+          })
+        ).results;
 
         expect(getTitles(results)).toEqual(['09:00:00 0:00:30', '08:00:00', '10:00:00']);
       });
@@ -828,19 +846,21 @@ describe('ReolinkCameraManagerEngine', () => {
           const store = await createStoreWithReolinkCamera(engine);
           const { requested } = mockDays();
 
-          const results = await engine.getEvents(createHASS(), store, {
-            source: QuerySource.Camera,
-            type: QueryType.Event,
-            cameraIDs: new Set(['office']),
-            limit: titles.length,
-            order,
-            // The cursor is taken from a file on day 6.
-            cursor: {
-              startTime: new Date(`2024-11-06T${cursorTime}`),
-              isFolder: false,
-              id: `office/2024-11-06 ${cursorTime}`,
-            },
-          });
+          const results = (
+            await engine.getEvents(createHASS(), store, {
+              source: QuerySource.Camera,
+              type: QueryType.Event,
+              cameraIDs: new Set(['office']),
+              limit: titles.length,
+              order,
+              // The cursor is taken from a file on day 6.
+              cursor: {
+                startTime: new Date(`2024-11-06T${cursorTime}`),
+                isFolder: false,
+                id: `office/2024-11-06 ${cursorTime}`,
+              },
+            })
+          ).results;
 
           expect(requested).toEqual([
             TEST_CAMERAS.media_content_id,
@@ -857,13 +877,15 @@ describe('ReolinkCameraManagerEngine', () => {
         const { requested } = mockDays();
 
         expect(
-          await engine.getEvents(createHASS(), store, {
-            source: QuerySource.Camera,
-            type: QueryType.Event,
-            cameraIDs: new Set(['office']),
-            order: 'newest-first',
-            cursor: { startTime: null, isFolder: false, id: 'cursor' },
-          }),
+          (
+            await engine.getEvents(createHASS(), store, {
+              source: QuerySource.Camera,
+              type: QueryType.Event,
+              cameraIDs: new Set(['office']),
+              order: 'newest-first',
+              cursor: { startTime: null, isFolder: false, id: 'cursor' },
+            })
+          ).results,
         ).toBeNull();
         expect(requested).toEqual([]);
       });
@@ -894,11 +916,13 @@ describe('ReolinkCameraManagerEngine', () => {
           [DAY_ID]: day,
         });
 
-        const results = await engine.getEvents(createHASS(), store, {
-          source: QuerySource.Camera,
-          type: QueryType.Event,
-          cameraIDs: new Set(['office']),
-        });
+        const results = (
+          await engine.getEvents(createHASS(), store, {
+            source: QuerySource.Camera,
+            type: QueryType.Event,
+            cameraIDs: new Set(['office']),
+          })
+        ).results;
         const result = [...(results?.values() ?? [])][0];
         assert(ReolinkQueryResultsClassifier.isReolinkEventQueryResults(result));
         return result.browseMedia[0]?._metadata ?? null;
@@ -1018,13 +1042,15 @@ describe('ReolinkCameraManagerEngine', () => {
             ],
           });
 
-        const events = await engine.getEvents(createHASS(), store, {
-          source: QuerySource.Camera,
-          type: QueryType.Event,
-          cameraIDs: new Set(['office']),
-          start: new Date('2024-11-04T21:00:00'),
-          end: new Date('2024-11-04T22:00:00'),
-        });
+        const events = (
+          await engine.getEvents(createHASS(), store, {
+            source: QuerySource.Camera,
+            type: QueryType.Event,
+            cameraIDs: new Set(['office']),
+            start: new Date('2024-11-04T21:00:00'),
+            end: new Date('2024-11-04T22:00:00'),
+          })
+        ).results;
 
         expect(events).toEqual(
           new Map([
@@ -1063,13 +1089,15 @@ describe('ReolinkCameraManagerEngine', () => {
         const engine = createEngine({ entityRegistryManager });
         const store = await createStoreWithReolinkCamera(engine);
 
-        const events = await engine.getEvents(createHASS(), store, {
-          source: QuerySource.Camera,
-          type: QueryType.Event,
-          cameraIDs: new Set(['office']),
-          start: new Date('2024-11-04T21:00:00'),
-          end: new Date('2024-11-04T22:00:00'),
-        });
+        const events = (
+          await engine.getEvents(createHASS(), store, {
+            source: QuerySource.Camera,
+            type: QueryType.Event,
+            cameraIDs: new Set(['office']),
+            start: new Date('2024-11-04T21:00:00'),
+            end: new Date('2024-11-04T22:00:00'),
+          })
+        ).results;
 
         expect(events).toEqual(
           new Map([
@@ -1101,11 +1129,13 @@ describe('ReolinkCameraManagerEngine', () => {
         ]);
 
         const hass = createHASS();
-        const events = await engine.getEvents(hass, store, {
-          source: QuerySource.Camera,
-          type: QueryType.Event,
-          cameraIDs: new Set(['office']),
-        });
+        const events = (
+          await engine.getEvents(hass, store, {
+            source: QuerySource.Camera,
+            type: QueryType.Event,
+            cameraIDs: new Set(['office']),
+          })
+        ).results;
 
         expect(events).toEqual(
           new Map([
@@ -1144,13 +1174,15 @@ describe('ReolinkCameraManagerEngine', () => {
           ],
         });
 
-        const events = await engine.getEvents(createHASS(), store, {
-          source: QuerySource.Camera,
-          type: QueryType.Event,
-          cameraIDs: new Set(['office']),
-          start: new Date('2024-11-04T21:00:00'),
-          end: new Date('2024-11-04T22:00:00'),
-        });
+        const events = (
+          await engine.getEvents(createHASS(), store, {
+            source: QuerySource.Camera,
+            type: QueryType.Event,
+            cameraIDs: new Set(['office']),
+            start: new Date('2024-11-04T21:00:00'),
+            end: new Date('2024-11-04T22:00:00'),
+          })
+        ).results;
 
         expect(events).toEqual(
           new Map([
@@ -1200,13 +1232,15 @@ describe('ReolinkCameraManagerEngine', () => {
           ],
         });
 
-        const events = await engine.getEvents(createHASS(), store, {
-          source: QuerySource.Camera,
-          type: QueryType.Event,
-          cameraIDs: new Set(['office']),
-          start: new Date('2024-11-04T21:00:00'),
-          end: new Date('2024-11-04T22:00:00'),
-        });
+        const events = (
+          await engine.getEvents(createHASS(), store, {
+            source: QuerySource.Camera,
+            type: QueryType.Event,
+            cameraIDs: new Set(['office']),
+            start: new Date('2024-11-04T21:00:00'),
+            end: new Date('2024-11-04T22:00:00'),
+          })
+        ).results;
 
         expect(events).toEqual(
           new Map([
@@ -1323,15 +1357,17 @@ describe('ReolinkCameraManagerEngine', () => {
         .mockResolvedValueOnce(TEST_CAMERAS)
         .mockResolvedValueOnce(TEST_DIRECTORIES);
 
-      const metadata = await engine.getMediaMetadata(
-        createHASS(),
-        store,
-        {
-          type: QueryType.MediaMetadata,
-          cameraIDs: new Set(['office']),
-        },
-        { allowCached: false },
-      );
+      const metadata = (
+        await engine.getMediaMetadata(
+          createHASS(),
+          store,
+          {
+            type: QueryType.MediaMetadata,
+            cameraIDs: new Set(['office']),
+          },
+          { allowCached: false },
+        )
+      ).results;
 
       expect(metadata).toEqual(
         new Map([
@@ -1411,10 +1447,12 @@ describe('ReolinkCameraManagerEngine', () => {
         const engine = createEngine({ entityRegistryManager });
         const store = await createStoreWithReolinkCamera(engine);
 
-        const metadata = await engine.getMediaMetadata(createHASS(), store, {
-          type: QueryType.MediaMetadata,
-          cameraIDs: new Set(['office']),
-        });
+        const metadata = (
+          await engine.getMediaMetadata(createHASS(), store, {
+            type: QueryType.MediaMetadata,
+            cameraIDs: new Set(['office']),
+          })
+        ).results;
 
         expect(metadata).toEqual(
           new Map([
@@ -1443,10 +1481,12 @@ describe('ReolinkCameraManagerEngine', () => {
           await createInitializedCamera(createCameraConfig({ id: 'office' }), engine),
         ]);
 
-        const metadata = await engine.getMediaMetadata(createHASS(), store, {
-          type: QueryType.MediaMetadata,
-          cameraIDs: new Set(['office']),
-        });
+        const metadata = (
+          await engine.getMediaMetadata(createHASS(), store, {
+            type: QueryType.MediaMetadata,
+            cameraIDs: new Set(['office']),
+          })
+        ).results;
 
         expect(metadata).toEqual(
           new Map([
@@ -1501,10 +1541,12 @@ describe('ReolinkCameraManagerEngine', () => {
             ],
           });
 
-        const metadata = await engine.getMediaMetadata(createHASS(), store, {
-          type: QueryType.MediaMetadata,
-          cameraIDs: new Set(['office']),
-        });
+        const metadata = (
+          await engine.getMediaMetadata(createHASS(), store, {
+            type: QueryType.MediaMetadata,
+            cameraIDs: new Set(['office']),
+          })
+        ).results;
 
         expect(metadata).toEqual(
           new Map([
@@ -1524,6 +1566,55 @@ describe('ReolinkCameraManagerEngine', () => {
           ]),
         );
       });
+    });
+  });
+
+  describe('when a request fails', () => {
+    const error = new Error('request failed');
+    const failure = { error, source: QuerySource.Camera, ids: new Set(['office']) };
+
+    afterEach(() => {
+      vi.clearAllMocks();
+    });
+
+    it('should return the events of the other cameras', async () => {
+      const engine = createPopulatedEngine();
+      const store = await createStoreWithReolinkCamera(engine);
+      vi.mocked(homeAssistantWSRequest).mockRejectedValueOnce(error);
+
+      const { results, failures } = await engine.getEvents(createHASS(), store, {
+        source: QuerySource.Camera,
+        type: QueryType.Event,
+        cameraIDs: new Set(['office', 'other']),
+        start: new Date('2024-11-04T21:00:00'),
+        end: new Date('2024-11-04T22:00:00'),
+      });
+
+      expect([...(results?.keys() ?? [])].map((query) => query.cameraIDs)).toEqual([
+        new Set(['other']),
+      ]);
+      expect(failures).toEqual([failure]);
+    });
+
+    it('should not cache the metadata of a call with a failed request', async () => {
+      const engine = createPopulatedEngine();
+      const store = await createStoreWithReolinkCamera(engine);
+      const query = {
+        type: QueryType.MediaMetadata as const,
+        cameraIDs: new Set(['office']),
+      };
+      vi.mocked(homeAssistantWSRequest)
+        .mockRejectedValueOnce(error)
+        .mockResolvedValueOnce(TEST_CAMERAS)
+        .mockResolvedValueOnce(TEST_DIRECTORIES);
+
+      const first = await engine.getMediaMetadata(createHASS(), store, query);
+      const second = await engine.getMediaMetadata(createHASS(), store, query);
+
+      expect(first.results?.get(query)?.metadata).toEqual({});
+      expect(first.failures).toEqual([failure]);
+      expect(second.results?.get(query)?.metadata.days?.size).toBe(3);
+      expect(second.failures).toEqual([]);
     });
   });
 });
