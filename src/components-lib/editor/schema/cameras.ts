@@ -263,6 +263,10 @@ export const getCameraSchema = (options: CameraSchemaOptions): HAFormSchema[] =>
             { name: 'url', selector: { text: {} } },
             { name: 'labels', selector: createSelectSelector([], { multiple: true }) },
             { name: 'zones', selector: createSelectSelector([], { multiple: true }) },
+            {
+              name: 'exclude_sub_labels',
+              selector: createSelectSelector([], { multiple: true }),
+            },
             { name: 'client_id', selector: { text: {} } },
           ],
         },

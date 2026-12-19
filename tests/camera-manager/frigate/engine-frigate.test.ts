@@ -26,6 +26,7 @@ import {
   setReviewsReviewed,
 } from '../../../src/camera-manager/frigate/requests';
 import type {
+  FrigateEvent,
   FrigateEventQueryResults,
   FrigateRecording,
   FrigateRecordingQueryResults,
@@ -1248,6 +1249,115 @@ describe('FrigateCameraManagerEngine', () => {
 
         await getResultAfterCursor({});
         expect(getRequestedLimits()).toEqual([QUERY_LIMIT_DEFAULT + 20]);
+      });
+    });
+
+    describe('with sub labels to exclude', () => {
+      const getEventsExcluding = async (
+        query: Partial<Limited<EventQuery>>,
+      ): Promise<FrigateEvent[]> => {
+        const store = createFrigateStore([
+          {
+            cameraID: 'camera-1',
+            config: createCameraConfig({
+              frigate: {
+                camera_name: 'camera-1',
+                client_id: 'client-1',
+                exclude_sub_labels: ['false alarm'],
+              },
+            }),
+          },
+          {
+            cameraID: 'camera-2',
+            config: createCameraConfig({
+              frigate: { camera_name: 'camera-2', client_id: 'client-1' },
+            }),
+          },
+        ]);
+        const result = await createEngine().getEvents(createHASS(), store, {
+          type: QueryType.Event,
+          source: QuerySource.Camera,
+          cameraIDs: new Set(['camera-1', 'camera-2']),
+          ...query,
+        });
+        const queryResult = result ? [...result.values()][0] : null;
+        assert(
+          queryResult &&
+            FrigateQueryResultsClassifier.isFrigateEventQueryResults(queryResult),
+        );
+        return queryResult.events;
+      };
+
+      it('should leave out the events of a camera with one of its excluded sub labels', async () => {
+        const excluded = createFrigateEvent({
+          id: 'excluded',
+          camera: 'camera-1',
+          sub_label: 'false alarm',
+        });
+        const excludedAmongOthers = createFrigateEvent({
+          id: 'excluded-among-others',
+          camera: 'camera-1',
+          sub_label: 'john, false alarm',
+        });
+        const unlabelled = createFrigateEvent({ id: 'unlabelled', camera: 'camera-1' });
+        const otherLabel = createFrigateEvent({
+          id: 'other-label',
+          camera: 'camera-1',
+          sub_label: 'john',
+        });
+        const otherCamera = createFrigateEvent({
+          id: 'other-camera',
+          camera: 'camera-2',
+          sub_label: 'false alarm',
+        });
+        vi.mocked(getEvents).mockResolvedValue([
+          excluded,
+          excludedAmongOthers,
+          unlabelled,
+          otherLabel,
+          otherCamera,
+        ]);
+
+        expect(await getEventsExcluding({ limit: 10 })).toEqual([
+          unlabelled,
+          otherLabel,
+          otherCamera,
+        ]);
+        expect(getEvents).toHaveBeenCalledTimes(1);
+      });
+
+      it('should fill the limit with the events beyond the excluded ones', async () => {
+        const createEvent = (
+          id: string,
+          start_time: number,
+          sub_label: string | null = null,
+        ) => createFrigateEvent({ id, camera: 'camera-1', start_time, sub_label });
+        const newest = createEvent('newest', 500);
+        const excluded = createEvent('excluded', 400, 'false alarm');
+        const alsoExcluded = createEvent('also-excluded', 300, 'false alarm');
+        const older = createEvent('older', 200);
+        vi.mocked(getEvents)
+          .mockResolvedValueOnce([newest, excluded])
+          .mockResolvedValueOnce([excluded, alsoExcluded, older]);
+
+        expect(await getEventsExcluding({ limit: 2 })).toEqual([newest, older]);
+
+        // The next request starts at the last event Frigate returned, for the
+        // events still missing.
+        const requests = vi.mocked(getEvents).mock.calls.map(([, query]) => query);
+        expect(requests.map((query) => [query?.before, query?.limit])).toEqual([
+          [undefined, 2],
+          [401, 21],
+        ]);
+      });
+
+      it('should stop when no events remain beyond the excluded ones', async () => {
+        vi.mocked(getEvents).mockResolvedValue([
+          createFrigateEvent({ camera: 'camera-1', sub_label: 'false alarm' }),
+        ]);
+
+        expect(await getEventsExcluding({ limit: 1 })).toEqual([]);
+        expect(getEvents).toHaveBeenCalledTimes(2);
       });
     });
 
