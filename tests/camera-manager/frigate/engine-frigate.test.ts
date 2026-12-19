@@ -30,6 +30,7 @@ import type {
   FrigateEventQueryResults,
   FrigateRecording,
   FrigateRecordingQueryResults,
+  FrigateReview,
   FrigateReviewQueryResults,
 } from '../../../src/camera-manager/frigate/types';
 import type {
@@ -1836,6 +1837,639 @@ describe('FrigateCameraManagerEngine', () => {
       },
     );
 
+    describe('with sub labels to exclude', () => {
+      // A review of 1 min 42 s in which Frigate tracked nine people.
+      const reviewStart = 1765000000;
+      const createEvent = (id: string, options?: Partial<FrigateEvent>): FrigateEvent =>
+        createFrigateEvent({
+          id,
+          camera: 'camera-1',
+          start_time: reviewStart + 5,
+          end_time: reviewStart + 60,
+          sub_label: null,
+          ...options,
+        });
+      const createReview = (
+        id: string,
+        events: FrigateEvent[],
+        options?: {
+          start_time?: number;
+          end_time?: number | null;
+          camera?: string;
+          severity?: 'alert' | 'detection';
+          audio?: string[];
+        },
+      ): FrigateReview => {
+        const start_time = options?.start_time ?? reviewStart;
+        return createFrigateReview({
+          id,
+          camera: options?.camera ?? 'camera-1',
+          severity: options?.severity ?? 'alert',
+          start_time,
+          end_time:
+            options?.end_time === undefined ? start_time + 102 : options.end_time,
+          data: {
+            objects: [...new Set(events.map((event) => event.label))],
+            zones: [...new Set(events.flatMap((event) => event.zones))],
+            ...(options?.audio && { audio: options.audio }),
+            detections: events.map((event) => event.id),
+          },
+        });
+      };
+      // The events of a review, each starting after the start of the review.
+      const createReviewEvents = (
+        id: string,
+        start_time: number,
+        sub_labels: (string | null)[],
+        camera = 'camera-1',
+      ): FrigateEvent[] =>
+        sub_labels.map((sub_label, index) =>
+          createEvent(`${id}-${index}`, {
+            camera,
+            sub_label,
+            start_time: start_time + index,
+          }),
+        );
+      const nineEvents = (sub_label: string) =>
+        createReviewEvents('person', reviewStart + 5, Array(9).fill(sub_label));
+
+      // Frigate 0.18 as seen through the Home Assistant integration: reviews
+      // overlap the range and always come newest first (Frigate ignores `sort`
+      // for reviews), events start within the range.
+      const fakeFrigate = (reviews: FrigateReview[], events: FrigateEvent[]) => {
+        const matches = (values: string[] | undefined, wanted?: string[]) =>
+          !wanted || !!values?.some((value) => wanted.includes(value));
+        vi.mocked(getReviews).mockImplementation(async (_hass, params) =>
+          reviews
+            .filter(
+              (review) =>
+                matches([review.camera], params.cameras) &&
+                (!params.severity || review.severity === params.severity) &&
+                matches(
+                  [...(review.data.objects ?? []), ...(review.data.audio ?? [])],
+                  params.labels,
+                ) &&
+                matches(review.data.zones, params.zones) &&
+                review.start_time < (params.before ?? Infinity) &&
+                (review.end_time === null || review.end_time > (params.after ?? 0)),
+            )
+            .sort((a, b) => b.start_time - a.start_time)
+            .slice(0, params.limit ?? 100),
+        );
+        vi.mocked(getEvents).mockImplementation(async (_hass, params) =>
+          events
+            .filter(
+              (event) =>
+                matches([event.camera], params?.cameras) &&
+                event.start_time > (params?.after ?? -Infinity) &&
+                event.start_time < (params?.before ?? Infinity),
+            )
+            .sort((a, b) =>
+              params?.sort === 'date_asc'
+                ? a.start_time - b.start_time
+                : b.start_time - a.start_time,
+            )
+            .slice(0, params?.limit ?? 100),
+        );
+      };
+
+      const createExcludingStore = (
+        excluded = ['false_positive'],
+        excluded2?: string[],
+      ) =>
+        createFrigateStore([
+          {
+            cameraID: 'camera-1',
+            config: createCameraConfig({
+              frigate: {
+                camera_name: 'camera-1',
+                client_id: 'client-1',
+                exclude_sub_labels: excluded,
+              },
+            }),
+          },
+          {
+            cameraID: 'camera-2',
+            config: createCameraConfig({
+              frigate: {
+                camera_name: 'camera-2',
+                client_id: 'client-1',
+                ...(excluded2 && { exclude_sub_labels: excluded2 }),
+              },
+            }),
+          },
+        ]);
+
+      const queryReviewsExcluding = async (
+        query?: Partial<Limited<ReviewQuery>>,
+        options?: {
+          excluded?: string[];
+          excluded2?: string[];
+          engine?: FrigateCameraManagerEngine;
+          allowCached?: boolean;
+        },
+      ) =>
+        await (options?.engine ?? createEngine()).getReviews(
+          createHASS(),
+          createExcludingStore(options?.excluded, options?.excluded2),
+          {
+            type: QueryType.Review,
+            source: QuerySource.Camera,
+            cameraIDs: new Set(['camera-1', 'camera-2']),
+            ...query,
+          },
+          { allowCached: options?.allowCached },
+        );
+      const getReviewsExcluding = async (
+        ...args: Parameters<typeof queryReviewsExcluding>
+      ) => {
+        const results = (await queryReviewsExcluding(...args)).results;
+        const queryResult = results ? [...results.values()][0] : null;
+        assert(
+          queryResult &&
+            FrigateQueryResultsClassifier.isFrigateReviewQueryResults(queryResult),
+        );
+        return queryResult.reviews;
+      };
+      const getReviewIDsExcluding = async (
+        ...args: Parameters<typeof getReviewsExcluding>
+      ) => (await getReviewsExcluding(...args)).map((review) => review.id);
+
+      const getEventsExcluding = async (): Promise<FrigateEvent[]> => {
+        const results = (
+          await createEngine().getEvents(createHASS(), createExcludingStore(), {
+            type: QueryType.Event,
+            source: QuerySource.Camera,
+            cameraIDs: new Set(['camera-1']),
+          })
+        ).results;
+        const queryResult = results ? [...results.values()][0] : null;
+        assert(
+          queryResult &&
+            FrigateQueryResultsClassifier.isFrigateEventQueryResults(queryResult),
+        );
+        return queryResult.events;
+      };
+
+      it('should leave out a review whose objects are all excluded, as events are', async () => {
+        const events = nineEvents('false_positive');
+        fakeFrigate([createReview('review', events)], events);
+
+        expect(await getEventsExcluding()).toEqual([]);
+        expect(await getReviewsExcluding()).toEqual([]);
+      });
+
+      it('should look the events of a page up in a single request', async () => {
+        const first = nineEvents('false_positive');
+        const second = createReviewEvents('second', reviewStart - 995, [null, null]);
+        const secondReview = createReview('second', second, {
+          start_time: reviewStart - 1000,
+        });
+        const otherCamera = createFrigateReview({
+          id: 'other-camera',
+          camera: 'camera-2',
+          start_time: reviewStart - 3000,
+          end_time: reviewStart - 2900,
+          data: { objects: ['person'], detections: ['unknown'] },
+        });
+        fakeFrigate(
+          [createReview('first', first), secondReview, otherCamera],
+          [...first, ...second],
+        );
+
+        // The second review stays apart from the first, which is left out, and
+        // a camera that excludes nothing keeps its reviews.
+        expect(await getReviewsExcluding()).toEqual([secondReview, otherCamera]);
+        expect(getEvents).toHaveBeenCalledTimes(1);
+        expect(getEvents).toHaveBeenCalledWith(expect.anything(), {
+          instance_id: 'client-1',
+          cameras: ['camera-1'],
+          after: reviewStart - 1000 - 60 - 1,
+          before: reviewStart + 102 + 1,
+          limit: QUERY_LIMIT_DEFAULT,
+        });
+      });
+
+      it('should look up the events of a review in progress up to now', async () => {
+        const events = nineEvents('false_positive');
+        const review = createReview('review', events, { end_time: null });
+        fakeFrigate([review], events);
+
+        expect(await getReviewsExcluding()).toEqual([]);
+        expect(vi.mocked(getEvents).mock.calls[0][1]).not.toHaveProperty('before');
+      });
+
+      it.each([
+        ['beyond a full response', reviewStart + 5, 2],
+        ['only until all are found', reviewStart + 97, 1],
+      ])('should look up the events %s', async (_name, start_time, requests) => {
+        // More events than a response holds start within the review, the
+        // object of the review first or last.
+        const excluded = createEvent('excluded', {
+          sub_label: 'false_positive',
+          start_time,
+        });
+        const others = Array.from({ length: QUERY_LIMIT_DEFAULT }, (_, index) =>
+          createEvent(`other-${index}`, {
+            start_time: reviewStart + 6 + (index / QUERY_LIMIT_DEFAULT) * 90,
+          }),
+        );
+        fakeFrigate([createReview('review', [excluded])], [excluded, ...others]);
+
+        expect(await getReviewsExcluding()).toEqual([]);
+        expect(getEvents).toHaveBeenCalledTimes(requests);
+      });
+
+      it('should keep a review with an event it cannot find', async () => {
+        const events = nineEvents('false_positive');
+        const missing = createEvent('missing');
+        const review = createReview('review', [...events, missing]);
+        fakeFrigate([review], events);
+
+        expect(await getReviewsExcluding()).toEqual([review]);
+      });
+
+      it('should look the events up once when one cannot be found', async () => {
+        const events = nineEvents('false_positive');
+        const review = createReview('review', [...events, createEvent('missing')]);
+        fakeFrigate([review], [...events, createEvent('unrelated')]);
+
+        expect(await getReviewsExcluding()).toEqual([review]);
+        expect(getEvents).toHaveBeenCalledTimes(1);
+      });
+
+      it('should keep a review without detections, without a lookup', async () => {
+        const review = createReview('review', []);
+        const olderFrigate = createFrigateReview({
+          id: 'older-frigate',
+          camera: 'camera-1',
+          start_time: reviewStart - 1000,
+          end_time: reviewStart - 900,
+          data: { objects: ['person'] },
+        });
+        fakeFrigate([review, olderFrigate], []);
+
+        expect(await getReviewsExcluding()).toEqual([review, olderFrigate]);
+        expect(getEvents).not.toHaveBeenCalled();
+      });
+
+      it('should keep a review without detections beside a review looked up', async () => {
+        const events = nineEvents('false_positive');
+        const olderFrigate = createFrigateReview({
+          id: 'older-frigate',
+          camera: 'camera-1',
+          start_time: reviewStart - 1000,
+          end_time: reviewStart - 900,
+          data: { objects: ['person'] },
+        });
+        fakeFrigate([createReview('review', events), olderFrigate], events);
+
+        expect(await getReviewsExcluding()).toEqual([olderFrigate]);
+        expect(getEvents).toHaveBeenCalledTimes(1);
+      });
+
+      it('should keep a mixed review with an object that is not excluded', async () => {
+        const events = [
+          ...nineEvents('false_positive'),
+          createEvent('unmarked'),
+          createEvent('other-sub-label', { sub_label: 'john' }),
+        ];
+        const review = createReview('review', events);
+        fakeFrigate([review], events);
+
+        expect(await getReviewsExcluding()).toEqual([review]);
+      });
+
+      it.each([
+        ['excluded', 'false_positive', []],
+        ['excluded among other sub labels', 'john, false_positive', []],
+        ['not excluded', 'john', ['review']],
+        ['cleared', '', ['review']],
+      ])(
+        'should judge an object by its own sub labels when %s',
+        async (_name, sub_label, expected) => {
+          const events = [createEvent('event', { sub_label })];
+          fakeFrigate([createReview('review', events)], events);
+
+          expect(await getReviewIDsExcluding()).toEqual(expected);
+        },
+      );
+
+      it('should exclude every configured sub label', async () => {
+        const custom = createReviewEvents('custom', reviewStart + 5, ['not_real']);
+        const older = createReviewEvents('older', reviewStart - 995, ['false alarm']);
+        const unconfigured = createReviewEvents('unconfigured', reviewStart - 1995, [
+          'false_positive',
+        ]);
+        fakeFrigate(
+          [
+            createReview('custom', custom),
+            createReview('older', older, { start_time: reviewStart - 1000 }),
+            createReview('unconfigured', unconfigured, {
+              start_time: reviewStart - 2000,
+            }),
+          ],
+          [...custom, ...older, ...unconfigured],
+        );
+
+        expect(
+          await getReviewIDsExcluding(undefined, {
+            excluded: ['not_real', 'false alarm'],
+          }),
+        ).toEqual(['unconfigured']);
+      });
+
+      it('should apply the sub labels each camera excludes to its own reviews', async () => {
+        const reviews: FrigateReview[] = [];
+        const events: FrigateEvent[] = [];
+        [
+          ['camera-1', 'false_positive'],
+          ['camera-1', 'not_real'],
+          ['camera-2', 'false_positive'],
+          ['camera-2', 'not_real'],
+        ].forEach(([camera, sub_label], index) => {
+          const id = `${camera}-${sub_label}`;
+          const start_time = reviewStart - index * 1000;
+          const reviewEvents = createReviewEvents(
+            id,
+            start_time + 5,
+            [sub_label],
+            camera,
+          );
+          reviews.push(createReview(id, reviewEvents, { camera, start_time }));
+          events.push(...reviewEvents);
+        });
+        fakeFrigate(reviews, events);
+
+        expect(
+          await getReviewIDsExcluding(undefined, { excluded2: ['not_real'] }),
+        ).toEqual(['camera-1-not_real', 'camera-2-false_positive']);
+        expect(getEvents).toHaveBeenCalledTimes(1);
+        expect(vi.mocked(getEvents).mock.calls[0][1]?.cameras).toEqual([
+          'camera-1',
+          'camera-2',
+        ]);
+      });
+
+      it.each([
+        ['an excluded person', { what: new Set(['person']) }, []],
+        ['a car that is not excluded', { what: new Set(['car']) }, ['review']],
+        ['an excluded person in the yard', { where: new Set(['yard']) }, []],
+        [
+          'a car in the street that is not excluded',
+          { where: new Set(['street']) },
+          ['review'],
+        ],
+        [
+          'an excluded person in the yard, and a car in the street',
+          { what: new Set(['person']), where: new Set(['yard', 'street']) },
+          [],
+        ],
+      ])(
+        'should match the filters of the query without the excluded objects, for %s',
+        async (_name, query, expected) => {
+          const events = [
+            createEvent('person', { sub_label: 'false_positive', zones: ['yard'] }),
+            createEvent('car', { label: 'car', zones: ['street'] }),
+          ];
+          fakeFrigate([createReview('review', events)], events);
+
+          expect(await getReviewIDsExcluding(query)).toEqual(expected);
+        },
+      );
+
+      it.each([
+        ['without sub labels to exclude', []],
+        ['with sub labels to exclude', ['false_positive']],
+      ])(
+        'should keep a review Frigate matches without its excluded objects, %s',
+        async (_name, excluded) => {
+          // Without the excluded person, Frigate still matches the label on the
+          // other person and the zone on the car.
+          const events = [
+            createEvent('excluded', { sub_label: 'false_positive', zones: ['yard'] }),
+            createEvent('person', { zones: ['street'] }),
+            createEvent('car', { label: 'car', zones: ['yard'] }),
+          ];
+          fakeFrigate([createReview('review', events)], events);
+
+          expect(
+            await getReviewIDsExcluding(
+              { what: new Set(['person']), where: new Set(['yard']) },
+              { excluded },
+            ),
+          ).toEqual(['review']);
+        },
+      );
+
+      it.each([
+        ['without sub labels to exclude', []],
+        ['with sub labels to exclude', ['false_positive']],
+      ])(
+        'should keep a review Frigate matches when none of its objects is excluded, %s',
+        async (_name, excluded) => {
+          // Frigate matches the label and the zone on different objects.
+          const events = [
+            createEvent('person', { zones: ['street'] }),
+            createEvent('car', { label: 'car', zones: ['yard'] }),
+          ];
+          fakeFrigate([createReview('review', events)], events);
+
+          expect(
+            await getReviewIDsExcluding(
+              { what: new Set(['person']), where: new Set(['yard']) },
+              { excluded },
+            ),
+          ).toEqual(['review']);
+        },
+      );
+
+      it.each([
+        ['without labels', {}, ['review']],
+        ['for the sound', { what: new Set(['speech']) }, ['review']],
+        [
+          'for the sound and the person',
+          { what: new Set(['speech', 'person']) },
+          ['review'],
+        ],
+        ['for the person only', { what: new Set(['person']) }, []],
+        ['for the zone of the person only', { where: new Set(['yard']) }, []],
+      ])('should keep a review with a sound, %s', async (_name, query, expected) => {
+        // Frigate lists sounds apart from the objects it tracks, and without
+        // zones.
+        const events = [
+          createEvent('person', { sub_label: 'false_positive', zones: ['yard'] }),
+        ];
+        fakeFrigate([createReview('review', events, { audio: ['speech'] })], events);
+
+        expect(await getReviewIDsExcluding(query)).toEqual(expected);
+      });
+
+      // Reviews ten minutes apart, newest first.
+      const createReviewSeries = (
+        sub_labels: (string | null)[],
+        options?: { prefix?: string; offset?: number; severity?: 'alert' | 'detection' },
+      ) =>
+        sub_labels.map((sub_label, index) => {
+          const id = `${options?.prefix ?? 'review'}-${sub_labels.length - index}`;
+          const start_time = reviewStart - index * 600 - (options?.offset ?? 0);
+          const events = createReviewEvents(id, start_time + 5, [sub_label]);
+          return {
+            events,
+            review: createReview(id, events, {
+              start_time,
+              severity: options?.severity,
+            }),
+          };
+        });
+
+      it('should fill the limit with the reviews beyond the excluded ones', async () => {
+        const series = createReviewSeries([
+          null,
+          'false_positive',
+          'false_positive',
+          null,
+          null,
+        ]);
+        fakeFrigate(
+          series.map(({ review }) => review),
+          series.flatMap(({ events }) => events),
+        );
+
+        // The second page brings two reviews beyond the excluded ones; the card
+        // then keeps the newest within the limit.
+        expect(await getReviewIDsExcluding({ limit: 2 })).toEqual([
+          'review-5',
+          'review-2',
+          'review-1',
+        ]);
+
+        // The next request starts at the last review Frigate returned, for the
+        // reviews still missing, and each page looks its events up once.
+        const requests = vi.mocked(getReviews).mock.calls.map(([, query]) => query);
+        expect(requests.map((query) => [query.before, query.limit])).toEqual([
+          [undefined, 2],
+          [reviewStart - 600 + 1, 21],
+        ]);
+        expect(getEvents).toHaveBeenCalledTimes(2);
+      });
+
+      it('should fill the limit of each severity apart', async () => {
+        const series = [
+          ...createReviewSeries(['false_positive', null, null], { prefix: 'alert' }),
+          ...createReviewSeries(['false_positive', 'false_positive', null], {
+            prefix: 'detection',
+            offset: 300,
+            severity: 'detection',
+          }),
+        ];
+        fakeFrigate(
+          series.map(({ review }) => review),
+          series.flatMap(({ events }) => events),
+        );
+
+        expect(
+          await getReviewIDsExcluding({
+            limit: 1,
+            severity: new Set<Severity>(['high', 'medium']),
+          }),
+        ).toEqual(['alert-2', 'alert-1', 'detection-1']);
+        expect(getReviews).toHaveBeenCalledTimes(4);
+      });
+
+      it('should fill the limit of an oldest-first query with the oldest reviews', async () => {
+        const series = createReviewSeries([
+          'false_positive',
+          null,
+          'false_positive',
+          null,
+          'false_positive',
+          null,
+        ]);
+        fakeFrigate(
+          series.map(({ review }) => review),
+          series.flatMap(({ events }) => events),
+        );
+
+        expect(await getReviewIDsExcluding({ limit: 3, order: 'oldest-first' })).toEqual(
+          ['review-1', 'review-3', 'review-5'],
+        );
+      });
+
+      it('should not page beyond the reviews Frigate has', async () => {
+        const events = nineEvents('false_positive');
+        fakeFrigate([createReview('review', events)], events);
+
+        expect(await getReviewsExcluding({ limit: 2 })).toEqual([]);
+        expect(getReviews).toHaveBeenCalledTimes(1);
+      });
+
+      it('should report a failure rather than show excluded reviews when events cannot be looked up', async () => {
+        const events = nineEvents('false_positive');
+        fakeFrigate([createReview('review', events)], events);
+        const error = new Error('Frigate is unavailable');
+        vi.mocked(getEvents).mockRejectedValue(error);
+
+        expect(await queryReviewsExcluding()).toEqual({
+          results: null,
+          failures: [
+            {
+              error,
+              source: QuerySource.Camera,
+              ids: new Set(['camera-1', 'camera-2']),
+            },
+          ],
+        });
+      });
+
+      it('should show a correction once the cached reviews are refetched', async () => {
+        const engine = createEngine();
+        const event = createEvent('event');
+        const review = createReview('review', [event]);
+        fakeFrigate([review], [event]);
+        expect(await getReviewsExcluding(undefined, { engine })).toEqual([review]);
+
+        // The object is marked after the reviews were cached.
+        fakeFrigate([review], [{ ...event, sub_label: 'false_positive' }]);
+        expect(await getReviewsExcluding(undefined, { engine })).toEqual([review]);
+        expect(getEvents).toHaveBeenCalledTimes(1);
+
+        expect(
+          await getReviewsExcluding(undefined, { engine, allowCached: false }),
+        ).toEqual([]);
+      });
+    });
+
+    it('should not look events up for cameras that exclude no sub labels', async () => {
+      const config = createCameraConfig({
+        frigate: { camera_name: 'camera-1', client_id: 'client-1' },
+      });
+      const review = createFrigateReview({
+        camera: 'camera-1',
+        data: { objects: ['person'], detections: ['event'] },
+      });
+      vi.mocked(getReviews).mockResolvedValue([review]);
+
+      const results = (
+        await createEngine().getReviews(
+          createHASS(),
+          createFrigateStore([{ cameraID: 'camera-1', config }]),
+          {
+            type: QueryType.Review,
+            source: QuerySource.Camera,
+            cameraIDs: new Set(['camera-1']),
+          },
+        )
+      ).results;
+
+      assert(results);
+      const queryResult = [...results.values()][0];
+      assert(FrigateQueryResultsClassifier.isFrigateReviewQueryResults(queryResult));
+      expect(queryResult.reviews).toEqual([review]);
+      expect(getEvents).not.toHaveBeenCalled();
+      expect(vi.mocked(getReviews).mock.calls[0][1]).not.toHaveProperty('limit');
+    });
+
     it('should return null when no cameras map to instances', async () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'birdseye', client_id: 'client-1' },
@@ -2944,6 +3578,132 @@ describe('FrigateCameraManagerEngine', () => {
   });
 
   describe('generateMediaFromReviews', () => {
+    describe('with sub labels to exclude', () => {
+      const generateTitle = (
+        sub_labels: string[],
+        excluded?: string[],
+        objects = ['person'],
+      ): string | null => {
+        const store = createFrigateStore([
+          {
+            cameraID: 'camera-1',
+            config: createCameraConfig({
+              frigate: {
+                camera_name: 'camera-1',
+                client_id: 'client-1',
+                ...(excluded && { exclude_sub_labels: excluded }),
+              },
+            }),
+          },
+        ]);
+        const media = createEngine().generateMediaFromReviews(
+          createHASS(),
+          store,
+          {
+            type: QueryType.Review,
+            source: QuerySource.Camera,
+            cameraIDs: new Set(['camera-1']),
+          },
+          {
+            type: QueryResultsType.Review,
+            engine: Engine.Frigate,
+            instanceID: 'client-1',
+            reviews: [
+              createFrigateReview({
+                camera: 'camera-1',
+                data: { objects, sub_labels, zones: [], audio: [] },
+              }),
+            ],
+          } as FrigateReviewQueryResults,
+        );
+        assert(media?.length === 1);
+        return media[0].getTitle();
+      };
+      const excluded = ['false_positive', 'not real'];
+
+      // A review lists the sub labels of all its objects, excluded ones
+      // included (and sub labels cleared while it was in progress).
+      it.each([
+        ['an object since cleared', ['false_positive'], ['person'], 'Person'],
+        ['a sub label only some objects have', ['not real'], ['person'], 'Person'],
+        [
+          'a sub label excluded beside one that is not',
+          ['not real', 'john'],
+          ['person'],
+          'Person: John',
+        ],
+        // As for events, a sub label must match exactly to be excluded.
+        [
+          'a sub label in another case',
+          ['False_Positive'],
+          ['person'],
+          'Person: False Positive',
+        ],
+        [
+          'another sub label',
+          ['false_positive', 'john'],
+          ['person', 'car'],
+          'Person, Car: John',
+        ],
+      ])(
+        'should leave the excluded sub labels out of the title, with %s',
+        (_name, sub_labels, objects, title) => {
+          expect(generateTitle(sub_labels, excluded, objects)).toBe(title);
+        },
+      );
+
+      it('should show every sub label in the title without exclusion', () => {
+        expect(generateTitle(['false_positive'])).toBe('Person: False Positive');
+      });
+
+      it.each([
+        ['first', ['card-excluding', 'card-not-excluding']],
+        ['last', ['card-not-excluding', 'card-excluding']],
+      ])(
+        'should leave out what any camera of the query on the same Frigate camera excludes, listed %s',
+        (_name, cameraIDs) => {
+          const store = createFrigateStore(
+            cameraIDs.map((cameraID) => ({
+              cameraID,
+              config: createCameraConfig({
+                frigate: {
+                  camera_name: 'camera-1',
+                  client_id: 'client-1',
+                  ...(cameraID === 'card-excluding' && {
+                    exclude_sub_labels: ['false alarm'],
+                  }),
+                },
+              }),
+            })),
+          );
+          const media = createEngine().generateMediaFromReviews(
+            createHASS(),
+            store,
+            {
+              type: QueryType.Review,
+              source: QuerySource.Camera,
+              cameraIDs: new Set(cameraIDs),
+            },
+            {
+              type: QueryResultsType.Review,
+              engine: Engine.Frigate,
+              instanceID: 'client-1',
+              reviews: [
+                createFrigateReview({
+                  camera: 'camera-1',
+                  data: { objects: ['person'], sub_labels: ['false alarm'] },
+                }),
+              ],
+            } as FrigateReviewQueryResults,
+          );
+
+          // The reviews were filtered with what every camera excludes.
+          assert(media?.length === 1);
+          expect(media[0].getTitle()).toBe('Person');
+        },
+      );
+    });
+
     it('should return null for non-frigate results', () => {
       const result = createEngine().generateMediaFromReviews(
         createHASS(),
@@ -4173,7 +4933,7 @@ describe('FrigateCameraManagerEngine', () => {
     const cameraIDs = new Set(['office', 'garden', 'cabin']);
 
     // Two cameras on the Frigate instance `home`, and one on the instance `away`.
-    const createStore = (): CameraManagerStore =>
+    const createStore = (exclude_sub_labels?: string[]): CameraManagerStore =>
       createFrigateStore(
         [
           { cameraID: 'office', client_id: 'home' },
@@ -4181,7 +4941,9 @@ describe('FrigateCameraManagerEngine', () => {
           { cameraID: 'cabin', client_id: 'away' },
         ].map(({ cameraID, client_id }) => ({
           cameraID,
-          config: createCameraConfig({ frigate: { camera_name: cameraID, client_id } }),
+          config: createCameraConfig({
+            frigate: { camera_name: cameraID, client_id, exclude_sub_labels },
+          }),
         })),
       );
 
@@ -4227,6 +4989,37 @@ describe('FrigateCameraManagerEngine', () => {
 
       expect([...(results?.keys() ?? [])].map((query) => query.cameraIDs)).toEqual([
         new Set(['cabin']),
+      ]);
+      expect(failures).toEqual([createFailure('office', 'garden')]);
+    });
+
+    it('should return the reviews of the other Frigate instances when the events of a review cannot be looked up', async () => {
+      const createReview = (camera: string) =>
+        createFrigateReview({ camera, data: { detections: [`${camera}-event`] } });
+      const cabinReview = createReview('cabin');
+      vi.mocked(getReviews).mockImplementation(async (_hass, query) => [
+        query.instance_id === 'home' ? createReview('office') : cabinReview,
+      ]);
+      vi.mocked(getEvents).mockImplementation(async (_hass, query) => {
+        if (query?.instance_id === 'home') {
+          throw error;
+        }
+        return [createFrigateEvent({ id: 'cabin-event', camera: 'cabin' })];
+      });
+
+      const { results, failures } = await createEngine().getReviews(
+        createHASS(),
+        createStore(['false_positive']),
+        { type: QueryType.Review, source: QuerySource.Camera, cameraIDs },
+      );
+
+      expect(
+        [...(results?.entries() ?? [])].map(([query, result]) => [
+          query.cameraIDs,
+          result,
+        ]),
+      ).toEqual([
+        [new Set(['cabin']), expect.objectContaining({ reviews: [cabinReview] })],
       ]);
       expect(failures).toEqual([createFailure('office', 'garden')]);
     });

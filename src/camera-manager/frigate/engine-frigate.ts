@@ -97,8 +97,9 @@ import {
   type FrigateRecordingSegmentsQueryResults,
   type FrigateReview,
   type FrigateReviewQueryResults,
+  type FrigateReviewSeverity,
 } from './types';
-import { getRecordingID } from './util';
+import { getRecordingID, splitSubLabels } from './util';
 import { FrigateEventWatcher, FrigateReviewWatcher } from './watcher';
 
 const EVENT_REQUEST_CACHE_MAX_AGE_SECONDS = 60;
@@ -161,7 +162,7 @@ const fetchFilteredMediaBeyondCursor = async <
 >(
   query: Q,
   fetch: (pageQuery: Q) => Promise<T[]>,
-  filter: (media: T[]) => T[],
+  filter: (media: T[]) => T[] | Promise<T[]>,
 ): Promise<T[]> => {
   const limit = query.limit ?? QUERY_LIMIT_DEFAULT;
   const output: T[] = [];
@@ -169,7 +170,7 @@ const fetchFilteredMediaBeyondCursor = async <
   while (true) {
     const wanted = limit - output.length;
     const fetched = await fetch(pageQuery);
-    output.push(...filter(fetched));
+    output.push(...(await filter(fetched)));
 
     const last = fetched.at(-1);
     if (!last || fetched.length < wanted || output.length >= limit) {
@@ -182,6 +183,13 @@ const fetchFilteredMediaBeyondCursor = async <
     };
   }
 };
+
+// An event starts when Frigate first detects its object, which can be before
+// the object becomes active and its review starts (e.g. a parked car that
+// drives off). Looking further back for the events of reviews costs larger
+// requests, so the card looks this far back, and keeps the reviews of events
+// it cannot find.
+const REVIEW_EVENT_LOOKBACK_SECONDS = 60;
 
 // Frigate returns the newest media by default, so only an oldest-first query
 // sends the `sort` parameter. Every other request then still works with a
@@ -473,8 +481,96 @@ export class FrigateCameraManagerEngine
     return (
       !!excluded &&
       !!event.sub_label &&
-      this._splitSubLabels(event.sub_label).some((subLabel) => excluded.has(subLabel))
+      splitSubLabels(event.sub_label).some((subLabel) => excluded.has(subLabel))
     );
+  }
+
+  // Frigate matches a review when one of its objects or sounds has one of the
+  // labels of the query and one of its objects was in one of the zones of the
+  // query, and cannot exclude sub labels. On the cameras that exclude sub
+  // labels, a review with an excluded event is matched as Frigate would match
+  // it without the excluded objects, so it needs another object or a sound. It
+  // keeps the severity Frigate gave it. A review without an excluded event
+  // stays as Frigate matched it, and an event that cannot be found (e.g. it
+  // started before the events looked up) keeps its review.
+  private async _getShownReviews(
+    hass: HomeAssistant,
+    instanceID: string,
+    query: Limited<ReviewQuery>,
+    reviews: FrigateReview[],
+    excludedSubLabels: Map<string, Set<string>>,
+  ): Promise<FrigateReview[]> {
+    const checked = reviews.filter(
+      (review) => excludedSubLabels.has(review.camera) && review.data.detections?.length,
+    );
+    if (!checked.length) {
+      return reviews;
+    }
+
+    // The events of every review checked, in a single request unless there are
+    // more than a response holds. A failed request fails the reviews, rather
+    // than show those that are excluded.
+    const ids = new Set(checked.flatMap((review) => review.data.detections));
+    const cameras = [...new Set(checked.map((review) => review.camera))];
+    const after = getNativeAfter(
+      fromUnixTime(
+        Math.min(...checked.map((review) => review.start_time)) -
+          REVIEW_EVENT_LOOKBACK_SECONDS,
+      ),
+    );
+    const endTimes = checked.flatMap((review) => review.end_time ?? []);
+    // A review in progress has events up to now.
+    const end =
+      endTimes.length === checked.length ? fromUnixTime(Math.max(...endTimes)) : null;
+    const eventsByID = new Map<string, FrigateEvent>();
+    let pageQuery: Partial<LimitedDataQuery> = { limit: QUERY_LIMIT_DEFAULT };
+    while (true) {
+      const before = pageQuery.cursor?.startTime ?? end;
+      const page = await fetchMediaBeyondCursor(pageQuery, (limit) =>
+        getEvents(hass, {
+          instance_id: instanceID,
+          cameras,
+          after,
+          ...(before && { before: getNativeBefore(before) }),
+          limit,
+        }),
+      );
+      page
+        .filter((event) => ids.has(event.id))
+        .forEach((event) => eventsByID.set(event.id, event));
+
+      const last = page.at(-1);
+      if (!last || page.length < QUERY_LIMIT_DEFAULT || eventsByID.size === ids.size) {
+        break;
+      }
+      pageQuery = { ...pageQuery, cursor: getEventOrReviewSortKey(last) };
+    }
+
+    const isShown = (review: FrigateReview): boolean => {
+      const detections = review.data.detections ?? [];
+      const events = detections.flatMap((id) => eventsByID.get(id) ?? []);
+      const excluded = excludedSubLabels.get(review.camera);
+      const objects = events.filter(
+        (event) => !this._hasExcludedSubLabel(event, excluded),
+      );
+      if (events.length < detections.length || objects.length === events.length) {
+        return true;
+      }
+      // Frigate lists the sounds of a review apart from its objects, and
+      // without zones.
+      const sounds = review.data.audio ?? [];
+      const { what, where } = query;
+      return (
+        (!!objects.length || !!sounds.length) &&
+        (!what?.size ||
+          [...sounds, ...objects.map((object) => object.label)].some((label) =>
+            what.has(label),
+          )) &&
+        (!where?.size ||
+          objects.some((object) => object.zones.some((zone) => where.has(zone))))
+      );
+    };
+    return reviews.filter(isShown);
   }
 
   public async getEvents(
@@ -607,10 +703,49 @@ export class FrigateCameraManagerEngine
       return { results: null, failures: [] };
     }
 
-    const range = getTimeRangeBeyondCursor(query);
-    if (!range) {
+    if (!getTimeRangeBeyondCursor(query)) {
       return { results: null, failures: [] };
     }
+
+    const fetchReviewPage = async (
+      instanceID: string,
+      cameraIDs: Set<string>,
+      pageQuery: Limited<ReviewQuery>,
+      severity?: FrigateReviewSeverity,
+    ): Promise<FrigateReview[]> => {
+      const range = getTimeRangeBeyondCursor(pageQuery);
+      /* v8 ignore next: defensive guard, the range of the first page is checked
+         above, and the next pages start beyond a review, which has a start
+         time -- @preserve */
+      if (!range) {
+        return [];
+      }
+      // TEMPORARY: call `fetchMediaBeyondCursor` instead.
+      // See: https://github.com/dermotduffy/advanced-camera-card/issues/2971
+      return await fetchReviewsBeyondCursor(pageQuery, (limit) =>
+        getReviews(hass, {
+          instance_id: instanceID,
+          cameras: Array.from(this._getFrigateCameraNamesForCameraIDs(store, cameraIDs)),
+          ...(pageQuery.what && { labels: Array.from(pageQuery.what) }),
+          ...(pageQuery.where && { zones: Array.from(pageQuery.where) }),
+          ...(range.end && { before: getNativeBefore(range.end) }),
+          after: Math.max(
+            range.start ? getNativeAfter(range.start) : 0,
+            // Frigate deliberately substitutes the last 24 hours for a
+            // missing or zero `after`, so an unbounded query sends the
+            // earliest non-zero time:
+            //
+            // See: https://github.com/blakeblackshear/frigate/discussions/24968
+            1,
+          ),
+
+          ...(limit && { limit }),
+          severity,
+          ...(pageQuery.reviewed !== undefined && { reviewed: pageQuery.reviewed }),
+          ...getNativeSort(pageQuery),
+        }),
+      );
+    };
 
     const processInstanceQuery = async (
       instanceID: string,
@@ -634,6 +769,7 @@ export class FrigateCameraManagerEngine
       }
 
       const severities = query.severity?.size ? Array.from(query.severity) : [undefined];
+      const excludedSubLabels = this._getExcludedSubLabels(store, cameraIDs);
 
       // Frigate only supports querying for a single severity, so we generate
       // multiple queries and combine the results.
@@ -642,32 +778,12 @@ export class FrigateCameraManagerEngine
         .filter((severity) => severity !== 'low')
         .map((severity) => (!!severity ? FRIGATE_SEVERITY_MAP[severity] : undefined))
         .map((frigateSeverity) =>
-          // TEMPORARY: call `fetchMediaBeyondCursor` instead.
-          // See: https://github.com/dermotduffy/advanced-camera-card/issues/2971
-          fetchReviewsBeyondCursor(query, (limit) =>
-            getReviews(hass, {
-              instance_id: instanceID,
-              cameras: Array.from(
-                this._getFrigateCameraNamesForCameraIDs(store, cameraIDs),
-              ),
-              ...(query.what && { labels: Array.from(query.what) }),
-              ...(query.where && { zones: Array.from(query.where) }),
-              ...(range.end && { before: getNativeBefore(range.end) }),
-              after: Math.max(
-                range.start ? getNativeAfter(range.start) : 0,
-                // Frigate deliberately substitutes the last 24 hours for a
-                // missing or zero `after`, so an unbounded query sends the
-                // earliest non-zero time:
-                //
-                // See: https://github.com/blakeblackshear/frigate/discussions/24968
-                1,
-              ),
-
-              ...(limit && { limit }),
-              severity: frigateSeverity,
-              ...(query.reviewed !== undefined && { reviewed: query.reviewed }),
-              ...getNativeSort(query),
-            }),
+          fetchFilteredMediaBeyondCursor(
+            query,
+            (pageQuery) =>
+              fetchReviewPage(instanceID, cameraIDs, pageQuery, frigateSeverity),
+            (fetched) =>
+              this._getShownReviews(hass, instanceID, query, fetched, excludedSubLabels),
           ),
         );
 
@@ -951,7 +1067,7 @@ export class FrigateCameraManagerEngine
         cameraID,
         queryableCamera,
         event,
-        event.sub_label ? this._splitSubLabels(event.sub_label) : undefined,
+        event.sub_label ? splitSubLabels(event.sub_label) : undefined,
       );
       if (media) {
         output.push(media);
@@ -1000,6 +1116,13 @@ export class FrigateCameraManagerEngine
       return null;
     }
 
+    // The sub labels the reviews were filtered with, by Frigate camera.
+    const excludedSubLabels = this._getExcludedSubLabels(
+      store,
+      this._buildInstanceToCameraIDMapFromQuery(store, query.cameraIDs).get(
+        results.instanceID,
+      ) ?? new Set(),
+    );
     const output: ViewMedia[] = [];
     for (const review of results.reviews) {
       const cameraID = this._getCameraIDMatch(
@@ -1021,6 +1144,7 @@ export class FrigateCameraManagerEngine
           review,
           queryableCamera,
           hass.config.time_zone,
+          excludedSubLabels.get(review.camera),
         ),
       );
     }
@@ -1107,16 +1231,6 @@ export class FrigateCameraManagerEngine
     return identity && !isBirdseye(identity.cameraName) ? identity : null;
   }
 
-  private _splitSubLabels(input: string): string[] {
-    // A note on Frigate sub_labels: As of Frigate v0.12 sub_labels is a string
-    // (not an array) per event, but may contain comma-separated values (e.g.
-    // double-take (https://github.com/jakowenko/double-take) identifying two
-    // people in the same photo). When we search for multiple sub_labels, the
-    // integration will comma-join them together, then the Frigate backend will
-    // do the magic to match exactly or against a comma-separated part.
-    return input.split(',').map((s) => s.trim());
-  }
-
   public async getMediaMetadata(
     hass: HomeAssistant,
     store: CameraManagerReadOnlyConfigStore,
@@ -1162,7 +1276,7 @@ export class FrigateCameraManagerEngine
           days.add(entry.day);
         }
         if (entry.sub_label) {
-          this._splitSubLabels(entry.sub_label).forEach(tags.add, tags);
+          splitSubLabels(entry.sub_label).forEach(tags.add, tags);
         }
       }
       return { what, where, days, tags };
