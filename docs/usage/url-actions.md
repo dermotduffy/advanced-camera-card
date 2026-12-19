@@ -32,11 +32,11 @@ To send an action to a specific named Advanced Camera Card:
 > [!NOTE]
 > For backwards compatibility, the card will also respond to `frigate-card-action` as a query-parameter with the same syntax.
 
-| Parameter | Description                                                                                                                                           |
-| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ACTION`  | One of the supported Advanced Camera Card custom actions. See [Supported Actions](#supported-actions).                                                |
-| `CARD_ID` | When specified only cards that have a [`card_id`](../configuration/README.md) parameter will act.                                                     |
-| `VALUE`   | A value for actions that accept one: required by `camera_select`; optional for `substream_on` (interpreted as the `stream` to engage; omit to cycle). |
+| Parameter | Description                                                                                                                                                                                                                                               |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ACTION`  | One of the supported Advanced Camera Card custom actions. See [Supported Actions](#supported-actions).                                                                                                                                                    |
+| `CARD_ID` | When specified only cards that have a [`card_id`](../configuration/README.md) parameter will act.                                                                                                                                                         |
+| `VALUE`   | A value for actions that accept one: required by `camera_select`; optional for `substream_on` (interpreted as the `stream` to engage; omit to cycle) and for `recording` (a time to open the recordings at, see [below](#opening-a-recording-at-a-time)). |
 
 > [!TIP]
 > Both `.` and `:` may be used as the delimiter. If you use `:` some
@@ -74,7 +74,7 @@ Only a subset of all [actions](../configuration/actions/README.md) are supported
 | `mute`, `unmute`                       | :heavy_multiplication_x: |                                                                                                                                  |
 | `play`, `pause`                        | :heavy_multiplication_x: |                                                                                                                                  |
 | `ptz`                                  | :heavy_multiplication_x: | Please [request](https://github.com/dermotduffy/advanced-camera-card/issues) if you need this.                                   |
-| `recording`                            | :white_check_mark:       |                                                                                                                                  |
+| `recording`                            | :white_check_mark:       | Accepts an optional time, see [below](#opening-a-recording-at-a-time).                                                           |
 | `recordings`                           | :white_check_mark:       |                                                                                                                                  |
 | `review`                               | :white_check_mark:       |                                                                                                                                  |
 | `reviews`                              | :white_check_mark:       |                                                                                                                                  |
@@ -84,6 +84,25 @@ Only a subset of all [actions](../configuration/actions/README.md) are supported
 | `snapshots`                            | :white_check_mark:       |                                                                                                                                  |
 | `substream_off`                        | :white_check_mark:       | The `camera` field is not exposed via URL; the selected camera is used. Use the action config directly to target another camera. |
 | `substream_on`                         | :white_check_mark:       | Pass the substream camera ID as the URL value to engage it directly; omit the value to cycle.                                    |
+
+## Opening a recording at a time
+
+Give `recording` a time to open the recordings at that moment, as a click on
+the timeline does: the recording that covers the time is selected and seeked
+to. Add `camera_select` to open a given camera's recordings; without it, the
+recordings of all cameras are searched.
+
+```text
+[PATH_TO_YOUR_HA_DASHBOARD]?advanced-camera-card-action.camera_select=camera.office&advanced-camera-card-action.recording=2026-12-18T16:39:00Z
+```
+
+The time is anything JavaScript's `Date` reads, such as ISO 8601 with a time
+zone offset (`2026-12-18T16:39:00+00:00`, URL-encoded as
+`2026-12-18T16:39:00%2B00:00`) or with `Z` for UTC. Without an offset it is the
+browser's local time. In a Home Assistant template, `now().isoformat()` or
+`as_datetime(...).isoformat()` give such a time, e.g. for a notification that
+opens the moment of a detection. A time that cannot be read is ignored (with a
+console warning) and the `recording` view opens as usual.
 
 ## Examples
 
