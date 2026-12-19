@@ -78,6 +78,7 @@
         "camera_name": "Nom de la caméra Frigate (détecté automatiquement par l'entité)",
         "client_id": "ID client Frigate (Si plus d'un serveur Frigate)",
         "editor_label": "Options de Frigate",
+        "exclude_sub_labels": "Sous-étiquettes Frigate à exclure",
         "labels": "Étiquettes de Frigate/filtres d'objets",
         "url": "URL du serveur Frigate",
         "zones": "Zones Frigate"

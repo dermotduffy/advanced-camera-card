@@ -124,11 +124,27 @@ export const getRecordingID = (
   );
 };
 
+export const splitSubLabels = (input: string): string[] => {
+  // A note on Frigate sub_labels: As of Frigate v0.12 sub_labels is a string
+  // (not an array) per event, but may contain comma-separated values (e.g.
+  // double-take (https://github.com/jakowenko/double-take) identifying two
+  // people in the same photo). When we search for multiple sub_labels, the
+  // integration will comma-join them together, then the Frigate backend will
+  // do the magic to match exactly or against a comma-separated part.
+  return input.split(',').map((s) => s.trim());
+};
+
 /**
  * Given a review generate a title.
  * @param review The Frigate review item.
+ * @param excludedSubLabels Sub labels to leave out: a review lists the sub
+ * labels of all its objects, excluded ones included (and sub labels cleared
+ * while it was in progress).
  */
-export const getReviewTitle = (review: FrigateReview): string => {
+export const getReviewTitle = (
+  review: FrigateReview,
+  excludedSubLabels?: Set<string>,
+): string => {
   // Frigate flags Frigate+ verified detections by suffixing the object label
   // with `-verified`. The user-meaningful identification (e.g. species) lives
   // in `sub_labels` instead, so strip the suffix and surface sub_labels as a
@@ -138,9 +154,11 @@ export const getReviewTitle = (review: FrigateReview): string => {
         .map((o) => prettifyTitle(o.replace(/-verified$/, '')))
         .join(', ')
     : '';
-  const subLabels = review.data.sub_labels?.length
-    ? review.data.sub_labels.map((s) => prettifyTitle(s)).join(', ')
-    : '';
+  const subLabels = (review.data.sub_labels ?? [])
+    .flatMap(splitSubLabels)
+    .filter((s) => !excludedSubLabels?.has(s))
+    .map((s) => prettifyTitle(s))
+    .join(', ');
 
   if (objects && subLabels) {
     return `${objects}: ${subLabels}`;

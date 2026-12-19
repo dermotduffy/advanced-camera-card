@@ -41,10 +41,10 @@ export class FrigateEventViewMedia extends ViewMedia implements EventViewMedia {
     event: FrigateEvent,
     contentID: string,
     thumbnail: string,
-    // See 'A note on Frigate sub_labels' in engine-frigate.ts for more
+    // See 'A note on Frigate sub_labels' in util.ts for more
     // details about why sub-labels are treated specially. By taking in
     // subLabels as an array here, we can keep a single place that splits
-    // sublabels (`_splitSubLabels` in engine-frigate.ts).
+    // sublabels (`splitSubLabels` in util.ts).
     subLabels?: string[],
   ) {
     super(mediaType, { cameraID });
@@ -165,12 +165,14 @@ export class FrigateReviewViewMedia extends ViewMedia implements ReviewViewMedia
     contentID: string,
     thumbnail: string | null,
     playbackStartTime: Date,
+    excludedSubLabels?: Set<string>,
   ) {
     super(ViewMediaType.Review, { cameraID });
     this._review = review;
     this._contentID = contentID;
     this._thumbnail = thumbnail;
-    this._title = this._review.data.metadata?.title ?? getReviewTitle(review);
+    this._title =
+      this._review.data.metadata?.title ?? getReviewTitle(review, excludedSubLabels);
     this._playbackStartTime = playbackStartTime;
   }
 
@@ -280,6 +282,7 @@ export class FrigateViewMediaFactory {
     review: FrigateReview,
     identity: FrigateIdentity,
     timeZone: string,
+    excludedSubLabels?: Set<string>,
   ): FrigateReviewViewMedia {
     return new FrigateReviewViewMedia(
       cameraID,
@@ -287,6 +290,7 @@ export class FrigateViewMediaFactory {
       getReviewMediaContentID(identity.clientID, identity.cameraName, review, timeZone),
       getReviewThumbnailURL(identity.clientID, review),
       getReviewPlaybackStartTime(review, timeZone),
+      excludedSubLabels,
     );
   }
 }

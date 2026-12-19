@@ -289,6 +289,7 @@ export const cameraConfigSchema = z
         camera_name: z.string().optional(),
         labels: z.string().array().optional(),
         zones: z.string().array().optional(),
+        exclude_sub_labels: z.string().array().optional(),
       })
       .default(cameraConfigDefault.frigate),
     motioneye: z
