@@ -300,6 +300,11 @@
             "none": "None",
             "right": "Right drawer"
           },
+          "order": "Order",
+          "orders": {
+            "newest-first": "Newest first",
+            "oldest-first": "Oldest first"
+          },
           "show_download_control": "Show download control",
           "show_favorite_control": "Show favorite control",
           "show_info_control": "Show info control",

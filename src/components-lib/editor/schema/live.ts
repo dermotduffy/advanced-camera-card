@@ -124,7 +124,7 @@ const getControlsSchema = (): HAFormExpandableSchema => ({
     },
     getCallSchema(),
     getNextPreviousSchema({ allowIcons: true, allowCall: true }),
-    getThumbnailsSchema({ includeMode: true }),
+    getThumbnailsSchema({ includeCarouselFields: true }),
     getMiniTimelineSchema(),
     getPTZSchema({ includeAutoMode: true }),
   ],

@@ -162,6 +162,11 @@
             "none": "Sense miniatures",
             "right": "Miniatures en un calaix a la dreta"
           },
+          "order": "Ordre",
+          "orders": {
+            "newest-first": "Més recents primer",
+            "oldest-first": "Més antigues primer"
+          },
           "show_download_control": "Mostra el control de descàrrega a les miniatures",
           "show_favorite_control": "Mostra el control preferit a les miniatures",
           "show_timeline_control": "Mostra el control de la línia de temps a les miniatures",

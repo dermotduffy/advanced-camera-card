@@ -31,7 +31,7 @@ const getControlsSchema = (): HAFormExpandableSchema => ({
       selector: { boolean: {} },
     },
     getNextPreviousSchema({ allowThumbnails: true }),
-    getThumbnailsSchema({ includeMode: true }),
+    getThumbnailsSchema({ includeCarouselFields: true }),
     getMiniTimelineSchema(),
     getPTZSchema({ includeAutoMode: false }),
   ],

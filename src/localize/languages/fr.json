@@ -211,6 +211,11 @@
             "none": "Aucune vignette",
             "right": "Vignettes dans un menu à droite"
           },
+          "order": "Ordre",
+          "orders": {
+            "newest-first": "Plus récentes d'abord",
+            "oldest-first": "Plus anciennes d'abord"
+          },
           "show_download_control": "Afficher le contrôle de téléchargement sur les vignettes",
           "show_favorite_control": "Afficher le contrôle favori sur les vignettes",
           "show_timeline_control": "Afficher le contrôle de la chronologie sur les vignettes",
