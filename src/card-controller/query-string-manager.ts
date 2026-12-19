@@ -1,3 +1,5 @@
+import { add, sub } from 'date-fns';
+
 import type { ViewActionConfig } from '../config/schema/actions/custom/view';
 import type { AdvancedCameraCardCustomActionConfig } from '../config/schema/actions/types';
 import {
@@ -7,9 +9,20 @@ import {
   createSubstreamOnAction,
   createViewAction,
 } from '../utils/action.js';
+import { UnifiedQueryBuilder } from '../view/unified-query-builder';
 import type { CardQueryStringAPI } from './types';
+import { MergeContextViewModifier } from './view/modifiers/merge-context';
 import { SubstreamViewModifier } from './view/modifiers/substream';
 import type { ViewParametersUserSpecified } from './view/types.js';
+
+interface QueryStringAction {
+  action: AdvancedCameraCardCustomActionConfig;
+  time?: Date;
+}
+
+// The recordings around the requested moment that a `recording=<time>` action
+// fetches, so that the viewer can step to the media either side of it.
+const RECORDING_TIME_WINDOW_HOURS = 1;
 
 interface QueryStringViewIntent {
   view?: ViewParametersUserSpecified & {
@@ -20,6 +33,9 @@ interface QueryStringViewIntent {
     //   - `string`:    `substream_on=X` -- engage stream X.
     //   - `null`:      `substream_off` -- explicitly clear the override.
     stream?: string | null;
+
+    // The moment to open a `recording` view at (`recording=<time>`).
+    time?: Date;
   };
   other?: AdvancedCameraCardCustomActionConfig[];
 }
@@ -59,6 +75,17 @@ export class QueryStringManager {
               ),
             ]
           : undefined;
+      if (intent.view.time && intent.view.view === 'recording') {
+        if (
+          await this._executeRecordingAtTime(
+            intent.view.time,
+            intent.view.camera ?? undefined,
+            modifiers,
+          )
+        ) {
+          return;
+        }
+      }
       if (intent.view.default) {
         await this._api.getViewManager().setViewDefaultWithNewQuery({
           params: {
@@ -78,6 +105,47 @@ export class QueryStringManager {
     }
   }
 
+  /**
+   * Open the recordings around a moment, with the recording at that moment
+   * selected and seeked to (as a click on the timeline does). Returns false when
+   * there is no recordings query to run, e.g. no camera supports recordings.
+   */
+  private async _executeRecordingAtTime(
+    time: Date,
+    cameraID?: string,
+    modifiers?: SubstreamViewModifier[],
+  ): Promise<boolean> {
+    const query = new UnifiedQueryBuilder(
+      this._api.getCameraManager(),
+      this._api.getFoldersManager(),
+    ).buildCameraMediaQuery('recordings', {
+      ...(cameraID && { cameraID }),
+      start: sub(time, { hours: RECORDING_TIME_WINDOW_HOURS }),
+      end: add(time, { hours: RECORDING_TIME_WINDOW_HOURS }),
+    });
+    if (!query) {
+      return false;
+    }
+
+    await this._api.getViewManager().setViewByParametersWithExistingQuery({
+      params: {
+        view: 'recording',
+        query,
+        ...(cameraID && { camera: cameraID }),
+      },
+      queryExecutorOptions: {
+        selectResult: {
+          time: { time, ...(cameraID && { favorCameraID: cameraID }) },
+        },
+      },
+      modifiers: [
+        ...(modifiers ?? []),
+        new MergeContextViewModifier({ mediaViewer: { seek: time } }),
+      ],
+    });
+    return true;
+  }
+
   private async _executeNonViewRelated(intent: QueryStringViewIntent): Promise<void> {
     if (intent.other) {
       await this._api.getActionsManager().executeActions({ actions: intent.other });
@@ -86,13 +154,15 @@ export class QueryStringManager {
 
   private _calculateIntent(): QueryStringViewIntent {
     const result: QueryStringViewIntent = {};
-    for (const action of this._getActions()) {
+    for (const { action, time } of this._getActions()) {
       if (this._isViewAction(action)) {
         (result.view ??= {}).view = action.advanced_camera_card_action;
         (result.view ??= {}).default = undefined;
+        (result.view ??= {}).time = time;
       } else if (action.advanced_camera_card_action === 'default') {
         (result.view ??= {}).default = true;
         (result.view ??= {}).view = undefined;
+        (result.view ??= {}).time = undefined;
       } else if (action.advanced_camera_card_action === 'camera_select') {
         (result.view ??= {}).camera = action.camera;
       } else if (
@@ -109,9 +179,9 @@ export class QueryStringManager {
     return result;
   }
 
-  private _getActions(): AdvancedCameraCardCustomActionConfig[] {
+  private _getActions(): QueryStringAction[] {
     const params = new URLSearchParams(window.location.search);
-    const actions: AdvancedCameraCardCustomActionConfig[] = [];
+    const actions: QueryStringAction[] = [];
     const configuredCardID = this._api.getConfigManager().getConfig()?.card_id;
     const actionRE = new RegExp(
       /^(advanced-camera-card|frigate-card)-action([.:](?<cardID>\w+))?[.:](?<action>\w+)/,
@@ -130,6 +200,7 @@ export class QueryStringManager {
       }
 
       let action: AdvancedCameraCardCustomActionConfig | null = null;
+      let time: Date | null = null;
       switch (actionName) {
         case 'camera_select':
           if (value) {
@@ -161,7 +232,6 @@ export class QueryStringManager {
         case 'image':
         case 'live':
         case 'media':
-        case 'recording':
         case 'recordings':
         case 'review':
         case 'reviews':
@@ -170,16 +240,34 @@ export class QueryStringManager {
         case 'timeline':
           action = createViewAction(actionName, { cardID });
           break;
+        case 'recording':
+          action = createViewAction(actionName, { cardID });
+          time = this._parseTime(value);
+          break;
         default:
           console.warn(
             `Advanced Camera Card received unknown card action in query string: ${actionName}`,
           );
       }
       if (action) {
-        actions.push(action);
+        actions.push({ action, ...(time && { time }) });
       }
     }
     return actions;
+  }
+
+  private _parseTime(value: string): Date | null {
+    if (!value) {
+      return null;
+    }
+    const time = new Date(value);
+    if (isNaN(time.getTime())) {
+      console.warn(
+        `Advanced Camera Card received an invalid time in query string: ${value}`,
+      );
+      return null;
+    }
+    return time;
   }
 
   private _isViewAction = (
