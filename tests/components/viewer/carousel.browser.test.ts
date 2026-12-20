@@ -7,7 +7,11 @@ import {
   createTestFrigateEvent,
   EVENT_TIME_NEWER,
   EVENT_TIME_OLDER,
+  FRIGATE_CLIENT_ID,
+  getTestFrigateCameraName,
   mountCardWithFrigate,
+  mountCardWithUnreachableCamera,
+  UNREACHABLE_CAMERA_ENTITY,
 } from '../../browser/fake-frigate';
 import { CLIP_FIXTURE_FILENAME, createFixtureURL } from '../../browser/fixtures';
 import type { MountedCard } from '../../browser/mounted-card';
@@ -313,6 +317,50 @@ describe('AdvancedCameraCardViewerCarousel', () => {
 
     await clickElement(snapshot);
 
+    await waitForMediaViewerMedia(card, 'clip.webm?event=newer');
+  });
+
+  it("should not play the clip of another camera when the query for a snapshot's clip fails", async () => {
+    const eventsCommand = 'frigate/events/get';
+    const { card, hass } = await mountCardWithUnreachableCamera(
+      {
+        ...CONFIG_THUMBNAILS_BELOW,
+
+        // Disable automatic retries, so that only the test retries the query.
+        view: { default: 'snapshots', issues: { retry_seconds: 0 } },
+        status_bar: { style: 'outside' },
+      },
+      { events: EVENTS },
+    );
+    await waitForThumbnails(card, EVENTS.length);
+    await clickThumbnail(card, 0);
+    const snapshot = await card.waitForSelector('advanced-camera-card-image-player');
+
+    // Fail queries for the snapshot's camera, and return a clip for the other camera.
+    const answer = hass.getCommandHandler(eventsCommand);
+    assert(answer);
+
+    hass.registerCommand(eventsCommand, async (message) => {
+      if (message['instance_id'] === FRIGATE_CLIENT_ID) {
+        throw new Error('Frigate refused the query');
+      }
+      return JSON.stringify([
+        createTestFrigateEvent('cabin', EVENT_TIME_NEWER + 60, {
+          camera: getTestFrigateCameraName(UNREACHABLE_CAMERA_ENTITY),
+        }),
+      ]);
+    });
+
+    await clickElement(snapshot);
+    await card.waitForRender(
+      () => (deepQuery(card.card, 'advanced-camera-card-viewer[empty]') ? true : null),
+      'the viewer without media',
+    );
+    await card.clickControl('Media query failed');
+    expect(getMediaViewerMediaURLs(card.card)).toEqual([]);
+
+    hass.registerCommand(eventsCommand, answer);
+    await card.clickControl('Retry');
     await waitForMediaViewerMedia(card, 'clip.webm?event=newer');
   });
 

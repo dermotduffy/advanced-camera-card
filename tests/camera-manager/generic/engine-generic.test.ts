@@ -62,39 +62,6 @@ describe('GenericCameraManagerEngine', () => {
     );
   });
 
-  it('should generate default event query', () => {
-    const engine = createEngine();
-    expect(
-      engine.generateDefaultEventQuery(
-        createStore([{ cameraID: 'camera-1', engine: engine }]),
-        new Set(['camera-1']),
-        {},
-      ),
-    ).toBeNull();
-  });
-
-  it('should generate default recording query', () => {
-    const engine = createEngine();
-    expect(
-      engine.generateDefaultRecordingQuery(
-        createStore([{ cameraID: 'camera-1', engine: engine }]),
-        new Set(['camera-1']),
-        {},
-      ),
-    ).toBeNull();
-  });
-
-  it('should generate default recording segments query', () => {
-    const engine = createEngine();
-    expect(
-      engine.generateDefaultRecordingSegmentsQuery(
-        createStore([{ cameraID: 'camera-1', engine: engine }]),
-        new Set(['camera-1']),
-        {},
-      ),
-    ).toBeNull();
-  });
-
   it('should get events', async () => {
     const engine = createEngine();
     expect(
@@ -107,7 +74,7 @@ describe('GenericCameraManagerEngine', () => {
           cameraIDs: new Set(['camera-1']),
         },
       ),
-    ).toBeNull();
+    ).toEqual({ results: null, failures: [] });
   });
 
   it('should get recordings', async () => {
@@ -122,7 +89,7 @@ describe('GenericCameraManagerEngine', () => {
           cameraIDs: new Set(['camera-1']),
         },
       ),
-    ).toBeNull();
+    ).toEqual({ results: null, failures: [] });
   });
 
   it('should get recording segments', async () => {
@@ -138,18 +105,7 @@ describe('GenericCameraManagerEngine', () => {
           end: new Date(),
         },
       ),
-    ).toBeNull();
-  });
-
-  it('should generate default review query', () => {
-    const engine = createEngine();
-    expect(
-      engine.generateDefaultReviewQuery(
-        createStore([{ cameraID: 'camera-1', engine: engine }]),
-        new Set(['camera-1']),
-        {},
-      ),
-    ).toBeNull();
+    ).toEqual({ results: null, failures: [] });
   });
 
   it('should get reviews', async () => {
@@ -164,7 +120,7 @@ describe('GenericCameraManagerEngine', () => {
           cameraIDs: new Set(['camera-1']),
         },
       ),
-    ).toBeNull();
+    ).toEqual({ results: null, failures: [] });
   });
 
   it('should generate media from events', async () => {
@@ -287,7 +243,7 @@ describe('GenericCameraManagerEngine', () => {
         createStore([{ cameraID: 'camera-1', engine: engine }]),
         { type: QueryType.MediaMetadata, cameraIDs: new Set(['camera-1']) },
       ),
-    ).toBeNull();
+    ).toEqual({ results: null, failures: [] });
   });
 
   describe('should get camera metadata', () => {

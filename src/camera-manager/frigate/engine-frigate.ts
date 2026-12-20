@@ -1,5 +1,5 @@
 import { add, fromUnixTime } from 'date-fns';
-import { isEqual, throttle, uniqWith } from 'lodash-es';
+import { throttle } from 'lodash-es';
 
 import type { HASSManagerReadonlyInterface } from '../../card-controller/hass/types';
 import type { CameraConfig } from '../../config/schema/cameras';
@@ -8,13 +8,16 @@ import { getEntityTitle } from '../../ha/get-entity-title';
 import type { EntityRegistryManager } from '../../ha/registry/entity/types';
 import type { HomeAssistant } from '../../ha/types';
 import {
+  catchRequestFailure,
   getItemsBeyondCursor,
   getTimeRangeBeyondCursor,
   hasUnsupportedFilters,
+  mergeRequestOutcomes,
   QuerySource,
   sortByKeyWithLimit,
   type Limited,
   type LimitedDataQuery,
+  type QueryOutcome,
   type SortKey,
 } from '../../query-source.js';
 import type { Endpoint } from '../../types';
@@ -52,14 +55,11 @@ import {
   type EventQuery,
   type EventQueryResults,
   type EventQueryResultsMap,
+  type MediaMetadata,
   type MediaMetadataQuery,
   type MediaMetadataQueryResults,
   type MediaMetadataQueryResultsMap,
   type MediaQuery,
-  type PartialEventQuery,
-  type PartialRecordingQuery,
-  type PartialRecordingSegmentsQuery,
-  type PartialReviewQuery,
   type QueryResults,
   type QueryReturnType,
   type RecordingQuery,
@@ -69,8 +69,10 @@ import {
   type RecordingSegmentsQuery,
   type RecordingSegmentsQueryResultsMap,
   type ReviewQuery,
+  type ReviewQueryResults,
   type ReviewQueryResultsMap,
 } from '../types';
+import { mergeMediaMetadata } from '../utils/media-metadata';
 import { FrigateCamera, isBirdseye, isFrigateCamera } from './camera';
 import { FrigateViewMediaFactory } from './media';
 import { FrigateViewMediaClassifier } from './media-classifier';
@@ -322,131 +324,6 @@ export class FrigateCameraManagerEngine
     return null;
   }
 
-  public generateDefaultEventQuery(
-    store: CameraManagerReadOnlyConfigStore,
-    cameraIDs: Set<string>,
-    query?: PartialEventQuery,
-  ): EventQuery[] | null {
-    return this._generateBatchableQuery(store, cameraIDs, {
-      type: QueryType.Event,
-      ...query,
-    });
-  }
-
-  public generateDefaultRecordingQuery(
-    _store: CameraManagerReadOnlyConfigStore,
-    cameraIDs: Set<string>,
-    query?: PartialRecordingQuery,
-  ): RecordingQuery[] {
-    return [
-      {
-        source: QuerySource.Camera,
-        type: QueryType.Recording,
-        cameraIDs: cameraIDs,
-        ...query,
-      },
-    ];
-  }
-
-  public generateDefaultRecordingSegmentsQuery(
-    _store: CameraManagerReadOnlyConfigStore,
-    cameraIDs: Set<string>,
-    query: PartialRecordingSegmentsQuery,
-  ): RecordingSegmentsQuery[] | null {
-    if (!query.start || !query.end) {
-      return null;
-    }
-    return [
-      {
-        type: QueryType.RecordingSegments,
-        cameraIDs: cameraIDs,
-        start: query.start,
-        end: query.end,
-        ...query,
-      },
-    ];
-  }
-
-  public generateDefaultReviewQuery(
-    store: CameraManagerReadOnlyConfigStore,
-    cameraIDs: Set<string>,
-    query?: PartialReviewQuery,
-  ): ReviewQuery[] | null {
-    return this._generateBatchableQuery(store, cameraIDs, {
-      type: QueryType.Review,
-      ...query,
-    });
-  }
-
-  /**
-   * Helper to generate batchable queries for events and reviews.
-   * If all cameras have identical zones/labels config, creates a single batch query.
-   * Otherwise fans out to per-camera queries.
-   */
-  private _generateBatchableQuery(
-    store: CameraManagerReadOnlyConfigStore,
-    cameraIDs: Set<string>,
-    query: PartialEventQuery & { type: QueryType.Event },
-  ): EventQuery[] | null;
-  private _generateBatchableQuery(
-    store: CameraManagerReadOnlyConfigStore,
-    cameraIDs: Set<string>,
-    query: PartialReviewQuery & { type: QueryType.Review },
-  ): ReviewQuery[] | null;
-  private _generateBatchableQuery(
-    store: CameraManagerReadOnlyConfigStore,
-    cameraIDs: Set<string>,
-    query: (PartialEventQuery | PartialReviewQuery) & {
-      type: QueryType.Event | QueryType.Review;
-    },
-  ): (EventQuery | ReviewQuery)[] | null {
-    const relevantCameraConfigs = [...store.getCameraConfigs(cameraIDs)];
-
-    // If all cameras specify exactly the same zones or labels (incl. none), we
-    // can use a single batch query which will be better performance wise,
-    // otherwise we must fan out to multiple queries in order to precisely match
-    // the user's intent.
-    const uniqueZoneArrays = uniqWith(
-      relevantCameraConfigs.map((config) => config?.frigate.zones),
-      isEqual,
-    );
-    const uniqueLabelArrays = uniqWith(
-      relevantCameraConfigs.map((config) => config?.frigate.labels),
-      isEqual,
-    );
-
-    if (uniqueZoneArrays.length === 1 && uniqueLabelArrays.length === 1) {
-      return [
-        {
-          source: QuerySource.Camera,
-          ...query,
-          cameraIDs: cameraIDs,
-          ...(uniqueLabelArrays[0] && { what: new Set(uniqueLabelArrays[0]) }),
-          ...(uniqueZoneArrays[0] && { where: new Set(uniqueZoneArrays[0]) }),
-        },
-      ];
-    }
-
-    const output: (EventQuery | ReviewQuery)[] = [];
-    for (const cameraID of cameraIDs) {
-      const cameraConfig = store.getCameraConfig(cameraID);
-      if (cameraConfig) {
-        output.push({
-          source: QuerySource.Camera,
-          ...query,
-          cameraIDs: new Set([cameraID]),
-          ...(cameraConfig.frigate.labels && {
-            what: new Set(cameraConfig.frigate.labels),
-          }),
-          ...(cameraConfig.frigate.zones && {
-            where: new Set(cameraConfig.frigate.zones),
-          }),
-        });
-      }
-    }
-    return output.length ? output : null;
-  }
-
   // Return every cached payload with the given id; there can be several, since
   // each query parses its own returned data from Frigate. The cache holds
   // results of every query type, so `select` returns the payloads within a
@@ -545,7 +422,7 @@ export class FrigateCameraManagerEngine
     store: CameraManagerReadOnlyConfigStore,
     query: Limited<EventQuery>,
     engineOptions?: EngineOptions,
-  ): Promise<EventQueryResultsMap | null> {
+  ): Promise<QueryOutcome<EventQueryResultsMap | null>> {
     if (
       hasUnsupportedFilters(query, {
         favorite: true,
@@ -554,24 +431,25 @@ export class FrigateCameraManagerEngine
         where: true,
       })
     ) {
-      return null;
+      return { results: null, failures: [] };
     }
 
     const range = getTimeRangeBeyondCursor(query);
     if (!range) {
-      return null;
+      return { results: null, failures: [] };
     }
-
-    const output: EventQueryResultsMap = new Map();
 
     const processInstanceQuery = async (
       instanceID: string,
-      cameraIDs?: Set<string>,
-    ): Promise<void> => {
-      /* v8 ignore next: defensive guard, instances.get() always returns
-         a value when iterating instances.keys() -- @preserve */
-      if (!cameraIDs?.size) {
-        return;
+      cameraIDs: Set<string>,
+    ): Promise<[EventQuery, EventQueryResults] | null> => {
+      /* v8 ignore next: defensive guard, _buildInstanceToCameraIDMapFromQuery()
+         never returns an instance without cameras -- @preserve */
+      if (!cameraIDs.size) {
+        // The Frigate integration returns the media of every camera when it
+        // receives an empty list of cameras. To avoid that, the engine sends no
+        // request for an empty list.
+        return null;
       }
       const instanceQuery = { ...query, cameraIDs: cameraIDs };
       const cachedResult =
@@ -579,8 +457,7 @@ export class FrigateCameraManagerEngine
           ? this._requestCache.get(instanceQuery)
           : null;
       if (cachedResult) {
-        output.set(instanceQuery, cachedResult as EventQueryResults);
-        return;
+        return [instanceQuery, cachedResult as EventQueryResults];
       }
 
       const nativeQuery: NativeFrigateEventQuery = {
@@ -611,7 +488,7 @@ export class FrigateCameraManagerEngine
       };
 
       this._requestCache.set(instanceQuery, { ...result, cached: true }, result.expiry);
-      output.set(instanceQuery, result);
+      return [instanceQuery, result];
     };
 
     // Frigate allows multiple cameras to be searched for events in a single
@@ -619,12 +496,14 @@ export class FrigateCameraManagerEngine
     // query once per instance for all cameras in that instance.
     const instances = this._buildInstanceToCameraIDMapFromQuery(store, query.cameraIDs);
 
-    await Promise.all(
-      Array.from(instances.keys()).map((instanceID) =>
-        processInstanceQuery(instanceID, instances.get(instanceID)),
+    const { results, failures } = mergeRequestOutcomes(
+      await allPromises(instances, ([instanceID, cameraIDs]) =>
+        catchRequestFailure(QuerySource.Camera, cameraIDs, () =>
+          processInstanceQuery(instanceID, cameraIDs),
+        ),
       ),
     );
-    return output.size ? output : null;
+    return { results: results.length ? new Map(results) : null, failures };
   }
 
   public async getReviews(
@@ -632,7 +511,7 @@ export class FrigateCameraManagerEngine
     store: CameraManagerReadOnlyConfigStore,
     query: Limited<ReviewQuery>,
     engineOptions?: EngineOptions,
-  ): Promise<ReviewQueryResultsMap | null> {
+  ): Promise<QueryOutcome<ReviewQueryResultsMap | null>> {
     if (
       hasUnsupportedFilters(query, {
         what: true,
@@ -641,24 +520,25 @@ export class FrigateCameraManagerEngine
         severity: true,
       })
     ) {
-      return null;
+      return { results: null, failures: [] };
     }
 
     const range = getTimeRangeBeyondCursor(query);
     if (!range) {
-      return null;
+      return { results: null, failures: [] };
     }
-
-    const output: ReviewQueryResultsMap = new Map();
 
     const processInstanceQuery = async (
       instanceID: string,
-      cameraIDs?: Set<string>,
-    ): Promise<void> => {
-      /* v8 ignore next: defensive guard, instances.get() always returns
-         a value when iterating instances.keys() -- @preserve */
-      if (!cameraIDs?.size) {
-        return;
+      cameraIDs: Set<string>,
+    ): Promise<[ReviewQuery, ReviewQueryResults] | null> => {
+      /* v8 ignore next: defensive guard, _buildInstanceToCameraIDMapFromQuery()
+         never returns an instance without cameras -- @preserve */
+      if (!cameraIDs.size) {
+        // The Frigate integration returns the media of every camera when it
+        // receives an empty list of cameras. To avoid that, the engine sends no
+        // request for an empty list.
+        return null;
       }
       const instanceQuery = { ...query, cameraIDs: cameraIDs };
       const cachedResult =
@@ -666,8 +546,7 @@ export class FrigateCameraManagerEngine
           ? this._requestCache.get(instanceQuery)
           : null;
       if (cachedResult) {
-        output.set(instanceQuery, cachedResult as FrigateReviewQueryResults);
-        return;
+        return [instanceQuery, cachedResult as FrigateReviewQueryResults];
       }
 
       const severities = query.severity?.size ? Array.from(query.severity) : [undefined];
@@ -718,17 +597,19 @@ export class FrigateCameraManagerEngine
       };
 
       this._requestCache.set(instanceQuery, { ...result, cached: true }, result.expiry);
-      output.set(instanceQuery, result);
+      return [instanceQuery, result];
     };
 
     const instances = this._buildInstanceToCameraIDMapFromQuery(store, query.cameraIDs);
 
-    await Promise.all(
-      Array.from(instances.keys()).map((instanceID) =>
-        processInstanceQuery(instanceID, instances.get(instanceID)),
+    const { results, failures } = mergeRequestOutcomes(
+      await allPromises(instances, ([instanceID, cameraIDs]) =>
+        catchRequestFailure(QuerySource.Camera, cameraIDs, () =>
+          processInstanceQuery(instanceID, cameraIDs),
+        ),
       ),
     );
-    return output.size ? output : null;
+    return { results: results.length ? new Map(results) : null, failures };
   }
 
   public async getRecordings(
@@ -736,28 +617,25 @@ export class FrigateCameraManagerEngine
     store: CameraManagerReadOnlyConfigStore,
     query: Limited<RecordingQuery>,
     engineOptions?: EngineOptions,
-  ): Promise<RecordingQueryResultsMap | null> {
+  ): Promise<QueryOutcome<RecordingQueryResultsMap | null>> {
     if (hasUnsupportedFilters(query)) {
-      return null;
+      return { results: null, failures: [] };
     }
-
-    const output: RecordingQueryResultsMap = new Map();
 
     const processQuery = async (
       baseQuery: Limited<RecordingQuery>,
       cameraID: string,
-    ): Promise<void> => {
+    ): Promise<[RecordingQuery, RecordingQueryResults] | null> => {
       const query = { ...baseQuery, cameraIDs: new Set([cameraID]) };
       const cachedResult =
         engineOptions?.allowCached ?? true ? this._requestCache.get(query) : null;
       if (cachedResult) {
-        output.set(query, cachedResult as RecordingQueryResults);
-        return;
+        return [query, cachedResult as RecordingQueryResults];
       }
 
       const queryableCamera = this._getQueryableCamera(store, cameraID);
       if (!queryableCamera) {
-        return;
+        return null;
       }
 
       const recordingSummary = await getRecordingsSummary(hass, queryableCamera);
@@ -823,15 +701,19 @@ export class FrigateCameraManagerEngine
         cached: false,
       };
       this._requestCache.set(query, { ...result, cached: true }, result.expiry);
-      output.set(query, result);
+      return [query, result];
     };
 
     // Frigate recordings can only be queried for a single camera, so fan out
     // the inbound query into multiple outbound queries.
-    await Promise.all(
-      Array.from(query.cameraIDs).map((cameraID) => processQuery(query, cameraID)),
+    const { results, failures } = mergeRequestOutcomes(
+      await allPromises(query.cameraIDs, (cameraID) =>
+        catchRequestFailure(QuerySource.Camera, new Set([cameraID]), () =>
+          processQuery(query, cameraID),
+        ),
+      ),
     );
-    return output.size ? output : null;
+    return { results: results.length ? new Map(results) : null, failures };
   }
 
   public async getRecordingSegments(
@@ -839,17 +721,17 @@ export class FrigateCameraManagerEngine
     store: CameraManagerReadOnlyConfigStore,
     query: RecordingSegmentsQuery,
     engineOptions?: EngineOptions,
-  ): Promise<RecordingSegmentsQueryResultsMap | null> {
-    const output: RecordingSegmentsQueryResultsMap = new Map();
-
+  ): Promise<QueryOutcome<RecordingSegmentsQueryResultsMap | null>> {
     const processQuery = async (
       baseQuery: RecordingSegmentsQuery,
       cameraID: string,
-    ): Promise<void> => {
+    ): Promise<
+      [RecordingSegmentsQuery, FrigateRecordingSegmentsQueryResults] | null
+    > => {
       const query = { ...baseQuery, cameraIDs: new Set([cameraID]) };
       const queryableCamera = this._getQueryableCamera(store, cameraID);
       if (!queryableCamera) {
-        return;
+        return null;
       }
 
       const range: DateRange = { start: query.start, end: query.end };
@@ -866,14 +748,16 @@ export class FrigateCameraManagerEngine
           ? this._recordingSegmentsCache.get(cameraID, range)
           : null;
       if (cachedSegments) {
-        output.set(query, <FrigateRecordingSegmentsQueryResults>{
-          type: QueryResultsType.RecordingSegments,
-          engine: Engine.Frigate,
-          instanceID: queryableCamera.clientID,
-          segments: cachedSegments,
-          cached: true,
-        });
-        return;
+        return [
+          query,
+          {
+            type: QueryResultsType.RecordingSegments,
+            engine: Engine.Frigate,
+            instanceID: queryableCamera.clientID,
+            segments: cachedSegments,
+            cached: true,
+          },
+        ];
       }
 
       const request: NativeFrigateRecordingSegmentsQuery = {
@@ -887,23 +771,30 @@ export class FrigateCameraManagerEngine
 
       this._recordingSegmentsCache.add(cameraID, range, segments);
 
-      output.set(query, <FrigateRecordingSegmentsQueryResults>{
-        type: QueryResultsType.RecordingSegments,
-        engine: Engine.Frigate,
-        instanceID: queryableCamera.clientID,
-        segments: segments,
-        cached: false,
-      });
+      return [
+        query,
+        {
+          type: QueryResultsType.RecordingSegments,
+          engine: Engine.Frigate,
+          instanceID: queryableCamera.clientID,
+          segments: segments,
+          cached: false,
+        },
+      ];
     };
 
     // Frigate recording segments can only be queried for a single camera, so
     // fan out the inbound query into multiple outbound queries.
-    await Promise.all(
-      Array.from(query.cameraIDs).map((cameraID) => processQuery(query, cameraID)),
+    const { results, failures } = mergeRequestOutcomes(
+      await allPromises(query.cameraIDs, (cameraID) =>
+        catchRequestFailure(QuerySource.Camera, new Set([cameraID]), () =>
+          processQuery(query, cameraID),
+        ),
+      ),
     );
 
     runWhenIdleIfSupported(() => this._throttledSegmentGarbageCollector(hass, store));
-    return output.size ? output : null;
+    return { results: results.length ? new Map(results) : null, failures };
   }
 
   private _getCameraIDMatch(
@@ -1105,7 +996,12 @@ export class FrigateCameraManagerEngine
       type: QueryType.RecordingSegments,
     };
 
-    const results = await this.getRecordingSegments(hass, store, query, engineOptions);
+    const { results } = await this.getRecordingSegments(
+      hass,
+      store,
+      query,
+      engineOptions,
+    );
 
     if (results) {
       return this._getSeekTimeInSegments(
@@ -1142,7 +1038,7 @@ export class FrigateCameraManagerEngine
     store: CameraManagerReadOnlyConfigStore,
     query: MediaMetadataQuery,
     engineOptions?: EngineOptions,
-  ): Promise<MediaMetadataQueryResultsMap | null> {
+  ): Promise<QueryOutcome<MediaMetadataQueryResultsMap | null>> {
     const output: MediaMetadataQueryResultsMap = new Map();
     if ((engineOptions?.allowCached ?? true) && this._requestCache.has(query)) {
       const cachedResult = <MediaMetadataQueryResults | null>(
@@ -1150,21 +1046,21 @@ export class FrigateCameraManagerEngine
       );
       if (cachedResult) {
         output.set(query, cachedResult as MediaMetadataQueryResults);
-        return output;
+        return { results: output, failures: [] };
       }
     }
 
-    const what: Set<string> = new Set();
-    const where: Set<string> = new Set();
-    const days: Set<string> = new Set();
-    const tags: Set<string> = new Set();
-
     const instances = this._buildInstanceToCameraIDMapFromQuery(store, query.cameraIDs);
 
-    const processEventSummary = async (
+    const getEventSummaryMetadata = async (
       instanceID: string,
       cameraIDs: Set<string>,
-    ): Promise<void> => {
+    ): Promise<MediaMetadata> => {
+      const what: Set<string> = new Set();
+      const where: Set<string> = new Set();
+      const days: Set<string> = new Set();
+      const tags: Set<string> = new Set();
+
       const cameraNames = this._getFrigateCameraNamesForCameraIDs(store, cameraIDs);
       for (const entry of await getEventSummary(hass, instanceID)) {
         if (!cameraNames.has(entry.camera)) {
@@ -1185,12 +1081,16 @@ export class FrigateCameraManagerEngine
           this._splitSubLabels(entry.sub_label).forEach(tags.add, tags);
         }
       }
+      return { what, where, days, tags };
     };
 
     const resolveDayHour = createDayHourResolver(hass.config.time_zone);
 
-    const processRecordings = async (cameraIDs: Set<string>): Promise<void> => {
-      const recordings = await this.getRecordings(
+    const getRecordingsMetadata = async (
+      cameraIDs: Set<string>,
+    ): Promise<QueryOutcome<MediaMetadata>> => {
+      const days: Set<string> = new Set();
+      const { results, failures } = await this.getRecordings(
         hass,
         store,
         {
@@ -1200,13 +1100,7 @@ export class FrigateCameraManagerEngine
         },
         engineOptions,
       );
-      /* v8 ignore next 3: the cameras reached here are the queryable ones, which
-         are exactly the cameras getRecordings() produces results for -- @preserve */
-      if (!recordings) {
-        return;
-      }
-
-      for (const result of recordings.values()) {
+      for (const result of results?.values() ?? []) {
         /* v8 ignore next: this engine's getRecordings() always produces
            FrigateRecordingQueryResults -- @preserve */
         if (!FrigateQueryResultsClassifier.isFrigateRecordingQueryResults(result)) {
@@ -1220,33 +1114,36 @@ export class FrigateCameraManagerEngine
           days.add(resolveDayHour(recording.startTime).day);
         }
       }
+      return { results: { days }, failures };
     };
 
-    await allPromises([...instances.entries()], ([instanceID, cameraIDs]) =>
-      (async () => {
-        await Promise.all([
-          processEventSummary(instanceID, cameraIDs),
-          processRecordings(cameraIDs),
-        ]);
-      })(),
+    const { results, failures } = mergeRequestOutcomes(
+      (
+        await allPromises(instances, ([instanceID, cameraIDs]) =>
+          Promise.all([
+            catchRequestFailure(QuerySource.Camera, cameraIDs, () =>
+              getEventSummaryMetadata(instanceID, cameraIDs),
+            ),
+            getRecordingsMetadata(cameraIDs),
+          ]),
+        )
+      ).flat(),
     );
 
     const result: MediaMetadataQueryResults = {
       type: QueryResultsType.MediaMetadata,
       engine: Engine.Frigate,
-      metadata: {
-        ...(what.size && { what: what }),
-        ...(where.size && { where: where }),
-        ...(days.size && { days: days }),
-        ...(tags.size && { tags: tags }),
-      },
+      metadata: mergeMediaMetadata(results),
       expiry: add(new Date(), { seconds: MEDIA_METADATA_REQUEST_CACHE_AGE_SECONDS }),
       cached: false,
     };
 
-    this._requestCache.set(query, { ...result, cached: true }, result.expiry);
+    // Do not cache failures.
+    if (!failures.length) {
+      this._requestCache.set(query, { ...result, cached: true }, result.expiry);
+    }
     output.set(query, result);
-    return output;
+    return { results: output, failures };
   }
 
   /**
@@ -1275,7 +1172,7 @@ export class FrigateCameraManagerEngine
       return `${cameraID}/${day}/${hour}`;
     };
 
-    const results = await this.getRecordings(hass, store, recordingQuery);
+    const { results } = await this.getRecordings(hass, store, recordingQuery);
     if (!results) {
       return;
     }

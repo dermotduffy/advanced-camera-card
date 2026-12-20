@@ -40,7 +40,7 @@ import { rangesOverlap } from '../../utils/date/range';
 import { findBestMediaTimeIndex } from '../../utils/find-best-media-time-index';
 import { fireAdvancedCameraCardEvent } from '../../utils/fire-advanced-camera-card-event';
 import { ViewItemClassifier } from '../../view/item-classifier';
-import { QueryResults } from '../../view/query-results';
+import type { QueryResults } from '../../view/query-results';
 import {
   getTimelinePrefetchWindow,
   getTimelineQueryRange,
@@ -183,29 +183,27 @@ export class TimelineController {
     return UnifiedQueryTransformer.stripTimeRangeAndSpan(query);
   }
 
-  private _hasSameShape(a?: UnifiedQuery | null, b?: UnifiedQuery | null): boolean {
-    if (!a && !b) {
-      return true;
-    }
-    if (!a || !b) {
-      return false;
-    }
-    return a.isEqual(b);
-  }
-
   public setOptions(options: TimelineControllerOptions): void {
-    // Extract the shape (query without time ranges) for comparison.
     const newShape = options.query ? this._getQueryShape(options.query) : null;
+    const showedGroups = this._shouldShowGroups();
 
-    // Rebuild source if config, dependencies, or shape changed.
-    const needsRebuild =
-      !this._source ||
-      this._cameraManagerEpoch?.manager !== options.cameraManagerEpoch?.manager ||
-      this._foldersManager !== (options.foldersManager ?? null) ||
-      !isEqual(this._timelineConfig, options.timelineConfig ?? null) ||
-      !this._hasSameShape(this._source?.shape, newShape);
-
-    if (needsRebuild) {
+    // Keep the source, and the items it holds, when its config and dependencies
+    // are unchanged and it can take the new shape (e.g. a new camera became
+    // ready).
+    if (
+      this._cameraManagerEpoch?.manager === options.cameraManagerEpoch?.manager &&
+      this._foldersManager === (options.foldersManager ?? null) &&
+      isEqual(this._timelineConfig, options.timelineConfig ?? null) &&
+      newShape &&
+      this._source?.extendShape(newShape)
+    ) {
+      if (this._shouldShowGroups() !== showedGroups) {
+        // The controller creates a mini timeline with a single row without
+        // groups, so give it the source's groups once the source has more than
+        // one.
+        this._timeline?.setGroups(this._source.groups);
+      }
+    } else {
       this.destroyTimeline();
 
       if (
@@ -613,8 +611,11 @@ export class TimelineController {
         // - If a folder media was loaded into the timeline from a prior folder
         //   query other than the one stored in the view (e.g. user navigated to
         //   a different folder in the thumbnails carousel).
-        const queryResults = this._buildQueryResultsFromExistingItem(item);
-        if (item && item.query && queryResults) {
+        const queryResults = item.queryResults
+          ?.clone()
+          .resetSelectedResult()
+          .selectResultIfFound((media) => media.getID() === item.id);
+        if (item.query && queryResults?.hasSelectedResult()) {
           this._viewManagerEpoch?.manager.setViewByParameters({
             params: {
               view: 'media',
@@ -642,25 +643,6 @@ export class TimelineController {
     fireAdvancedCameraCardEvent(this._host, `thumbnails:${drawerAction}`);
 
     this._ignoreClick = false;
-  }
-
-  private _buildQueryResultsFromExistingItem(
-    item: AdvancedCameraCardTimelineItem,
-  ): QueryResults | null {
-    const query = item.query;
-    if (!query || !this._source) {
-      return null;
-    }
-    const media = this._source.dataset
-      .get({
-        filter: (timelineItem) => !!timelineItem.query && query === timelineItem.query,
-      })
-      .map((timelineItem) => timelineItem.media)
-      .filter(isTruthy);
-    const selectedIndex = media.findIndex((m) => m.getID() === item.id);
-    return selectedIndex >= 0
-      ? new QueryResults({ results: media, selectedIndex })
-      : null;
   }
 
   /**
@@ -807,8 +789,15 @@ export class TimelineController {
       // (via fetchIfNecessary) may update the timeline contents which causes
       // the visjs timeline to stop dragging/panning operations which is very
       // disruptive to the user.
-      await this._source?.refresh(prefetchedWindow);
-      this._source.addMediaToDataset(view.query, view.queryResults?.getResults());
+
+      // Add the view's media before the refresh, so that the timeline shows it
+      // immediately to avoid a "blanking delay" (e.g. when the user opens media
+      // from a gallery, the media viewer's new mini timeline would otherwise be
+      // blank until the refresh finishes). Add it again afterwards, since the
+      // refresh may update the data.
+      this._source.addMediaToDataset(view.query, view.queryResults);
+      await this._source.refresh(prefetchedWindow);
+      this._source.addMediaToDataset(view.query, view.queryResults);
     }
 
     const currentSelection = this._timeline.getSelection();
@@ -1002,7 +991,7 @@ export class TimelineController {
     }
 
     // Open on the view's window, as the user may have moved the timeline before
-    // the card recreated it (e.g. to add a camera).
+    // the card recreated it.
     const initialWindow =
       this._viewManagerEpoch?.manager.getView()?.context?.timeline?.window ??
       this._getDefaultStartEnd();

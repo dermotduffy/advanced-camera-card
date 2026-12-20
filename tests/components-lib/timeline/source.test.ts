@@ -15,13 +15,9 @@ import { mock } from 'vitest-mock-extended';
 
 import type { CameraManager } from '../../../src/camera-manager/manager';
 import {
-  Engine,
-  QueryResultsType,
   QueryType,
   type EventQuery,
   type RecordingSegment,
-  type RecordingSegmentsQuery,
-  type RecordingSegmentsQueryResults,
   type ReviewQuery,
 } from '../../../src/camera-manager/types';
 import type { FoldersManager } from '../../../src/card-controller/folders/manager';
@@ -34,13 +30,19 @@ import {
   type AdvancedCameraCardTimelineItem,
 } from '../../../src/components-lib/timeline/source';
 import type { ConditionStateManagerReadonlyInterface } from '../../../src/condition-trigger/conditions/types';
-import { QuerySource } from '../../../src/query-source';
+import { QuerySource, type QueryOutcome } from '../../../src/query-source';
 import { convertRangeToCacheFriendlyTimes } from '../../../src/utils/date/range-to-cache-friendly';
-import { ViewMediaType } from '../../../src/view/item';
+import { ViewMediaType, type ViewMedia } from '../../../src/view/item';
+import { QueryResults } from '../../../src/view/query-results';
 import { UnifiedQuery, type QueryNode } from '../../../src/view/unified-query';
 import { createCameraManager, createStore } from '../../camera-manager/test-utils';
 import { createFolder } from '../../test-utils';
-import { TestViewMedia } from '../../view/test-utils';
+import { createPromiseWithResolvers } from '../../utils/test-utils';
+import {
+  createQueryFailure,
+  createQueryOutcome,
+  TestViewMedia,
+} from '../../view/test-utils';
 
 const CAMERA_ID = 'camera-1';
 const TEST_MEDIA_ID = 'TEST_MEDIA_ID';
@@ -78,40 +80,19 @@ const createTestCameraManager = (): CameraManager => {
     title: 'Camera Title',
     icon: { icon: 'mdi:camera' },
   });
-  const eventQuery: EventQuery = {
-    source: QuerySource.Camera,
-    type: QueryType.Event,
-    cameraIDs: new Set([CAMERA_ID]),
-    start: start,
-    end: end,
-  };
-
-  vi.mocked(cameraManager.generateDefaultEventQueries).mockReturnValue([eventQuery]);
-  vi.mocked(cameraManager.executeMediaQueries).mockResolvedValue([testCameraMedia]);
-
-  const recordingSegmentQuery: RecordingSegmentsQuery = {
-    type: QueryType.RecordingSegments,
-    cameraIDs: new Set([CAMERA_ID]),
-    start,
-    end,
-  };
-  vi.mocked(cameraManager.generateDefaultRecordingSegmentsQueries).mockReturnValue([
-    recordingSegmentQuery,
-  ]);
-
-  const recordingSegment: RecordingSegment = {
-    start_time: 1695307866,
-    end_time: 1695307875,
-    id: RECORDING_SEGMENT_ID,
-  };
-  const recordingSegmentsQueryResults: RecordingSegmentsQueryResults = {
-    type: QueryResultsType.RecordingSegments,
-    engine: Engine.Generic,
-    segments: [recordingSegment],
-  };
+  vi.mocked(cameraManager.executeMediaQueries).mockResolvedValue(
+    createQueryOutcome([testCameraMedia]),
+  );
 
   vi.mocked(cameraManager.getRecordingSegments).mockResolvedValue(
-    new Map([[recordingSegmentQuery, recordingSegmentsQueryResults]]),
+    createQueryOutcome(
+      new Map([
+        [
+          CAMERA_ID,
+          [{ start_time: 1695307866, end_time: 1695307875, id: RECORDING_SEGMENT_ID }],
+        ],
+      ]),
+    ),
   );
   return cameraManager;
 };
@@ -185,10 +166,12 @@ describe('TimelineDataSource', () => {
       expect(source.groups.get('camera/camera-1')).toEqual({
         content: 'Camera Title',
         id: 'camera/camera-1',
+        order: 0,
       });
       expect(source.groups.get('camera/camera-2')).toEqual({
         content: 'Camera Title',
         id: 'camera/camera-2',
+        order: 1,
       });
     });
 
@@ -205,6 +188,7 @@ describe('TimelineDataSource', () => {
       expect(source.groups.get('folder/folder-1')).toEqual({
         content: 'Folder Title',
         id: 'folder/folder-1',
+        order: 0,
       });
     });
 
@@ -223,6 +207,7 @@ describe('TimelineDataSource', () => {
       expect(source.groups.get('camera/camera-1')).toEqual({
         content: 'camera-1',
         id: 'camera/camera-1',
+        order: 0,
       });
     });
 
@@ -245,6 +230,7 @@ describe('TimelineDataSource', () => {
       expect(source.groups.get('folder/folder-1')).toEqual({
         content: 'folder/folder-1',
         id: 'folder/folder-1',
+        order: 0,
       });
     });
   });
@@ -268,7 +254,8 @@ describe('TimelineDataSource', () => {
         cameraEventsQuery,
         true,
       );
-      source.addMediaToDataset(cameraEventsQuery, [media]);
+      const queryResults = new QueryResults({ results: [media] });
+      source.addMediaToDataset(cameraEventsQuery, queryResults);
 
       expect(source.dataset.length).toBe(1);
       expect(source.dataset.get(id)).toEqual({
@@ -280,6 +267,7 @@ describe('TimelineDataSource', () => {
         content: '',
         type: 'range',
         query: cameraEventsQuery,
+        queryResults,
       });
     });
 
@@ -303,7 +291,7 @@ describe('TimelineDataSource', () => {
         reviewQuery,
         false,
       );
-      source.addMediaToDataset(reviewQuery, [media]);
+      source.addMediaToDataset(reviewQuery, new QueryResults({ results: [media] }));
 
       expect(source.dataset.length).toBe(1);
       expect(source.dataset.get(id)).toEqual({
@@ -315,6 +303,7 @@ describe('TimelineDataSource', () => {
         content: '',
         type: 'range',
         query: reviewQuery,
+        queryResults: expect.any(QueryResults),
         severity: 'high',
       });
     });
@@ -339,7 +328,7 @@ describe('TimelineDataSource', () => {
         reviewQuery,
         false,
       );
-      source.addMediaToDataset(reviewQuery, [media]);
+      source.addMediaToDataset(reviewQuery, new QueryResults({ results: [media] }));
 
       expect(source.dataset.length).toBe(1);
       expect(source.dataset.get(id)).toEqual({
@@ -351,6 +340,7 @@ describe('TimelineDataSource', () => {
         content: '',
         type: 'range',
         query: reviewQuery,
+        queryResults: expect.any(QueryResults),
         severity: undefined,
       });
     });
@@ -376,7 +366,7 @@ describe('TimelineDataSource', () => {
         folderQuery,
         true,
       );
-      source.addMediaToDataset(folderQuery, [media]);
+      source.addMediaToDataset(folderQuery, new QueryResults({ results: [media] }));
 
       expect(source.dataset.length).toBe(1);
       expect(source.dataset.get(id)).toEqual({
@@ -388,6 +378,7 @@ describe('TimelineDataSource', () => {
         content: '',
         type: 'range',
         query: folderQuery,
+        queryResults: expect.any(QueryResults),
       });
     });
 
@@ -400,11 +391,16 @@ describe('TimelineDataSource', () => {
         true,
       );
 
-      source.addMediaToDataset(cameraEventsQuery, [
-        new TestViewMedia({
-          mediaType: ViewMediaType.Recording,
+      source.addMediaToDataset(
+        cameraEventsQuery,
+        new QueryResults({
+          results: [
+            new TestViewMedia({
+              mediaType: ViewMediaType.Recording,
+            }),
+          ],
         }),
-      ]);
+      );
 
       expect(source.dataset.length).toBe(0);
     });
@@ -432,13 +428,18 @@ describe('TimelineDataSource', () => {
         true,
       );
 
-      source.addMediaToDataset(cameraEventsQuery, [
-        new TestViewMedia({
-          cameraID: null,
-          folder: null,
-          mediaType: ViewMediaType.Snapshot,
+      source.addMediaToDataset(
+        cameraEventsQuery,
+        new QueryResults({
+          results: [
+            new TestViewMedia({
+              cameraID: null,
+              folder: null,
+              mediaType: ViewMediaType.Snapshot,
+            }),
+          ],
         }),
-      ]);
+      );
 
       expect(source.dataset.length).toBe(0);
     });
@@ -477,6 +478,7 @@ describe('TimelineDataSource', () => {
             media: testCameraMedia,
             type: 'range',
             query: expect.any(UnifiedQuery),
+            queryResults: expect.any(QueryResults),
             group: 'camera/camera-1',
           });
         });
@@ -506,6 +508,35 @@ describe('TimelineDataSource', () => {
           expect(consoleSpy).toHaveBeenCalledWith('Error fetching events');
         });
 
+        it('should show the events of other cameras and not cache the window when a camera fails', async () => {
+          const consoleSpy = vi.spyOn(global.console, 'warn').mockReturnValue(undefined);
+          const cameraManager = createTestCameraManager();
+          vi.mocked(cameraManager.executeMediaQueries).mockResolvedValueOnce(
+            createQueryOutcome(
+              [testCameraMedia],
+              [createQueryFailure('camera-2', { error: new Error('camera failed') })],
+            ),
+          );
+          const source = createSource(
+            cameraManager,
+            mock<FoldersManager>(),
+            mock<ConditionStateManagerReadonlyInterface>(),
+            cameraEventsQuery,
+            false,
+          );
+
+          await source.refresh(window);
+          expect(source.dataset.length).toBe(1);
+          expect(consoleSpy).toHaveBeenCalledWith('camera failed');
+
+          await source.refresh(window);
+          expect(cameraManager.executeMediaQueries).toHaveBeenCalledTimes(2);
+
+          // The second fetch had no failures, so the data source caches the window.
+          await source.refresh(window);
+          expect(cameraManager.executeMediaQueries).toHaveBeenCalledTimes(2);
+        });
+
         it('should not refresh events when window is cached', async () => {
           const cameraManager = createTestCameraManager();
           const source = createSource(
@@ -533,7 +564,9 @@ describe('TimelineDataSource', () => {
             folder,
             path: [{}],
           });
-          vi.mocked(foldersManager.expandFolder).mockResolvedValue([testFolderMedia]);
+          vi.mocked(foldersManager.expandFolder).mockResolvedValue(
+            createQueryOutcome([testFolderMedia]),
+          );
 
           const source = createSource(
             mock<CameraManager>(),
@@ -562,6 +595,7 @@ describe('TimelineDataSource', () => {
             type: 'range',
             group: 'folder/folder-1',
             query: expect.any(UnifiedQuery),
+            queryResults: expect.any(QueryResults),
           });
         });
 
@@ -581,7 +615,9 @@ describe('TimelineDataSource', () => {
               folder,
               path: [{}],
             });
-            vi.mocked(foldersManager.expandFolder).mockResolvedValue([testFolderMedia]);
+            vi.mocked(foldersManager.expandFolder).mockResolvedValue(
+              createQueryOutcome([testFolderMedia]),
+            );
 
             const source = createSource(
               mock<CameraManager>(),
@@ -607,7 +643,9 @@ describe('TimelineDataSource', () => {
               folder,
               path: [{}],
             });
-            vi.mocked(foldersManager.expandFolder).mockResolvedValue([testFolderMedia]);
+            vi.mocked(foldersManager.expandFolder).mockResolvedValue(
+              createQueryOutcome([testFolderMedia]),
+            );
 
             const source = createSource(
               mock<CameraManager>(),
@@ -636,16 +674,6 @@ describe('TimelineDataSource', () => {
 
       it('should refresh reviews successfully', async () => {
         const cameraManager = createTestCameraManager();
-        const cameraReviewQuery: ReviewQuery = {
-          source: QuerySource.Camera,
-          type: QueryType.Review,
-          cameraIDs: new Set([CAMERA_ID]),
-          start,
-          end,
-        };
-        vi.mocked(cameraManager.generateDefaultReviewQueries).mockReturnValue([
-          cameraReviewQuery,
-        ]);
 
         const source = createSource(
           cameraManager,
@@ -663,16 +691,6 @@ describe('TimelineDataSource', () => {
 
       it('should not refresh reviews when window is cached', async () => {
         const cameraManager = createTestCameraManager();
-        const cameraReviewQuery: ReviewQuery = {
-          source: QuerySource.Camera,
-          type: QueryType.Review,
-          cameraIDs: new Set([CAMERA_ID]),
-          start,
-          end,
-        };
-        vi.mocked(cameraManager.generateDefaultReviewQueries).mockReturnValue([
-          cameraReviewQuery,
-        ]);
 
         const source = createSource(
           cameraManager,
@@ -690,7 +708,6 @@ describe('TimelineDataSource', () => {
 
       it('should not refresh reviews without review queries', async () => {
         const cameraManager = createTestCameraManager();
-        vi.mocked(cameraManager.generateDefaultReviewQueries).mockReturnValue(null);
 
         const source = createSource(
           cameraManager,
@@ -715,8 +732,9 @@ describe('TimelineDataSource', () => {
       };
 
       it('should refresh recordings successfully', async () => {
+        const cameraManager = createTestCameraManager();
         const source = createSource(
-          createTestCameraManager(),
+          cameraManager,
           mock<FoldersManager>(),
           mock<ConditionStateManagerReadonlyInterface>(),
           cameraEventsQuery,
@@ -724,6 +742,11 @@ describe('TimelineDataSource', () => {
         );
 
         await source.refresh(window);
+
+        expect(cameraManager.getRecordingSegments).toHaveBeenCalledWith(
+          cameraEventsQuery.getAllCameraIDs(),
+          convertRangeToCacheFriendlyTimes(window),
+        );
 
         // 1 event and 1 recording == 2 total items.
         expect(source.dataset.length).toBe(2);
@@ -761,6 +784,40 @@ describe('TimelineDataSource', () => {
         expect(getRecordings(source.dataset).length).toBe(0);
 
         expect(consoleSpy).toHaveBeenCalledWith('Error fetching recordings');
+      });
+
+      it('should show the recordings of other cameras and not cache the window when a camera fails', async () => {
+        const consoleSpy = vi.spyOn(global.console, 'warn').mockReturnValue(undefined);
+        const cameraManager = createTestCameraManager();
+        const { results } = await cameraManager.getRecordingSegments(
+          new Set([CAMERA_ID]),
+          { start, end },
+        );
+        vi.mocked(cameraManager.getRecordingSegments)
+          .mockClear()
+          .mockResolvedValueOnce(
+            createQueryOutcome(results, [
+              createQueryFailure('camera-2', { error: new Error('camera failed') }),
+            ]),
+          );
+        const source = createSource(
+          cameraManager,
+          mock<FoldersManager>(),
+          mock<ConditionStateManagerReadonlyInterface>(),
+          cameraEventsQuery,
+          true,
+        );
+
+        await source.refresh(window);
+        expect(getRecordings(source.dataset).length).toBe(1);
+        expect(consoleSpy).toHaveBeenCalledWith('camera failed');
+
+        await source.refresh(window);
+        expect(cameraManager.getRecordingSegments).toHaveBeenCalledTimes(2);
+
+        // The second fetch had no failures, so the data source caches the window.
+        await source.refresh(window);
+        expect(cameraManager.getRecordingSegments).toHaveBeenCalledTimes(2);
       });
 
       it('should not refresh recordings when window is cached', async () => {
@@ -828,12 +885,11 @@ describe('TimelineDataSource', () => {
         expect(source.dataset.get(EXPECTED_RECORDING_ID)).toBeNull();
       });
 
-      it('should not refresh recordings without recording queries', async () => {
+      it('should not cache the window when no camera returns results', async () => {
         const cameraManager = createTestCameraManager();
-        vi.mocked(cameraManager.generateDefaultRecordingSegmentsQueries).mockReturnValue(
-          null,
+        vi.mocked(cameraManager.getRecordingSegments).mockResolvedValueOnce(
+          createQueryOutcome(new Map()),
         );
-
         const source = createSource(
           cameraManager,
           mock<FoldersManager>(),
@@ -843,43 +899,35 @@ describe('TimelineDataSource', () => {
         );
 
         await source.refresh(window);
-
         expect(getRecordings(source.dataset).length).toBe(0);
-        expect(cameraManager.getRecordingSegments).toHaveBeenCalledTimes(0);
+
+        await source.refresh(window);
+        expect(getRecordings(source.dataset).length).toBe(1);
       });
 
       it('should compress recording segments', async () => {
         const cameraManager = createTestCameraManager();
 
-        const recordingSegmentQuery: RecordingSegmentsQuery = {
-          type: QueryType.RecordingSegments,
-          cameraIDs: new Set([CAMERA_ID]),
-          start: new Date('2025-09-21T19:31:06Z'),
-          end: new Date('2025-09-21T19:31:15Z'),
-        };
-
-        const recordingSegmentsQueryResults: RecordingSegmentsQueryResults = {
-          type: QueryResultsType.RecordingSegments,
-          engine: Engine.Generic,
-          segments: [
-            {
-              start_time: 1695307866,
-              end_time: 1695307875,
-              id: RECORDING_SEGMENT_ID,
-            },
-            {
-              start_time: 1695307875,
-              end_time: 1695307885,
-              id: `${RECORDING_SEGMENT_ID}-2`,
-            },
-          ],
-        };
-
         vi.mocked(cameraManager.getRecordingSegments).mockResolvedValue(
-          new Map([
-            [recordingSegmentQuery, recordingSegmentsQueryResults],
-            [{ ...recordingSegmentQuery }, recordingSegmentsQueryResults],
-          ]),
+          createQueryOutcome(
+            new Map([
+              [
+                CAMERA_ID,
+                [
+                  {
+                    start_time: 1695307866,
+                    end_time: 1695307875,
+                    id: RECORDING_SEGMENT_ID,
+                  },
+                  {
+                    start_time: 1695307875,
+                    end_time: 1695307885,
+                    id: `${RECORDING_SEGMENT_ID}-2`,
+                  },
+                ],
+              ],
+            ]),
+          ),
         );
 
         const source = createSource(
@@ -908,32 +956,26 @@ describe('TimelineDataSource', () => {
       it('should compress recording segments without an end', async () => {
         const cameraManager = createTestCameraManager();
 
-        const recordingSegmentQuery: RecordingSegmentsQuery = {
-          type: QueryType.RecordingSegments,
-          cameraIDs: new Set([CAMERA_ID]),
-          start: new Date('2025-09-21T19:31:06Z'),
-          end: new Date('2025-09-21T19:31:15Z'),
-        };
-
-        const recordingSegmentsQueryResults: RecordingSegmentsQueryResults = {
-          type: QueryResultsType.RecordingSegments,
-          engine: Engine.Generic,
-          segments: [
-            {
-              start_time: 1695307866,
-              end_time: 1695307876,
-              id: RECORDING_SEGMENT_ID,
-            },
-            {
-              start_time: 1695307875,
-              end_time: 1695307885,
-              id: `${RECORDING_SEGMENT_ID}-2`,
-            },
-          ],
-        };
-
         vi.mocked(cameraManager.getRecordingSegments).mockResolvedValue(
-          new Map([[recordingSegmentQuery, recordingSegmentsQueryResults]]),
+          createQueryOutcome(
+            new Map([
+              [
+                CAMERA_ID,
+                [
+                  {
+                    start_time: 1695307866,
+                    end_time: 1695307876,
+                    id: RECORDING_SEGMENT_ID,
+                  },
+                  {
+                    start_time: 1695307875,
+                    end_time: 1695307885,
+                    id: `${RECORDING_SEGMENT_ID}-2`,
+                  },
+                ],
+              ],
+            ]),
+          ),
         );
 
         const source = createSource(
@@ -974,47 +1016,18 @@ describe('TimelineDataSource', () => {
         const cameraManager = createTestCameraManager();
 
         vi.mocked(cameraManager.getRecordingSegments).mockResolvedValue(
-          new Map([
-            [
-              {
-                type: QueryType.RecordingSegments,
-                cameraIDs: new Set(['camera-1']),
-                start: new Date('2025-09-21T19:31:06Z'),
-                end: new Date('2025-09-21T19:31:15Z'),
-              },
-              {
-                type: QueryResultsType.RecordingSegments,
-                engine: Engine.Generic,
-                segments: [
-                  {
-                    start_time: 1695307866,
-                    end_time: 1695307875,
-                    id: 'segment-1',
-                  },
-                ],
-              },
-            ],
-
-            [
-              {
-                type: QueryType.RecordingSegments,
-                cameraIDs: new Set(['camera-2']),
-                start: new Date('2025-09-21T19:31:06Z'),
-                end: new Date('2025-09-21T19:31:15Z'),
-              },
-              {
-                type: QueryResultsType.RecordingSegments,
-                engine: Engine.Generic,
-                segments: [
-                  {
-                    start_time: 1695307866,
-                    end_time: 1695307875,
-                    id: 'segment-2',
-                  },
-                ],
-              },
-            ],
-          ]),
+          createQueryOutcome(
+            new Map([
+              [
+                'camera-1',
+                [{ start_time: 1695307866, end_time: 1695307875, id: 'segment-1' }],
+              ],
+              [
+                'camera-2',
+                [{ start_time: 1695307866, end_time: 1695307875, id: 'segment-2' }],
+              ],
+            ]),
+          ),
         );
 
         const source = createSource(
@@ -1081,6 +1094,7 @@ describe('TimelineDataSource', () => {
         content: '',
         type: 'range' as const,
         query: cameraEventsQuery,
+        queryResults: new QueryResults(),
       };
       source.dataset.add(item);
 
@@ -1090,19 +1104,98 @@ describe('TimelineDataSource', () => {
     });
   });
 
-  describe('shape getter', () => {
-    it('should return the shape query', () => {
-      const source = createSource(
-        createTestCameraManager(),
+  describe('should handle a new shape', () => {
+    const window: TimelineWindow = { start, end };
+    const widerReviewQuery = new UnifiedQuery({
+      nodes: [{ ...reviewQueryNode, cameraIDs: new Set(['camera-0', 'camera-1']) }],
+    });
+
+    const createReviewSource = (cameraManager: CameraManager): TimelineDataSource =>
+      createSource(
+        cameraManager,
         mock<FoldersManager>(),
         mock<ConditionStateManagerReadonlyInterface>(),
-        cameraEventsQuery,
-        true,
+        reviewQuery,
       );
 
-      const shape = source.shape;
+    const getGroupIDsInOrder = (source: TimelineDataSource): unknown[] =>
+      source.groups.getIds({ order: 'order' });
 
-      expect(shape).toBe(cameraEventsQuery);
+    it('should add a group for another camera in the order of the new shape', () => {
+      const source = createReviewSource(createTestCameraManager());
+
+      expect(source.extendShape(widerReviewQuery)).toBe(true);
+
+      expect(getGroupIDsInOrder(source)).toEqual(['camera/camera-0', 'camera/camera-1']);
+    });
+
+    it('should keep the items in the dataset', async () => {
+      const source = createReviewSource(createTestCameraManager());
+      await source.refresh(window);
+
+      source.extendShape(widerReviewQuery);
+
+      expect(new Set(source.dataset.getIds())).toEqual(
+        new Set([TEST_MEDIA_ID, EXPECTED_RECORDING_ID]),
+      );
+    });
+
+    it('should refuse a shape that asks for other media', () => {
+      const source = createReviewSource(createTestCameraManager());
+
+      expect(source.extendShape(cameraEventsQuery)).toBe(false);
+
+      expect(getGroupIDsInOrder(source)).toEqual(['camera/camera-1']);
+    });
+
+    it('should fetch a cached window again for the new shape', async () => {
+      const cameraManager = createTestCameraManager();
+      const source = createReviewSource(cameraManager);
+      await source.refresh(window);
+
+      source.extendShape(widerReviewQuery);
+      await source.refresh(window);
+
+      expect(cameraManager.executeMediaQueries).toHaveBeenCalledTimes(2);
+      expect(cameraManager.getRecordingSegments).toHaveBeenLastCalledWith(
+        new Set(['camera-0', 'camera-1']),
+        convertRangeToCacheFriendlyTimes(window),
+      );
+      expect(cameraManager.getRecordingSegments).toHaveBeenCalledTimes(2);
+    });
+
+    it('should not fetch a cached window again for an equal shape', async () => {
+      const cameraManager = createTestCameraManager();
+      const source = createReviewSource(cameraManager);
+      await source.refresh(window);
+
+      expect(source.extendShape(reviewQuery.clone())).toBe(true);
+      await source.refresh(window);
+
+      expect(cameraManager.executeMediaQueries).toHaveBeenCalledTimes(1);
+      expect(cameraManager.getRecordingSegments).toHaveBeenCalledTimes(1);
+    });
+
+    it('should not cache the window of a refresh that began before the shape changed', async () => {
+      const cameraManager = createTestCameraManager();
+      const media = createPromiseWithResolvers<QueryOutcome<ViewMedia[]>>();
+      const segments =
+        createPromiseWithResolvers<QueryOutcome<Map<string, RecordingSegment[]>>>();
+      vi.mocked(cameraManager.executeMediaQueries).mockReturnValueOnce(media.promise);
+      vi.mocked(cameraManager.getRecordingSegments).mockReturnValueOnce(
+        segments.promise,
+      );
+      const source = createReviewSource(cameraManager);
+      const refreshed = source.refresh(window);
+
+      source.extendShape(widerReviewQuery);
+      media.resolve(createQueryOutcome([testCameraMedia]));
+      segments.resolve(createQueryOutcome(new Map([[CAMERA_ID, []]])));
+      await refreshed;
+      await source.refresh(window);
+
+      expect(cameraManager.executeMediaQueries).toHaveBeenCalledTimes(2);
+      expect(cameraManager.getRecordingSegments).toHaveBeenCalledTimes(2);
     });
   });
 
@@ -1193,7 +1286,9 @@ describe('TimelineDataSource', () => {
 
     it('should set hasClip for clips media type', async () => {
       const cameraManager = createTestCameraManager();
-      vi.mocked(cameraManager.executeMediaQueries).mockResolvedValue([]);
+      vi.mocked(cameraManager.executeMediaQueries).mockResolvedValue(
+        createQueryOutcome([]),
+      );
 
       const queryNode: EventQuery = {
         source: QuerySource.Camera,
@@ -1225,7 +1320,9 @@ describe('TimelineDataSource', () => {
 
     it('should set hasSnapshot for snapshots media type', async () => {
       const cameraManager = createTestCameraManager();
-      vi.mocked(cameraManager.executeMediaQueries).mockResolvedValue([]);
+      vi.mocked(cameraManager.executeMediaQueries).mockResolvedValue(
+        createQueryOutcome([]),
+      );
 
       const queryNode: EventQuery = {
         source: QuerySource.Camera,

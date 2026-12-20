@@ -5,7 +5,7 @@ import type { CameraConfig } from '../../config/schema/cameras';
 import { getEntityTitle } from '../../ha/get-entity-title';
 import type { EntityRegistryManager } from '../../ha/registry/entity/types';
 import type { HomeAssistant } from '../../ha/types';
-import type { Limited } from '../../query-source';
+import type { Limited, QueryOutcome } from '../../query-source';
 import type { Endpoint } from '../../types';
 import type { ViewMedia } from '../../view/item';
 import type { ViewItemCapabilities } from '../../view/types';
@@ -23,10 +23,6 @@ import {
   type EventQueryResultsMap,
   type MediaMetadataQuery,
   type MediaMetadataQueryResultsMap,
-  type PartialEventQuery,
-  type PartialRecordingQuery,
-  type PartialRecordingSegmentsQuery,
-  type PartialReviewQuery,
   type QueryReturnType,
   type QueryType,
   type RecordingQuery,
@@ -78,37 +74,13 @@ export class GenericCameraManagerEngine implements CameraManagerEngine {
     return {};
   }
 
-  public generateDefaultEventQuery(
-    _store: CameraManagerReadOnlyConfigStore,
-    _cameraIDs: Set<string>,
-    _query: PartialEventQuery,
-  ): EventQuery[] | null {
-    return null;
-  }
-
-  public generateDefaultRecordingQuery(
-    _store: CameraManagerReadOnlyConfigStore,
-    _cameraIDs: Set<string>,
-    _query: PartialRecordingQuery,
-  ): RecordingQuery[] | null {
-    return null;
-  }
-
-  public generateDefaultRecordingSegmentsQuery(
-    _store: CameraManagerReadOnlyConfigStore,
-    _cameraIDs: Set<string>,
-    _query: PartialRecordingSegmentsQuery,
-  ): RecordingSegmentsQuery[] | null {
-    return null;
-  }
-
   public async getEvents(
     _hass: HomeAssistant,
     _store: CameraManagerReadOnlyConfigStore,
     _query: Limited<EventQuery>,
     _engineOptions?: EngineOptions,
-  ): Promise<EventQueryResultsMap | null> {
-    return null;
+  ): Promise<QueryOutcome<EventQueryResultsMap | null>> {
+    return { results: null, failures: [] };
   }
 
   public async getRecordings(
@@ -116,8 +88,8 @@ export class GenericCameraManagerEngine implements CameraManagerEngine {
     _store: CameraManagerReadOnlyConfigStore,
     _query: Limited<RecordingQuery>,
     _engineOptions?: EngineOptions,
-  ): Promise<RecordingQueryResultsMap | null> {
-    return null;
+  ): Promise<QueryOutcome<RecordingQueryResultsMap | null>> {
+    return { results: null, failures: [] };
   }
 
   public async getRecordingSegments(
@@ -125,16 +97,8 @@ export class GenericCameraManagerEngine implements CameraManagerEngine {
     _store: CameraManagerReadOnlyConfigStore,
     _query: RecordingSegmentsQuery,
     _engineOptions?: EngineOptions,
-  ): Promise<RecordingSegmentsQueryResultsMap | null> {
-    return null;
-  }
-
-  public generateDefaultReviewQuery(
-    _store: CameraManagerReadOnlyConfigStore,
-    _cameraIDs: Set<string>,
-    _query?: PartialReviewQuery,
-  ): ReviewQuery[] | null {
-    return null;
+  ): Promise<QueryOutcome<RecordingSegmentsQueryResultsMap | null>> {
+    return { results: null, failures: [] };
   }
 
   public async getReviews(
@@ -142,8 +106,8 @@ export class GenericCameraManagerEngine implements CameraManagerEngine {
     _store: CameraManagerReadOnlyConfigStore,
     _query: Limited<ReviewQuery>,
     _engineOptions?: EngineOptions,
-  ): Promise<ReviewQueryResultsMap | null> {
-    return null;
+  ): Promise<QueryOutcome<ReviewQueryResultsMap | null>> {
+    return { results: null, failures: [] };
   }
 
   public generateMediaFromEvents(
@@ -218,8 +182,8 @@ export class GenericCameraManagerEngine implements CameraManagerEngine {
     _store: CameraManagerReadOnlyConfigStore,
     _query: MediaMetadataQuery,
     _engineOptions?: EngineOptions,
-  ): Promise<MediaMetadataQueryResultsMap | null> {
-    return null;
+  ): Promise<QueryOutcome<MediaMetadataQueryResultsMap | null>> {
+    return { results: null, failures: [] };
   }
 
   public getCameraMetadata(

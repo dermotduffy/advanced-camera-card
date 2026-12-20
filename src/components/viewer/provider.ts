@@ -34,6 +34,7 @@ import type { ViewerConfig } from '../../config/schema/viewer.js';
 import { canonicalizeHAURL } from '../../ha/canonical-url.js';
 import { isHARelativeURL } from '../../ha/is-ha-relative-url.js';
 import type { HomeAssistant } from '../../ha/types.js';
+import { getFailedIDs, QuerySource } from '../../query-source.js';
 
 import '../../patches/ha-hls-player.js';
 
@@ -158,6 +159,14 @@ export class AdvancedCameraCardViewerProvider extends LitElement implements Medi
       return;
     }
 
+    // The viewer requires an ID to find the matching clip.
+    const mediaID = this.media.getID();
+    if (!mediaID) {
+      return;
+    }
+
+    const cameraID = this.media.getCameraID();
+
     // Convert the query to a clips equivalent.
     const clipQuery = UnifiedQueryTransformer.convertToClips(view.query);
 
@@ -168,9 +177,18 @@ export class AdvancedCameraCardViewerProvider extends LitElement implements Medi
       },
       queryExecutorOptions: {
         selectResult: {
-          id: this.media.getID() ?? undefined,
+          id: mediaID,
         },
-        rejectResults: (results) => !results.hasSelectedResult(),
+        rejectResults: (results) => {
+          if (results.getResults()?.some((item) => item.getID() === mediaID)) {
+            return 'accept';
+          }
+          const failedCameraIDs = getFailedIDs(
+            results.getFailures(),
+            QuerySource.Camera,
+          );
+          return cameraID && failedCameraIDs.has(cameraID) ? 'retry' : 'reject';
+        },
       },
     });
   }

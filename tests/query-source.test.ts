@@ -1,13 +1,96 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
+  catchRequestFailure,
+  getFailedIDs,
   getItemsBeyondCursor,
   getTimeRangeBeyondCursor,
   hasUnsupportedFilters,
+  logQueryFailures,
+  mergeRequestOutcomes,
+  QuerySource,
   sortByKey,
   sortByKeyWithLimit,
   type SortKey,
 } from '../src/query-source';
+
+describe('catchRequestFailure', () => {
+  const ids = new Set(['id-1', 'id-2']);
+
+  it('should return the results of a request that succeeds', async () => {
+    expect(
+      await catchRequestFailure(QuerySource.Camera, ids, async () => 'media'),
+    ).toEqual({ results: 'media', failures: [] });
+  });
+
+  it.each([[QuerySource.Camera], [QuerySource.Folder]])(
+    'should return the failure of a %s request that fails',
+    async (source: QuerySource) => {
+      const error = new Error('request failed');
+
+      expect(
+        await catchRequestFailure(source, ids, async () => {
+          throw error;
+        }),
+      ).toEqual({ results: null, failures: [{ error, source, ids }] });
+    },
+  );
+});
+
+describe('mergeRequestOutcomes', () => {
+  it('should return every result and failure of the requests', () => {
+    const first = {
+      error: new Error(),
+      source: QuerySource.Camera,
+      ids: new Set(['a']),
+    };
+    const second = {
+      error: new Error(),
+      source: QuerySource.Folder,
+      ids: new Set(['b']),
+    };
+
+    expect(
+      mergeRequestOutcomes([
+        { results: 'one', failures: [] },
+        { results: null, failures: [first] },
+        { results: 'two', failures: [second] },
+      ]),
+    ).toEqual({ results: ['one', 'two'], failures: [first, second] });
+  });
+
+  it('should return no results and no failures without requests', () => {
+    expect(mergeRequestOutcomes([])).toEqual({ results: [], failures: [] });
+  });
+});
+
+describe('getFailedIDs', () => {
+  it('should return the IDs of the failures of one source, once each', () => {
+    const failures = [
+      { error: new Error(), source: QuerySource.Camera, ids: new Set(['a', 'b']) },
+      { error: new Error(), source: QuerySource.Camera, ids: new Set(['b']) },
+      { error: new Error(), source: QuerySource.Folder, ids: new Set(['c']) },
+    ];
+
+    expect(getFailedIDs(failures, QuerySource.Camera)).toEqual(new Set(['a', 'b']));
+    expect(getFailedIDs(failures, QuerySource.Folder)).toEqual(new Set(['c']));
+  });
+});
+
+describe('logQueryFailures', () => {
+  it('should log the error of each failure', () => {
+    const consoleSpy = vi.spyOn(console, 'warn').mockReturnValue(undefined);
+
+    logQueryFailures([
+      { error: new Error('first'), source: QuerySource.Camera, ids: new Set(['a']) },
+      { error: new Error('second'), source: QuerySource.Folder, ids: new Set(['b']) },
+    ]);
+
+    expect(consoleSpy).toHaveBeenNthCalledWith(1, 'first');
+    expect(consoleSpy).toHaveBeenNthCalledWith(2, 'second');
+    consoleSpy.mockRestore();
+  });
+});
 
 describe('hasUnsupportedFilters', () => {
   it('should return false for empty query', () => {

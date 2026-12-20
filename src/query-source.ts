@@ -3,6 +3,7 @@ import { orderBy, uniqBy } from 'lodash-es';
 
 import { QUERY_LIMIT_DEFAULT } from './const';
 import type { Severity } from './severity';
+import { errorToConsole, isTruthy } from './utils/basic';
 import type { PartialDateRange } from './utils/date/range';
 
 export enum QuerySource {
@@ -37,6 +38,62 @@ export interface LimitedDataQuery {
 
 // A query as an engine receives it: what, and optionally how much, to fetch.
 export type Limited<T> = T & Partial<LimitedDataQuery>;
+
+// A request that failed, and the cameras or folders it was for.
+export interface QueryFailure {
+  error: unknown;
+  source: QuerySource;
+  ids: ReadonlySet<string>;
+}
+
+// What a query fetched, and the requests that failed. A camera may have both
+// results and failures as its media may take several requests (e.g. events and
+// recordings).
+export interface QueryOutcome<T> {
+  results: T;
+  failures: QueryFailure[];
+}
+
+/**
+ * Run a request for the media of the given cameras or folders. Returns the
+ * failure when the request throws an exception, so that the caller can still
+ * return the media of its other requests.
+ */
+export const catchRequestFailure = async <T>(
+  source: QuerySource,
+  ids: ReadonlySet<string>,
+  request: () => Promise<T>,
+): Promise<QueryOutcome<T | null>> => {
+  try {
+    return { results: await request(), failures: [] };
+  } catch (error) {
+    return { results: null, failures: [{ error, source, ids }] };
+  }
+};
+
+/**
+ * Merge the outcomes of several requests into one that has all of their results
+ * and failures.
+ */
+export const mergeRequestOutcomes = <T>(
+  outcomes: QueryOutcome<T | null>[],
+): QueryOutcome<T[]> => ({
+  results: outcomes.map((outcome) => outcome.results).filter(isTruthy),
+  failures: outcomes.flatMap((outcome) => outcome.failures),
+});
+
+export const getFailedIDs = (
+  failures: QueryFailure[],
+  source: QuerySource,
+): Set<string> =>
+  new Set(
+    failures
+      .filter((failure) => failure.source === source)
+      .flatMap((failure) => [...failure.ids]),
+  );
+
+export const logQueryFailures = (failures: QueryFailure[]): void =>
+  failures.forEach(({ error }) => errorToConsole(error));
 
 /**
  * Filter properties that can be applied to queries.

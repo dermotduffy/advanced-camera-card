@@ -6,18 +6,21 @@ import type { Capabilities } from '../../../src/camera-manager/capabilities';
 import type { CameraManagerStore } from '../../../src/camera-manager/store';
 import type { CardController } from '../../../src/card-controller/controller';
 import type { ViewFactory } from '../../../src/card-controller/view/factory';
+import { AddChunkViewModifier } from '../../../src/card-controller/view/modifiers/add-chunk';
 import { MergeContextViewModifier } from '../../../src/card-controller/view/modifiers/merge-context';
 import { SetQueryViewModifier } from '../../../src/card-controller/view/modifiers/set-query';
 import {
   ViewDeferred,
   ViewIncompatible,
   type QueryExecutorOptions,
+  type RejectionVerdict,
   type ViewModifier,
 } from '../../../src/card-controller/view/types';
 import { ViewManager } from '../../../src/card-controller/view/view-manager';
 import type { ViewQueryExecutor } from '../../../src/card-controller/view/view-query-executor';
 import type { ViewTransitionPolicy } from '../../../src/card-controller/view/view-transition-policy';
 import type { ViewDisplayMode } from '../../../src/config/schema/common/display';
+import type { QueryFailure } from '../../../src/query-source';
 import { ViewMedia, ViewMediaType } from '../../../src/view/item';
 import { QueryResults } from '../../../src/view/query-results';
 import { createLastSpan, UnifiedQuery } from '../../../src/view/unified-query';
@@ -32,6 +35,8 @@ import { createPromiseWithResolvers } from '../../utils/test-utils';
 import {
   createEventQuery,
   createFolderQuery,
+  createQueryFailure,
+  createQueryOutcome,
   createQuerySpan,
   createView,
   TestViewMedia,
@@ -45,6 +50,18 @@ const createInitializedCardAPI = (initialized?: boolean): CardController => {
   );
   return api;
 };
+
+const QUERY_FAILURE = createQueryFailure('camera.garden');
+
+const createResults = (ids: string[], failures?: QueryFailure[]): QueryResults =>
+  new QueryResults({ results: ids.map((id) => new TestViewMedia({ id })), failures });
+
+const createResultsModifiers = (
+  ids: string[],
+  failures?: QueryFailure[],
+): ViewModifier[] => [
+  new SetQueryViewModifier({ queryResults: createResults(ids, failures) }),
+];
 
 describe('should act correctly when view is set', () => {
   it('should set basic view', () => {
@@ -589,12 +606,13 @@ describe('should handle exceptions', () => {
     expect(viewFactory.getViewDefault).toHaveBeenCalledTimes(2);
   });
 
-  it('should handle viewQueryExecutor exceptions in async calls', async () => {
-    const error = new Error();
+  it('should trigger the issue and stop loading when a query fails', async () => {
     const viewFactory = mock<ViewFactory>();
     viewFactory.getViewDefault.mockReturnValue(createView());
     const viewQueryExecutor = mock<ViewQueryExecutor>();
-    viewQueryExecutor.getQueryModifiers.mockRejectedValue(error);
+    viewQueryExecutor.getQueryModifiers.mockResolvedValue(
+      createResultsModifiers([], [QUERY_FAILURE]),
+    );
 
     const api = createInitializedCardAPI();
     const manager = new ViewManager(api, {
@@ -608,14 +626,36 @@ describe('should handle exceptions', () => {
     expect(manager.hasView()).toBeTruthy();
 
     // But an error will also be generated.
-    expect(api.getIssueManager().trigger).toHaveBeenCalledWith(
-      'media_query',
-      expect.objectContaining({ error }),
-    );
+    expect(api.getIssueManager().trigger).toHaveBeenCalledWith('media_query', {
+      failures: [QUERY_FAILURE],
+    });
 
     // The loading flag must be cleared on error -- otherwise gallery/viewer
     // components render "Awaiting media" indefinitely on top of the error
     // notification.
+    expect(manager.getView()?.context?.loading?.query).toBeUndefined();
+  });
+
+  it('should stop loading when a query throws', async () => {
+    const error = new Error('unexpected error');
+    const viewFactory = mock<ViewFactory>();
+    viewFactory.getViewDefault.mockReturnValue(createView());
+    const viewQueryExecutor = mock<ViewQueryExecutor>();
+
+    const manager = new ViewManager(createInitializedCardAPI(), {
+      viewFactory: viewFactory,
+      viewQueryExecutor: viewQueryExecutor,
+    });
+
+    let wasLoadingDuringQuery = false;
+    viewQueryExecutor.getQueryModifiers.mockImplementation(async () => {
+      wasLoadingDuringQuery = manager.getView()?.context?.loading?.query !== undefined;
+      throw error;
+    });
+
+    await expect(manager.setViewDefaultWithNewQuery()).rejects.toBe(error);
+
+    expect(wasLoadingDuringQuery).toBe(true);
     expect(manager.getView()?.context?.loading?.query).toBeUndefined();
   });
 
@@ -630,8 +670,7 @@ describe('should handle exceptions', () => {
     expect(api.getIssueManager().reset).toHaveBeenCalledWith('media_query');
   });
 
-  it('should tolerate the view being reset during a failing async query', async () => {
-    const error = new Error();
+  it('should not trigger the issue when the view is reset while a failing query runs', async () => {
     const viewFactory = mock<ViewFactory>();
     viewFactory.getViewDefault.mockReturnValue(createView());
     const viewQueryExecutor = mock<ViewQueryExecutor>();
@@ -642,21 +681,15 @@ describe('should handle exceptions', () => {
       viewQueryExecutor: viewQueryExecutor,
     });
 
-    // Concurrent reset during the await -- clears `_view` before the rejection
-    // is processed. The error path must not crash on the null view when
-    // attempting to clear the loading flag.
     viewQueryExecutor.getQueryModifiers.mockImplementation(async () => {
       manager.reset();
-      throw error;
+      return createResultsModifiers([], [QUERY_FAILURE]);
     });
 
     await manager.setViewDefaultWithNewQuery();
 
     expect(manager.getView()).toBeNull();
-    expect(api.getIssueManager().trigger).toHaveBeenCalledWith(
-      'media_query',
-      expect.objectContaining({ error }),
-    );
+    expect(api.getIssueManager().trigger).not.toHaveBeenCalled();
   });
 
   it('should reset media_query at the start of a new async query', async () => {
@@ -680,83 +713,30 @@ describe('should handle exceptions', () => {
     await update;
   });
 
-  it('should reset media_query only once a retry succeeds', async () => {
-    const viewFactory = mock<ViewFactory>();
-    viewFactory.getViewByParameters.mockReturnValue(createView());
-    const viewQueryExecutor = mock<ViewQueryExecutor>();
-    const query = createPromiseWithResolvers<ViewModifier[] | null>();
-    viewQueryExecutor.getQueryModifiers.mockReturnValue(query.promise);
+  it.each([
+    ['new' as const, 'setViewByParametersWithNewQuery' as const],
+    ['existing' as const, 'setViewByParametersWithExistingQuery' as const],
+  ])(
+    'should keep the result selection for a retry when the %s query fails',
+    async (_name, setView) => {
+      const viewFactory = mock<ViewFactory>();
+      viewFactory.getViewByParameters.mockReturnValue(createView());
+      const viewQueryExecutor = mock<ViewQueryExecutor>();
+      viewQueryExecutor.getQueryModifiers.mockResolvedValue(
+        createResultsModifiers([], [QUERY_FAILURE]),
+      );
+      const api = createInitializedCardAPI();
+      const manager = new ViewManager(api, { viewFactory, viewQueryExecutor });
+      const selectResult = { id: 'id' };
 
-    const api = createInitializedCardAPI();
-    const manager = new ViewManager(api, { viewFactory, viewQueryExecutor });
+      await manager[setView]({ queryExecutorOptions: { selectResult } });
 
-    const update = manager.setViewWithRetriedQuery({ type: 'existing' });
-    expect(api.getIssueManager().reset).not.toHaveBeenCalledWith('media_query');
-
-    query.resolve(null);
-    await update;
-    expect(api.getIssueManager().reset).toHaveBeenCalledWith('media_query');
-  });
-
-  it('should retry a failed new query as an existing query', async () => {
-    const error = new Error();
-    const viewFactory = mock<ViewFactory>();
-    viewFactory.getViewDefault.mockReturnValue(createView());
-    const viewQueryExecutor = mock<ViewQueryExecutor>();
-    viewQueryExecutor.getQueryModifiers.mockRejectedValue(error);
-
-    const api = createInitializedCardAPI();
-    const manager = new ViewManager(api, { viewFactory, viewQueryExecutor });
-
-    await manager.setViewDefaultWithNewQuery();
-
-    expect(api.getIssueManager().trigger).toHaveBeenCalledWith('media_query', {
-      error,
-      retry: { type: 'existing', queryExecutorOptions: {} },
-    });
-  });
-
-  it('should keep the options of a new query for a retry when it fails', async () => {
-    const error = new Error();
-    const viewFactory = mock<ViewFactory>();
-    viewFactory.getViewByParameters.mockReturnValue(createView());
-    const viewQueryExecutor = mock<ViewQueryExecutor>();
-    viewQueryExecutor.getQueryModifiers.mockRejectedValue(error);
-
-    const api = createInitializedCardAPI();
-    const manager = new ViewManager(api, { viewFactory, viewQueryExecutor });
-    const queryExecutorOptions = { selectResult: { id: 'id' } };
-
-    await manager.setViewByParametersWithNewQuery({ queryExecutorOptions });
-
-    expect(api.getIssueManager().trigger).toHaveBeenCalledWith('media_query', {
-      error,
-      retry: { type: 'existing', queryExecutorOptions },
-    });
-  });
-
-  it('should keep the options of an existing query for a retry when it fails', async () => {
-    const error = new Error();
-    const viewFactory = mock<ViewFactory>();
-    viewFactory.getViewByParameters.mockReturnValue(createView());
-    const viewQueryExecutor = mock<ViewQueryExecutor>();
-    viewQueryExecutor.getQueryModifiers.mockRejectedValue(error);
-
-    const api = createInitializedCardAPI();
-    const manager = new ViewManager(api, { viewFactory, viewQueryExecutor });
-    const query = new UnifiedQuery({ nodes: [createEventQuery('camera.office')] });
-    const queryExecutorOptions = { selectResult: { id: 'id' } };
-
-    await manager.setViewByParametersWithExistingQuery({
-      params: { query },
-      queryExecutorOptions,
-    });
-
-    expect(api.getIssueManager().trigger).toHaveBeenCalledWith('media_query', {
-      error,
-      retry: { type: 'existing', queryExecutorOptions },
-    });
-  });
+      expect(api.getIssueManager().trigger).toHaveBeenCalledWith(
+        'media_query',
+        expect.objectContaining({ selectResult }),
+      );
+    },
+  );
 });
 
 describe('should extend the query', () => {
@@ -848,19 +828,36 @@ describe('should extend the query', () => {
     expect(api.getIssueManager().reset).toHaveBeenCalledWith('media_query');
   });
 
-  it('should trigger the issue when the extension fails', async () => {
+  it('should keep the results and trigger the issue when the extension fails', async () => {
     const { api, manager, viewQueryExecutor, results } = createManagerWithResults();
-    const error = new Error('extension failed');
-    viewQueryExecutor.getExtendedQueryModifiers.mockRejectedValue(error);
+    viewQueryExecutor.getExtendedQueryModifiers.mockResolvedValue([
+      new AddChunkViewModifier(createQueryOutcome([], [QUERY_FAILURE]), 50, 'after'),
+    ]);
 
     await manager.setViewWithExtendedQuery('after');
 
+    expect(manager.getView()?.queryResults?.getResults()).toEqual(results);
     expect(api.getIssueManager().trigger).toHaveBeenCalledWith('media_query', {
-      error,
-      retry: { type: 'extend', direction: 'after' },
+      failures: [QUERY_FAILURE],
     });
     expect(api.getIssueManager().reset).not.toHaveBeenCalledWith('media_query');
-    expect(manager.getView()?.queryResults?.getResults()).toBe(results);
+  });
+
+  it('should keep the issue when the results were already missing media', async () => {
+    const { api, manager, viewQueryExecutor, results } = createManagerWithResults();
+    manager.setViewWithModifiers([
+      new SetQueryViewModifier({
+        queryResults: new QueryResults({ results, failures: [QUERY_FAILURE] }),
+      }),
+    ]);
+    viewQueryExecutor.getExtendedQueryModifiers.mockResolvedValue([
+      new AddChunkViewModifier(createQueryOutcome(createMedia(1)), 50, 'after'),
+    ]);
+
+    await manager.setViewWithExtendedQuery('after');
+
+    expect(manager.getView()?.queryResults?.getResultsCount()).toBe(3);
+    expect(api.getIssueManager().reset).not.toHaveBeenCalledWith('media_query');
   });
 
   describe('when other results replace the extended ones during the fetch', () => {
@@ -902,7 +899,13 @@ describe('should extend the query', () => {
         createManagerWithResults();
       viewQueryExecutor.getExtendedQueryModifiers.mockImplementation(async () => {
         replaceResults(manager, viewFactory);
-        throw new Error('extension failed');
+        return [
+          new AddChunkViewModifier(
+            createQueryOutcome([], [QUERY_FAILURE]),
+            50,
+            'before',
+          ),
+        ];
       });
 
       await manager.setViewWithExtendedQuery('before');
@@ -954,98 +957,212 @@ describe('should extend the query', () => {
 
     it('should trigger the issue when the extension fails', async () => {
       const { api, manager, viewQueryExecutor, results } = createManagerWithResults();
-      const error = new Error('extension failed');
       viewQueryExecutor.getExtendedQueryModifiers.mockImplementation(async () => {
         addToResults(manager, results);
-        throw error;
+        return [
+          new AddChunkViewModifier(
+            createQueryOutcome([], [QUERY_FAILURE]),
+            50,
+            'before',
+          ),
+        ];
       });
 
       await manager.setViewWithExtendedQuery('before');
 
-      expect(api.getIssueManager().trigger).toHaveBeenCalledWith('media_query', {
-        error,
-        retry: { type: 'extend', direction: 'before' },
-      });
+      expect(api.getIssueManager().trigger).toHaveBeenCalledWith(
+        'media_query',
+        expect.objectContaining({ failures: [QUERY_FAILURE] }),
+      );
     });
   });
 });
 
-describe('should retry a failed query', () => {
-  it('should extend the query again in the direction that failed', async () => {
+describe('should retry a query whose results are missing media', () => {
+  const query = new UnifiedQuery({ nodes: [createEventQuery('camera.office')] });
+
+  // Create a view manager that shows the given items from a query that failed for
+  // one camera.
+  const createManagerWithFailure = async (
+    ids: string[],
+  ): Promise<{
+    api: CardController;
+    manager: ViewManager;
+    viewFactory: ReturnType<typeof mock<ViewFactory>>;
+    viewQueryExecutor: ReturnType<typeof mock<ViewQueryExecutor>>;
+  }> => {
     const viewFactory = mock<ViewFactory>();
-    viewFactory.getViewDefault.mockReturnValue(
+    viewFactory.getViewByParameters.mockImplementation((options) =>
       createView({
         view: 'clips',
-        query: new UnifiedQuery(),
-        queryResults: new QueryResults({ results: [] }),
+        query: options?.params?.query,
+        queryResults: options?.params?.queryResults,
       }),
     );
     const viewQueryExecutor = mock<ViewQueryExecutor>();
-    viewQueryExecutor.getExtendedQueryModifiers.mockResolvedValue(null);
-    const manager = new ViewManager(createInitializedCardAPI(), {
-      viewFactory,
-      viewQueryExecutor,
-    });
-    manager.setViewDefault();
-
-    await manager.setViewWithRetriedQuery({ type: 'extend', direction: 'after' });
-
-    expect(viewQueryExecutor.getExtendedQueryModifiers).toHaveBeenCalledWith(
-      expect.anything(),
-      'after',
+    viewQueryExecutor.getQueryModifiers.mockResolvedValueOnce(
+      createResultsModifiers(ids, [QUERY_FAILURE]),
     );
+    const api = createInitializedCardAPI();
+    const manager = new ViewManager(api, { viewFactory, viewQueryExecutor });
+    await manager.setViewByParametersWithExistingQuery({ params: { query } });
+
+    vi.mocked(api.getIssueManager().trigger).mockClear();
+    vi.mocked(api.getIssueManager().reset).mockClear();
+    return { api, manager, viewFactory, viewQueryExecutor };
+  };
+
+  const getSelectedID = (manager: ViewManager): string | null =>
+    manager.getView()?.queryResults?.getSelectedResult()?.getID() ?? null;
+
+  it('should leave the view and the issue untouched when the retry fails', async () => {
+    const { api, manager, viewQueryExecutor } = await createManagerWithFailure(['a']);
+    const view = manager.getView();
+    const selectResult = { id: 'id' };
+    let viewDuringRetry: View | null = null;
+    viewQueryExecutor.getQueryModifiers.mockImplementationOnce(async () => {
+      viewDuringRetry = manager.getView();
+      return createResultsModifiers(['a'], [QUERY_FAILURE]);
+    });
+
+    await manager.setViewWithRetriedQuery(selectResult);
+
+    expect(viewQueryExecutor.getQueryModifiers).toHaveBeenLastCalledWith(query, {
+      selectResult,
+    });
+    expect(viewDuringRetry).toBe(view);
+    expect(manager.getView()).toBe(view);
+    expect(api.getIssueManager().trigger).not.toHaveBeenCalled();
+    expect(api.getIssueManager().reset).not.toHaveBeenCalled();
+  });
+
+  it('should show the missing media, and keep the selected item, when the retry succeeds', async () => {
+    const { api, manager, viewQueryExecutor } = await createManagerWithFailure([
+      'a',
+      'b',
+    ]);
+    viewQueryExecutor.getQueryModifiers.mockResolvedValueOnce(
+      createResultsModifiers(['a', 'b', 'c']),
+    );
+
+    await manager.setViewWithRetriedQuery();
+
+    expect(manager.getView()?.queryResults?.getResultsCount()).toBe(3);
+    expect(getSelectedID(manager)).toBe('b');
+    expect(api.getIssueManager().reset).toHaveBeenCalledWith('media_query');
+  });
+
+  it('should select the requested result when the view had no selected result', async () => {
+    const { manager, viewQueryExecutor } = await createManagerWithFailure([]);
+    const queryResults = createResults(['a', 'b']).selectIndex(0);
+    viewQueryExecutor.getQueryModifiers.mockResolvedValueOnce([
+      new SetQueryViewModifier({ queryResults }),
+    ]);
+
+    await manager.setViewWithRetriedQuery({ id: 'a' });
+
+    expect(getSelectedID(manager)).toBe('a');
+  });
+
+  it('should show the media of a camera that recovers while another still fails', async () => {
+    const { api, manager, viewQueryExecutor } = await createManagerWithFailure(['a']);
+    const otherFailure = createQueryFailure('camera.hall');
+    manager.setViewWithModifiers(
+      createResultsModifiers(['a'], [QUERY_FAILURE, otherFailure]),
+    );
+    viewQueryExecutor.getQueryModifiers.mockResolvedValueOnce(
+      createResultsModifiers(['a', 'b'], [otherFailure]),
+    );
+
+    await manager.setViewWithRetriedQuery();
+
+    expect(manager.getView()?.queryResults?.getResultsCount()).toBe(2);
+    expect(api.getIssueManager().trigger).toHaveBeenCalledWith(
+      'media_query',
+      expect.objectContaining({ failures: [otherFailure] }),
+    );
+  });
+
+  it('should drop the results when the query changes while the retry runs', async () => {
+    const { api, manager, viewQueryExecutor } = await createManagerWithFailure(['a']);
+    viewQueryExecutor.getQueryModifiers.mockImplementationOnce(async () => {
+      manager.setViewWithModifiers([
+        new SetQueryViewModifier({
+          query: new UnifiedQuery({ nodes: [createEventQuery('camera.hall')] }),
+        }),
+      ]);
+      return createResultsModifiers(['a', 'b']);
+    });
+
+    await manager.setViewWithRetriedQuery();
+
+    expect(manager.getView()?.queryResults?.getResultsCount()).toBe(1);
+    expect(api.getIssueManager().reset).not.toHaveBeenCalledWith('media_query');
+  });
+
+  it('should run no query without a view', async () => {
+    const viewQueryExecutor = mock<ViewQueryExecutor>();
+    const manager = new ViewManager(createInitializedCardAPI(), { viewQueryExecutor });
+
+    await manager.setViewWithRetriedQuery();
+
     expect(viewQueryExecutor.getQueryModifiers).not.toHaveBeenCalled();
   });
 
-  it('should run an existing query again with same executor options', async () => {
-    const error = new Error();
-    const query = new UnifiedQuery({ nodes: [createEventQuery('camera.office')] });
-    const view = createView({ query });
-    const viewFactory = mock<ViewFactory>();
-    viewFactory.getViewByParameters.mockReturnValue(view);
-    const viewQueryExecutor = mock<ViewQueryExecutor>();
-    viewQueryExecutor.getQueryModifiers.mockRejectedValue(error);
+  it('should keep the issue when the user selects another result', async () => {
+    const { api, manager } = await createManagerWithFailure(['a', 'b']);
 
-    const api = createInitializedCardAPI();
-    const manager = new ViewManager(api, { viewFactory, viewQueryExecutor });
-    manager.setViewByParameters();
-    vi.mocked(api.getIssueManager().reset).mockClear();
+    manager.setViewByParameters({
+      params: {
+        query,
+        queryResults: manager.getView()?.queryResults?.clone().selectIndex(0),
+      },
+    });
 
-    const queryExecutorOptions = { selectResult: { id: 'id' } };
-    const retry = { type: 'existing' as const, queryExecutorOptions };
-
-    await manager.setViewWithRetriedQuery(retry);
-
-    expect(viewFactory.getViewByParameters).toHaveBeenLastCalledWith(
-      expect.objectContaining({ params: expect.objectContaining({ query }) }),
-    );
-    expect(viewQueryExecutor.getQueryModifiers).toHaveBeenCalledWith(
-      query,
-      queryExecutorOptions,
-    );
     expect(api.getIssueManager().reset).not.toHaveBeenCalledWith('media_query');
+
+    // A trigger tells the `media_query` issue that its running retry has ended,
+    // which would let the issue manager start another retry before it has.
+    expect(api.getIssueManager().trigger).not.toHaveBeenCalled();
+  });
+
+  it('should trigger the issue when the view changes to results of another query that failed', async () => {
+    const { api, manager } = await createManagerWithFailure(['a']);
+    const otherFailure = createQueryFailure('camera.hall');
+
+    manager.setViewByParameters({
+      params: {
+        query: new UnifiedQuery(),
+        queryResults: new QueryResults({ failures: [otherFailure] }),
+      },
+    });
+
     expect(api.getIssueManager().trigger).toHaveBeenCalledWith('media_query', {
-      error,
-      retry,
+      failures: [otherFailure],
     });
   });
 
-  it('should run no query for an existing query retry without a view', async () => {
-    const viewFactory = mock<ViewFactory>();
-    viewFactory.getViewByParameters.mockReturnValue(createView());
-    const viewQueryExecutor = mock<ViewQueryExecutor>();
-    viewQueryExecutor.getQueryModifiers.mockResolvedValue(null);
+  it('should keep the issue when the card refuses the view', async () => {
+    const { api, manager } = await createManagerWithFailure(['a']);
+    const queryResults = manager.getView()?.queryResults;
+    vi.mocked(api.getLockManager().isLocked).mockReturnValue(true);
 
-    const manager = new ViewManager(createInitializedCardAPI(), {
-      viewFactory,
-      viewQueryExecutor,
+    manager.setViewByParameters({
+      params: { query, queryResults: new QueryResults() },
     });
 
-    await manager.setViewWithRetriedQuery({ type: 'existing' });
+    expect(manager.getView()?.queryResults).toBe(queryResults);
+    expect(api.getIssueManager().reset).not.toHaveBeenCalledWith('media_query');
+  });
 
-    expect(viewFactory.getViewByParameters).toHaveBeenCalledWith(
-      expect.objectContaining({ params: expect.objectContaining({ query: null }) }),
-    );
+  it('should keep the issue when no view is made', async () => {
+    const { api, manager, viewFactory } = await createManagerWithFailure(['a']);
+    viewFactory.getViewByParameters.mockReturnValue(null);
+
+    manager.setViewByParameters();
+
+    expect(manager.getView()?.queryResults?.getFailures()).toEqual([QUERY_FAILURE]);
+    expect(api.getIssueManager().reset).not.toHaveBeenCalledWith('media_query');
   });
 });
 
@@ -1567,13 +1684,14 @@ describe('should prepare views with the view transition policy', () => {
   });
 
   it('should run and retry a new query with options added by the policy', async () => {
-    const error = new Error();
     const query = new UnifiedQuery({ nodes: [createEventQuery('camera')] });
     const view = createView({ query });
     const viewFactory = mock<ViewFactory>();
     viewFactory.getViewByParameters.mockReturnValue(view);
     const viewQueryExecutor = mock<ViewQueryExecutor>();
-    viewQueryExecutor.getQueryModifiers.mockRejectedValue(error);
+    viewQueryExecutor.getQueryModifiers.mockResolvedValue(
+      createResultsModifiers([], [QUERY_FAILURE]),
+    );
     const viewTransitionPolicy = createViewTransitionPolicy();
     viewTransitionPolicy.prepareQuery.mockReturnValue({ selectResult: { id: 'id' } });
 
@@ -1583,20 +1701,21 @@ describe('should prepare views with the view transition policy', () => {
       viewQueryExecutor,
       viewTransitionPolicy,
     });
-    const rejectResults = () => false;
+    const rejectResults = (): RejectionVerdict => 'accept';
     await manager.setViewByParametersWithNewQuery({
       queryExecutorOptions: { rejectResults },
     });
 
-    const queryExecutorOptions = { rejectResults, selectResult: { id: 'id' } };
+    const selectResult = { id: 'id' };
     expect(viewQueryExecutor.getQueryModifiers).toHaveBeenCalledWith(query, {
       allowCached: false,
-      ...queryExecutorOptions,
+      rejectResults,
+      selectResult,
     });
-    expect(api.getIssueManager().trigger).toHaveBeenCalledWith('media_query', {
-      error,
-      retry: { type: 'existing', queryExecutorOptions },
-    });
+    expect(api.getIssueManager().trigger).toHaveBeenCalledWith(
+      'media_query',
+      expect.objectContaining({ selectResult }),
+    );
   });
 
   it('should run the query of the gallery that opened the viewer again when the user goes back to it', async () => {
@@ -2229,132 +2348,24 @@ describe('requestDefaultQueryRebuild', () => {
     });
   });
 
-  describe('when a rebuild fails', () => {
-    const error = new Error('query failed');
-
-    it('should keep the rebuilt query and trigger an issue that runs it again', async () => {
+  describe('when a rebuild fails for a camera', () => {
+    it('should show the rebuilt query and trigger the issue', async () => {
       const query = createDefaultQuery();
       const { api, manager, viewQueryExecutor } = createLifecycleManager(
-        createView({ query: new UnifiedQuery() }),
+        createView({ query: new UnifiedQuery(), queryResults: createResults(['a']) }),
         query,
       );
-      viewQueryExecutor.getQueryModifiers.mockRejectedValue(error);
+      viewQueryExecutor.getQueryModifiers.mockResolvedValue(
+        createResultsModifiers(['a', 'b'], [QUERY_FAILURE]),
+      );
 
       await manager.requestDefaultQueryRebuild();
 
       expect(manager.getView()?.query).toBe(query);
+      expect(manager.getView()?.queryResults?.getResultsCount()).toBe(2);
       expect(api.getIssueManager().trigger).toHaveBeenCalledWith('media_query', {
-        error,
-        retry: { type: 'existing' },
+        failures: [QUERY_FAILURE],
       });
-    });
-
-    it('should keep the results and the selected item while it is retried, and ask the retry to select that item', async () => {
-      const createResults = (ids: string[], selectedIndex?: number): QueryResults =>
-        new QueryResults({
-          results: ids.map((id) => new TestViewMedia({ id })),
-          selectedIndex,
-        });
-      const query = createDefaultQuery();
-      const { api, manager, viewFactory, viewQueryExecutor } = createLifecycleManager(
-        createView({
-          query: new UnifiedQuery(),
-          queryResults: createResults(['item-1', 'item-2'], 0),
-        }),
-        query,
-      );
-      viewFactory.getViewByParameters.mockImplementation(
-        () => manager.getView()?.clone() ?? createView(),
-      );
-      viewQueryExecutor.getQueryModifiers.mockRejectedValueOnce(error);
-      await manager.requestDefaultQueryRebuild();
-      const retry = {
-        type: 'existing' as const,
-        queryExecutorOptions: { selectResult: { id: 'item-1' } },
-      };
-      expect(api.getIssueManager().trigger).toHaveBeenCalledWith('media_query', {
-        error,
-        retry,
-      });
-      vi.mocked(api.getIssueManager().reset).mockClear();
-
-      const getSelectedID = (): string | null | undefined =>
-        manager.getView()?.queryResults?.getSelectedResult()?.getID();
-      let selectedIDDuringRetry: string | null | undefined;
-      viewQueryExecutor.getQueryModifiers.mockImplementationOnce(async () => {
-        selectedIDDuringRetry = getSelectedID();
-        return [
-          new SetQueryViewModifier({
-            queryResults: createResults(['item-1', 'item-2', 'item-3']),
-          }),
-        ];
-      });
-
-      await manager.setViewWithRetriedQuery(retry);
-
-      expect(selectedIDDuringRetry).toBe('item-1');
-      expect(viewQueryExecutor.getQueryModifiers).toHaveBeenLastCalledWith(query, {
-        selectResult: { id: 'item-1' },
-      });
-      expect(manager.getView()?.queryResults?.getResultsCount()).toBe(3);
-      expect(api.getIssueManager().reset).toHaveBeenCalledWith('media_query');
-    });
-
-    it('should keep the rebuilt query and the issue when an earlier query succeeds afterwards', async () => {
-      const query = createDefaultQuery();
-      const { api, manager, viewFactory, viewQueryExecutor } = createLifecycleManager(
-        createView({ view: 'clips' }),
-        query,
-      );
-      viewFactory.getViewByParameters.mockReturnValue(
-        createView({ view: 'clips', query: new UnifiedQuery() }),
-      );
-      const earlierQuery = createPromiseWithResolvers<ViewModifier[]>();
-      const earlierResults = new QueryResults();
-      viewQueryExecutor.getQueryModifiers
-        .mockReturnValueOnce(earlierQuery.promise)
-        .mockRejectedValueOnce(error);
-
-      const earlierUpdate = manager.setViewByParametersWithNewQuery();
-      await manager.requestDefaultQueryRebuild();
-      expect(api.getIssueManager().trigger).toHaveBeenCalledWith(
-        'media_query',
-        expect.anything(),
-      );
-      vi.mocked(api.getIssueManager().reset).mockClear();
-
-      earlierQuery.resolve([new SetQueryViewModifier({ queryResults: earlierResults })]);
-      await earlierUpdate;
-
-      expect(manager.getView()?.query?.isEqual(query)).toBe(true);
-      expect(manager.getView()?.queryResults).not.toBe(earlierResults);
-      expect(api.getIssueManager().reset).not.toHaveBeenCalledWith('media_query');
-    });
-
-    it('should rebuild again for a camera that became ready while it ran', async () => {
-      const query = createDefaultQuery();
-      const { api, manager, viewQueryExecutor, viewTransitionPolicy } =
-        createLifecycleManager(createView({ query: new UnifiedQuery() }), query);
-
-      // The default query covers the camera that became ready.
-      const laterQuery = new UnifiedQuery({
-        nodes: [createEventQuery('camera.office'), createEventQuery('camera.kitchen')],
-      });
-      viewTransitionPolicy.getDefaultQuery
-        .mockReturnValueOnce(query)
-        .mockReturnValueOnce(laterQuery);
-      viewQueryExecutor.getQueryModifiers
-        .mockImplementationOnce(async () => {
-          replaceCameraManagerEpoch(api);
-          throw error;
-        })
-        .mockResolvedValueOnce([]);
-
-      await manager.requestDefaultQueryRebuild();
-
-      expect(viewQueryExecutor.getQueryModifiers).toHaveBeenCalledTimes(2);
-      expect(manager.getView()?.query).toBe(laterQuery);
-      expect(api.getIssueManager().reset).toHaveBeenLastCalledWith('media_query');
     });
 
     it('should not trigger an issue when the view changed while it ran', async () => {
@@ -2364,7 +2375,7 @@ describe('requestDefaultQueryRebuild', () => {
       viewQueryExecutor.getQueryModifiers.mockImplementation(async () => {
         viewFactory.getViewDefault.mockReturnValue(createView({ view: 'clips' }));
         manager.setViewDefault();
-        throw error;
+        return createResultsModifiers([], [QUERY_FAILURE]);
       });
 
       await manager.requestDefaultQueryRebuild();

@@ -6,7 +6,11 @@ import {
 } from '../../src/camera-manager/types';
 import type { FolderQuery } from '../../src/card-controller/folders/types';
 import type { FolderConfig } from '../../src/config/schema/folders';
-import { QuerySource } from '../../src/query-source';
+import {
+  QuerySource,
+  type QueryFailure,
+  type QueryOutcome,
+} from '../../src/query-source';
 import type { Severity } from '../../src/severity';
 import {
   ViewMedia,
@@ -208,6 +212,20 @@ export const createFolderQuery = (folderId: string): FolderQuery => ({
   folder: { id: folderId, type: 'ha', title: folderId, navigation: 'restricted' },
   path: [{}],
 });
+
+export const createQueryFailure = (
+  id: string,
+  options?: { source?: QuerySource; error?: unknown },
+): QueryFailure => ({
+  error: options?.error ?? new Error('query failed'),
+  source: options?.source ?? QuerySource.Camera,
+  ids: new Set([id]),
+});
+
+export const createQueryOutcome = <T>(
+  results: T,
+  failures: QueryFailure[] = [],
+): QueryOutcome<T> => ({ results, failures });
 
 export const createQuerySpan = (
   startTime: Date,

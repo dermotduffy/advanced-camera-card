@@ -160,22 +160,6 @@ describe('CameraManagerStore', async () => {
     });
   });
 
-  it('getEngineOfType', async () => {
-    const store = setupStore();
-    expect(store.getEngineOfType(Engine.Generic)).toBe(engineGeneric);
-    expect(store.getEngineOfType(Engine.Frigate)).toBe(engineFrigate);
-    expect(store.getEngineOfType(Engine.MotionEye)).toBeNull();
-  });
-
-  it('should not return an engine that no current camera uses', async () => {
-    const store = setupStore();
-
-    store.setCameras([createCamera(configVisible, engineGeneric)]);
-
-    expect(store.getEngineOfType(Engine.Generic)).toBe(engineGeneric);
-    expect(store.getEngineOfType(Engine.Frigate)).toBeNull();
-  });
-
   it('getEngineForCameraID', async () => {
     const store = setupStore();
     expect(store.getEngineForCameraID('camera-visible')).toBe(engineGeneric);

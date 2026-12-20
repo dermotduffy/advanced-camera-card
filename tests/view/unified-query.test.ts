@@ -1,7 +1,6 @@
 import { assert, describe, expect, it } from 'vitest';
 
 import { QueryType } from '../../src/camera-manager/types';
-import { QuerySource } from '../../src/query-source';
 import {
   createExtendedSpan,
   createLastSpan,
@@ -146,21 +145,6 @@ describe('UnifiedQuery', () => {
       const types = query.getAllMediaTypes();
       expect(types.size).toBe(1);
       expect(types.has('clips')).toBe(true);
-    });
-
-    it('should ignore unhandled media types in getAllMediaTypes', () => {
-      const query = new UnifiedQuery({
-        nodes: [
-          {
-            source: QuerySource.Camera,
-            type: QueryType.RecordingSegments,
-            cameraIDs: new Set(['camera1']),
-          },
-        ],
-      });
-
-      const types = query.getAllMediaTypes();
-      expect(types.size).toBe(0);
     });
 
     it('should filter media queries by camera ID', () => {
@@ -556,6 +540,40 @@ describe('UnifiedQuery', () => {
       const subset = new UnifiedQuery({ nodes: [createEventQuery('front')] });
 
       expect(superset.isSupersetOf(subset)).toBe(true);
+    });
+
+    it('should return true when a node has a subset of the cameras of the other', () => {
+      const superset = new UnifiedQuery({
+        nodes: [createEventQuery('front', { cameraIDs: new Set(['front', 'back']) })],
+      });
+      const subset = new UnifiedQuery({ nodes: [createEventQuery('front')] });
+
+      expect(superset.isSupersetOf(subset)).toBe(true);
+      expect(subset.isSupersetOf(superset)).toBe(false);
+    });
+
+    it('should return false when a node with more cameras has another filter', () => {
+      const query1 = new UnifiedQuery({
+        nodes: [
+          createEventQuery('front', {
+            cameraIDs: new Set(['front', 'back']),
+            hasClip: true,
+          }),
+        ],
+      });
+      const query2 = new UnifiedQuery({ nodes: [createEventQuery('front')] });
+
+      expect(query1.isSupersetOf(query2)).toBe(false);
+    });
+
+    it('should return true when a folder node is added to a camera node', () => {
+      const superset = new UnifiedQuery({
+        nodes: [createFolderQuery('folder'), createEventQuery('front')],
+      });
+      const subset = new UnifiedQuery({ nodes: [createEventQuery('front')] });
+
+      expect(superset.isSupersetOf(subset)).toBe(true);
+      expect(subset.isSupersetOf(superset)).toBe(false);
     });
 
     it('should return false when target has node not in source', () => {

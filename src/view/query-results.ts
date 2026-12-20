@@ -1,5 +1,6 @@
 import { findLastIndex } from 'lodash-es';
 
+import type { QueryFailure } from '../query-source.js';
 import { isSuperset } from '../utils/basic.js';
 import { ViewItemClassifier } from './item-classifier.js';
 import type { ViewItem } from './item.js';
@@ -137,6 +138,10 @@ class ResultSlice {
   }
 }
 
+interface QueryResultsOptions extends ResultSliceOptions {
+  failures?: QueryFailure[];
+}
+
 interface ResultSliceSelectionCriteria {
   main?: boolean;
   cameraID?: string;
@@ -145,11 +150,16 @@ interface ResultSliceSelectionCriteria {
 
 export class QueryResults {
   private _resultsTimestamp: Date | null = null;
+
+  // The requests whose media is missing from these results.
+  private _failures: QueryFailure[];
+
   private _main: ResultSlice;
   private _cameras: CameraResultSlices = new Map();
 
-  constructor(options?: ResultSliceOptions) {
+  constructor(options?: QueryResultsOptions) {
     this._resultsTimestamp = new Date();
+    this._failures = options?.failures ?? [];
     this._main = new ResultSlice(options);
     this._buildByCameraSlices();
   }
@@ -180,7 +190,7 @@ export class QueryResults {
     // methods that support modification of the results themselves, and since
     // changing the index on a consistent set of results is a very common
     // operation).
-    const copy = new QueryResults();
+    const copy = new QueryResults({ failures: this._failures });
     copy._resultsTimestamp = this._resultsTimestamp;
     copy._main = this._main.clone();
 
@@ -302,6 +312,10 @@ export class QueryResults {
   }
   public getResultsTimestamp(): Date | null {
     return this._resultsTimestamp;
+  }
+
+  public getFailures(): QueryFailure[] {
+    return this._failures;
   }
 
   public selectIndex(index: number, cameraID?: string): QueryResults {

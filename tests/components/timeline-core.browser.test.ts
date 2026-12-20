@@ -27,10 +27,17 @@ import {
   createTestFrigateReview,
   EVENT_TIME_NEWER,
   FakeFrigate,
+  FRIGATE_CLIENT_ID,
+  holdFrigateCameraInitialization,
   mountCardWithFrigate,
+  mountCardWithUnreachableCamera,
+  UNREACHABLE_CAMERA_TITLE,
+  UNREACHABLE_FRIGATE_CLIENT_ID,
 } from '../browser/fake-frigate';
+import type { FakeHASS } from '../browser/fake-hass';
 import { MountedCardFactory, type MountedCard } from '../browser/mounted-card';
 import {
+  CAMERA_NAME,
   clickThumbnail,
   createCameraHASS,
   createGenericCameraHASS,
@@ -39,6 +46,8 @@ import {
   RESIZE_LOOP_CONSOLE_ERROR,
   waitForThumbnails,
 } from '../browser/test-utils';
+
+const MEDIA_QUERY_ISSUE_TITLE = 'Media query failed';
 
 // Titles the pan control carries (in the order clicking cycles through them).
 const PAN_MODE_TITLES = [
@@ -438,6 +447,115 @@ describe('AdvancedCameraCardTimelineCore', () => {
       expect(
         views.slice(openedIndex).some((view) => !!view.context?.loading?.query),
       ).toBe(false);
+    });
+  });
+
+  describe('when the query for one camera fails', () => {
+    const mount = async (
+      reviews: FrigateReview[],
+      prepareHASS?: (hass: FakeHASS) => void,
+      options?: { mini?: boolean },
+    ): Promise<{ card: MountedCard; hass: FakeHASS }> =>
+      await mountCardWithUnreachableCamera(
+        // Disable automatic retries, so that only the timeline can run the query
+        // again.
+        {
+          view: {
+            default: options?.mini ? 'live' : 'timeline',
+            issues: { retry_seconds: 0 },
+          },
+          ...(options?.mini && { live: { controls: { timeline: { mode: 'below' } } } }),
+          status_bar: { style: 'outside' },
+        },
+        { reviews },
+        { toleratedConsoleErrors: [RESIZE_LOOP_CONSOLE_ERROR] },
+        prepareHASS,
+      );
+
+    const getRowLabels = (card: MountedCard): (string | undefined)[] =>
+      deepQueryAll(card.card, '.vis-labelset .vis-label').map((label) =>
+        label.textContent?.trim(),
+      );
+
+    it('should show the media of the other camera', async () => {
+      const { card } = await mount([
+        createTestFrigateReview('review', getRecentTime(600)),
+      ]);
+
+      await card.waitForSelector('.vis-item:not(.vis-background)');
+      expect(getRowLabels(card)).toEqual([CAMERA_NAME, UNREACHABLE_CAMERA_TITLE]);
+    });
+
+    it('should show a camera that becomes ready after the query for the other camera fails', async () => {
+      let release = (): void => {};
+      const { card } = await mount(
+        [createTestFrigateReview('review', getRecentTime(600))],
+        (hass) => (release = holdFrigateCameraInitialization(hass, FRIGATE_CLIENT_ID)),
+      );
+
+      await card.findControl(MEDIA_QUERY_ISSUE_TITLE);
+      expect(getRowLabels(card)).toEqual([UNREACHABLE_CAMERA_TITLE]);
+
+      release();
+
+      await card.waitForSelector('.vis-item:not(.vis-background)');
+      expect(getRowLabels(card)).toEqual([CAMERA_NAME, UNREACHABLE_CAMERA_TITLE]);
+    });
+
+    it.each([
+      ['the timeline', false],
+      ['the mini timeline', true],
+    ])(
+      'should keep %s and its media when a camera becomes ready later',
+      async (_name, mini) => {
+        let release = (): void => {};
+        const { card } = await mount(
+          [createTestFrigateReview('review', getRecentTime(600))],
+          (hass) =>
+            (release = holdFrigateCameraInitialization(
+              hass,
+              UNREACHABLE_FRIGATE_CLIENT_ID,
+            )),
+          { mini },
+        );
+        const getTimeline = (): Element | null => deepQuery(card.card, '.vis-timeline');
+        const getItem = (): Element | null =>
+          deepQuery(card.card, '.vis-item:not(.vis-background)');
+
+        await card.waitForSelector('.vis-item:not(.vis-background)');
+        const timeline = getTimeline();
+        const item = getItem();
+        expect(getRowLabels(card)).toHaveLength(1);
+
+        release();
+
+        // vis-timeline draws the new rows and moves the item into its row in
+        // separate DOM updates, so wait for both.
+        await card.waitForRender(
+          () => (getRowLabels(card).length === 2 && getItem() ? true : null),
+          'the row of the camera that became ready, and the item',
+        );
+        expect(getRowLabels(card)).toEqual([CAMERA_NAME, UNREACHABLE_CAMERA_TITLE]);
+        expect(getTimeline()).toBe(timeline);
+        expect(getItem()).toBe(item);
+      },
+    );
+
+    it('should name the camera that failed', async () => {
+      const { card } = await mount([
+        createTestFrigateReview('review', getRecentTime(600)),
+      ]);
+
+      await card.clickControl(MEDIA_QUERY_ISSUE_TITLE);
+
+      await card.waitForRender(
+        () =>
+          deepQuery(
+            card.card,
+            'advanced-camera-card-notification',
+          )?.shadowRoot?.textContent?.includes(UNREACHABLE_CAMERA_TITLE) || null,
+        'the notification naming the camera that failed',
+      );
     });
   });
 

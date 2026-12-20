@@ -1,15 +1,11 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mock } from 'vitest-mock-extended';
+import { mock, type MockProxy } from 'vitest-mock-extended';
 
 import { Camera } from '../../src/camera-manager/camera.js';
 import { Capabilities } from '../../src/camera-manager/capabilities.js';
 import type { CameraManagerEngine } from '../../src/camera-manager/engine.js';
 import { CameraLifecycleStatus } from '../../src/camera-manager/lifecycle.js';
-import {
-  CameraManager,
-  CameraQueryClassifier,
-  QueryResultClassifier,
-} from '../../src/camera-manager/manager.js';
+import { CameraManager } from '../../src/camera-manager/manager.js';
 import {
   Engine,
   QueryResultsType,
@@ -18,17 +14,17 @@ import {
   type EventQuery,
   type EventQueryResults,
   type MediaMetadata,
-  type QueryResults,
-  type RecordingQuery,
-  type RecordingSegmentsQuery,
+  type RecordingSegment,
+  type RecordingSegmentsQueryResults,
   type ReviewQuery,
+  type ReviewQueryResults,
 } from '../../src/camera-manager/types.js';
 import type { CardController } from '../../src/card-controller/controller.js';
 import type { StateWatcherSubscriptionInterface } from '../../src/card-controller/hass/state-watcher.js';
 import { sortItems } from '../../src/card-controller/view/sort.js';
 import type { CameraConfig } from '../../src/config/schema/cameras.js';
 import type { EntityRegistryManager } from '../../src/ha/registry/entity/types.js';
-import { QuerySource } from '../../src/query-source.js';
+import { QuerySource, type QueryFailure } from '../../src/query-source.js';
 import { PTZMovementType, type Endpoint } from '../../src/types.js';
 import type { ViewItemCapabilities } from '../../src/view/types.js';
 import { createCameraConfig } from '../config/test-utils';
@@ -39,203 +35,16 @@ import {
   createRegistryEntity,
 } from '../test-utils.js';
 import { createPromiseWithResolvers } from '../utils/test-utils';
-import { generateViewMediaArray, TestViewMedia } from '../view/test-utils';
+import {
+  createQueryOutcome,
+  generateViewMediaArray,
+  TestViewMedia,
+} from '../view/test-utils';
 import {
   createCapabilities,
   TestCamera,
   waitForCameraInitialization,
 } from './test-utils';
-
-describe('QueryClassifier', () => {
-  it('should classify event query', () => {
-    expect(CameraQueryClassifier.isEventQuery({ type: QueryType.Event })).toBeTruthy();
-    expect(
-      CameraQueryClassifier.isEventQuery({ type: QueryType.Recording }),
-    ).toBeFalsy();
-    expect(
-      CameraQueryClassifier.isEventQuery({ type: QueryType.RecordingSegments }),
-    ).toBeFalsy();
-    expect(
-      CameraQueryClassifier.isEventQuery({ type: QueryType.MediaMetadata }),
-    ).toBeFalsy();
-  });
-  it('should classify recording query', () => {
-    expect(
-      CameraQueryClassifier.isRecordingQuery({ type: QueryType.Event }),
-    ).toBeFalsy();
-    expect(
-      CameraQueryClassifier.isRecordingQuery({ type: QueryType.Recording }),
-    ).toBeTruthy();
-    expect(
-      CameraQueryClassifier.isRecordingQuery({ type: QueryType.RecordingSegments }),
-    ).toBeFalsy();
-    expect(
-      CameraQueryClassifier.isRecordingQuery({ type: QueryType.MediaMetadata }),
-    ).toBeFalsy();
-  });
-  it('should classify recording segments query', () => {
-    expect(
-      CameraQueryClassifier.isRecordingSegmentsQuery({ type: QueryType.Event }),
-    ).toBeFalsy();
-    expect(
-      CameraQueryClassifier.isRecordingSegmentsQuery({ type: QueryType.Recording }),
-    ).toBeFalsy();
-    expect(
-      CameraQueryClassifier.isRecordingSegmentsQuery({
-        type: QueryType.RecordingSegments,
-      }),
-    ).toBeTruthy();
-    expect(
-      CameraQueryClassifier.isRecordingSegmentsQuery({ type: QueryType.MediaMetadata }),
-    ).toBeFalsy();
-  });
-  it('should classify media metadata query', () => {
-    expect(
-      CameraQueryClassifier.isMediaMetadataQuery({ type: QueryType.Event }),
-    ).toBeFalsy();
-    expect(
-      CameraQueryClassifier.isMediaMetadataQuery({ type: QueryType.Recording }),
-    ).toBeFalsy();
-    expect(
-      CameraQueryClassifier.isMediaMetadataQuery({ type: QueryType.RecordingSegments }),
-    ).toBeFalsy();
-    expect(
-      CameraQueryClassifier.isMediaMetadataQuery({ type: QueryType.MediaMetadata }),
-    ).toBeTruthy();
-  });
-  it('should classify review query', () => {
-    expect(CameraQueryClassifier.isReviewQuery({ type: QueryType.Event })).toBeFalsy();
-    expect(
-      CameraQueryClassifier.isReviewQuery({ type: QueryType.Recording }),
-    ).toBeFalsy();
-    expect(
-      CameraQueryClassifier.isReviewQuery({ type: QueryType.RecordingSegments }),
-    ).toBeFalsy();
-    expect(
-      CameraQueryClassifier.isReviewQuery({ type: QueryType.MediaMetadata }),
-    ).toBeFalsy();
-    expect(CameraQueryClassifier.isReviewQuery({ type: QueryType.Review })).toBeTruthy();
-  });
-});
-
-describe('QueryResultClassifier', async () => {
-  const createResults = (type: Partial<QueryResultsType>): QueryResults => {
-    return {
-      type: type,
-      engine: Engine.Generic,
-    };
-  };
-
-  it('should classify event query result', async () => {
-    expect(
-      QueryResultClassifier.isEventQueryResult(createResults(QueryResultsType.Event)),
-    ).toBeTruthy();
-    expect(
-      QueryResultClassifier.isEventQueryResult(
-        createResults(QueryResultsType.Recording),
-      ),
-    ).toBeFalsy();
-    expect(
-      QueryResultClassifier.isEventQueryResult(
-        createResults(QueryResultsType.RecordingSegments),
-      ),
-    ).toBeFalsy();
-    expect(
-      QueryResultClassifier.isEventQueryResult(
-        createResults(QueryResultsType.MediaMetadata),
-      ),
-    ).toBeFalsy();
-  });
-  it('should classify recording query result', async () => {
-    expect(
-      QueryResultClassifier.isRecordingQueryResult(
-        createResults(QueryResultsType.Event),
-      ),
-    ).toBeFalsy();
-    expect(
-      QueryResultClassifier.isRecordingQueryResult(
-        createResults(QueryResultsType.Recording),
-      ),
-    ).toBeTruthy();
-    expect(
-      QueryResultClassifier.isRecordingQueryResult(
-        createResults(QueryResultsType.RecordingSegments),
-      ),
-    ).toBeFalsy();
-    expect(
-      QueryResultClassifier.isRecordingQueryResult(
-        createResults(QueryResultsType.MediaMetadata),
-      ),
-    ).toBeFalsy();
-  });
-  it('should classify recording segments query result', async () => {
-    expect(
-      QueryResultClassifier.isRecordingSegmentsQueryResult(
-        createResults(QueryResultsType.Event),
-      ),
-    ).toBeFalsy();
-    expect(
-      QueryResultClassifier.isRecordingSegmentsQueryResult(
-        createResults(QueryResultsType.Recording),
-      ),
-    ).toBeFalsy();
-    expect(
-      QueryResultClassifier.isRecordingSegmentsQueryResult(
-        createResults(QueryResultsType.RecordingSegments),
-      ),
-    ).toBeTruthy();
-    expect(
-      QueryResultClassifier.isRecordingSegmentsQueryResult(
-        createResults(QueryResultsType.MediaMetadata),
-      ),
-    ).toBeFalsy();
-  });
-  it('should classify media metadata query result', async () => {
-    expect(
-      QueryResultClassifier.isMediaMetadataQueryResult(
-        createResults(QueryResultsType.Event),
-      ),
-    ).toBeFalsy();
-    expect(
-      QueryResultClassifier.isMediaMetadataQueryResult(
-        createResults(QueryResultsType.Recording),
-      ),
-    ).toBeFalsy();
-    expect(
-      QueryResultClassifier.isMediaMetadataQueryResult(
-        createResults(QueryResultsType.RecordingSegments),
-      ),
-    ).toBeFalsy();
-    expect(
-      QueryResultClassifier.isMediaMetadataQueryResult(
-        createResults(QueryResultsType.MediaMetadata),
-      ),
-    ).toBeTruthy();
-  });
-  it('should classify review query result', async () => {
-    expect(
-      QueryResultClassifier.isReviewQueryResult(createResults(QueryResultsType.Event)),
-    ).toBeFalsy();
-    expect(
-      QueryResultClassifier.isReviewQueryResult(
-        createResults(QueryResultsType.Recording),
-      ),
-    ).toBeFalsy();
-    expect(
-      QueryResultClassifier.isReviewQueryResult(
-        createResults(QueryResultsType.RecordingSegments),
-      ),
-    ).toBeFalsy();
-    expect(
-      QueryResultClassifier.isReviewQueryResult(
-        createResults(QueryResultsType.MediaMetadata),
-      ),
-    ).toBeFalsy();
-    expect(
-      QueryResultClassifier.isReviewQueryResult(createResults(QueryResultsType.Review)),
-    ).toBeTruthy();
-  });
-});
 
 describe('CameraManager', () => {
   const baseCameraConfig = {
@@ -651,87 +460,6 @@ describe('CameraManager', () => {
       await waitForCameraInitialization(manager);
       expect(manager.getStore().getCameraCount()).toBe(0);
       expect(manager.getCameraLifecycleState('id')).toBeNull();
-    });
-
-    describe('generate default queries', () => {
-      const setupManagerWithEngine = async () => {
-        const api = createCardAPI();
-        vi.mocked(api.getHASSManager().getHASS).mockReturnValue(createHASS());
-
-        const engine = mock<CameraManagerEngine>();
-        const manager = await createCameraManager(api, engine);
-
-        return { engine, manager };
-      };
-
-      it('should generate default event queries', async () => {
-        const { engine, manager } = await setupManagerWithEngine();
-        const queries: EventQuery[] = [baseEventQuery];
-
-        engine.generateDefaultEventQuery.mockReturnValue(queries);
-
-        expect(manager.generateDefaultEventQueries('id')).toEqual(queries);
-      });
-
-      it('should generate default recording queries', async () => {
-        const { engine, manager } = await setupManagerWithEngine();
-        const queries: RecordingQuery[] = [baseRecordingQuery];
-
-        engine.generateDefaultRecordingQuery.mockReturnValue(queries);
-
-        expect(manager.generateDefaultRecordingQueries('id')).toEqual(queries);
-      });
-
-      it('should generate default recording segments queries', async () => {
-        const { engine, manager } = await setupManagerWithEngine();
-        const queries: RecordingSegmentsQuery[] = [
-          {
-            type: QueryType.RecordingSegments,
-            cameraIDs: new Set(['id']),
-            start: new Date(),
-            end: new Date(),
-          },
-        ];
-
-        engine.generateDefaultRecordingSegmentsQuery.mockReturnValue(queries);
-
-        expect(manager.generateDefaultRecordingSegmentsQueries('id')).toEqual(queries);
-      });
-
-      it('should generate default review queries', async () => {
-        const { engine, manager } = await setupManagerWithEngine();
-        const queries: ReviewQuery[] = [
-          {
-            source: QuerySource.Camera,
-            type: QueryType.Review,
-            cameraIDs: new Set(['id']),
-          },
-        ];
-
-        engine.generateDefaultReviewQuery.mockReturnValue(queries);
-
-        expect(manager.generateDefaultReviewQueries('id')).toEqual(queries);
-      });
-
-      it('should handle missing camera', async () => {
-        const api = createCardAPI();
-        vi.mocked(api.getHASSManager().getHASS).mockReturnValue(createHASS());
-
-        const manager = await createCameraManager(api, mock<CameraManagerEngine>());
-
-        expect(manager.generateDefaultEventQueries('not_a_camera')).toBeNull();
-      });
-
-      it('should handle missing queries', async () => {
-        const api = createCardAPI();
-        vi.mocked(api.getHASSManager().getHASS).mockReturnValue(createHASS());
-
-        const engine = mock<CameraManagerEngine>();
-        const manager = await createCameraManager(api, engine);
-
-        engine.generateDefaultEventQuery.mockReturnValue(null);
-        expect(manager.generateDefaultEventQueries('id')).toBeNull();
-      });
     });
 
     describe('getDefaultQueryParameters', () => {
@@ -1398,7 +1126,9 @@ describe('CameraManager', () => {
         metadata: {},
       };
 
-      engine.getMediaMetadata.mockResolvedValue(new Map([[query, queryResults]]));
+      engine.getMediaMetadata.mockResolvedValue(
+        createQueryOutcome(new Map([[query, queryResults]])),
+      );
       expect(await manager.getMediaMetadata()).toBeNull();
     });
 
@@ -1420,48 +1150,12 @@ describe('CameraManager', () => {
           metadata: metadata,
         };
 
-        engine.getMediaMetadata.mockResolvedValue(new Map([[query, queryResults]]));
+        engine.getMediaMetadata.mockResolvedValue(
+          createQueryOutcome(new Map([[query, queryResults]])),
+        );
         expect(await manager.getMediaMetadata()).toEqual(metadata);
       },
     );
-  });
-
-  describe('should get events', () => {
-    it('should handle missing hass', async () => {
-      const manager = await createCameraManager(createCardAPI());
-      expect(await manager.getEvents(baseEventQuery)).toEqual(new Map());
-    });
-
-    it('should handle missing cameras', async () => {
-      const api = createCardAPI();
-      const hass = createHASS();
-      vi.mocked(api.getHASSManager().getHASS).mockReturnValue(hass);
-
-      const manager = await createCameraManager(api);
-      expect(
-        await manager.getEvents({ ...baseEventQuery, cameraIDs: new Set(['missing']) }),
-      ).toEqual(new Map());
-    });
-
-    it('should succeed', async () => {
-      const api = createCardAPI();
-      const hass = createHASS();
-      vi.mocked(api.getHASSManager().getHASS).mockReturnValue(hass);
-
-      const engine = mock<CameraManagerEngine>();
-      const manager = await createCameraManager(api, engine);
-
-      const engineOptions = {};
-      const results = new Map([[baseEventQuery, baseEventQueryResults]]);
-      engine.getEvents.mockResolvedValue(results);
-      expect(await manager.getEvents(baseEventQuery, engineOptions)).toEqual(results);
-      expect(engine.getEvents).toHaveBeenCalledWith(
-        hass,
-        expect.anything(),
-        baseEventQuery,
-        engineOptions,
-      );
-    });
   });
 
   describe('should review media', () => {
@@ -1496,50 +1190,94 @@ describe('CameraManager', () => {
     });
   });
 
-  describe('should get recordings', () => {
-    it('should succeed', async () => {
+  describe('should get recording segments', () => {
+    const range = { start: new Date('2026-03-14'), end: new Date('2026-03-15') };
+
+    const createSegment = (id: string): RecordingSegment => ({
+      id,
+      start_time: 1773446400,
+      end_time: 1773446410,
+    });
+    const createResults = (
+      segments: RecordingSegment[],
+    ): RecordingSegmentsQueryResults => ({
+      type: QueryResultsType.RecordingSegments,
+      engine: Engine.Generic,
+      segments,
+    });
+
+    it('should query the engine for the cameras and range', async () => {
       const api = createCardAPI();
       const hass = createHASS();
       vi.mocked(api.getHASSManager().getHASS).mockReturnValue(hass);
 
       const engine = mock<CameraManagerEngine>();
       const manager = await createCameraManager(api, engine);
+      engine.getRecordingSegments.mockResolvedValue(createQueryOutcome(null));
 
-      const engineOptions = {};
-      const results = new Map([[baseRecordingQuery, baseRecordingQueryResults]]);
-      engine.getRecordings.mockResolvedValue(results);
-      expect(await manager.getRecordings(baseRecordingQuery, engineOptions)).toEqual(
-        results,
+      expect(await manager.getRecordingSegments(new Set(['id']), range)).toEqual(
+        createQueryOutcome(new Map()),
+      );
+      expect(engine.getRecordingSegments).toHaveBeenCalledWith(
+        hass,
+        manager.getStore(),
+        { type: QueryType.RecordingSegments, cameraIDs: new Set(['id']), ...range },
       );
     });
-  });
 
-  describe('should get recording segments', () => {
-    const query = {
-      type: QueryType.RecordingSegments as const,
-      cameraIDs: new Set(['id']),
-      start: new Date(),
-      end: new Date(),
-    };
-
-    const queryResults = {
-      type: QueryResultsType.RecordingSegments as const,
-      engine: Engine.Generic,
-      segments: [],
-    };
-
-    it('should succeed', async () => {
+    it('should return the segments of each camera', async () => {
       const api = createCardAPI();
-      const hass = createHASS();
-      vi.mocked(api.getHASSManager().getHASS).mockReturnValue(hass);
+      vi.mocked(api.getHASSManager().getHASS).mockReturnValue(createHASS());
+
+      const manager = new CameraManager(api);
+      await manager.setCameras(
+        ['camera-1', 'camera-2'].flatMap((id) => {
+          const engine = mock<CameraManagerEngine>();
+          engine.getRecordingSegments.mockImplementation(async (_hass, _store, query) =>
+            createQueryOutcome(
+              new Map([[query, createResults([createSegment(`${id}-segment`)])]]),
+            ),
+          );
+          return buildCameras(
+            [{ config: createCameraConfig({ ...baseCameraConfig, id }) }],
+            engine,
+          );
+        }),
+      );
+
+      const { results } = await manager.getRecordingSegments(
+        new Set(['camera-1', 'camera-2']),
+        range,
+      );
+
+      expect(results).toEqual(
+        new Map([
+          ['camera-1', [createSegment('camera-1-segment')]],
+          ['camera-2', [createSegment('camera-2-segment')]],
+        ]),
+      );
+    });
+
+    it('should return all the segments of a camera with several results', async () => {
+      const api = createCardAPI();
+      vi.mocked(api.getHASSManager().getHASS).mockReturnValue(createHASS());
 
       const engine = mock<CameraManagerEngine>();
       const manager = await createCameraManager(api, engine);
+      engine.getRecordingSegments.mockImplementation(async (_hass, _store, query) =>
+        createQueryOutcome(
+          new Map([
+            [query, createResults([createSegment('segment-1')])],
+            [{ ...query }, createResults([createSegment('segment-2')])],
+          ]),
+        ),
+      );
 
-      const engineOptions = {};
-      const results = new Map([[query, queryResults]]);
-      engine.getRecordingSegments.mockResolvedValue(results);
-      expect(await manager.getRecordingSegments(query, engineOptions)).toEqual(results);
+      const { results } = await manager.getRecordingSegments(new Set(['id']), range);
+
+      expect(results).toEqual(
+        new Map([['id', [createSegment('segment-1'), createSegment('segment-2')]]]),
+      );
     });
   });
 
@@ -1555,11 +1293,34 @@ describe('CameraManager', () => {
       const manager = await createCameraManager(api, engine);
 
       const results = new Map([[baseEventQuery, baseEventQueryResults]]);
-      engine.getEvents.mockResolvedValue(results);
+      engine.getEvents.mockResolvedValue(createQueryOutcome(results));
       const media = sortItems(generateViewMediaArray({ count: 5 }));
       engine.generateMediaFromEvents.mockReturnValue(media);
 
-      expect(await manager.executeMediaQueries([baseEventQuery])).toEqual(media);
+      const engineOptions = {};
+      expect(await manager.executeMediaQueries([baseEventQuery], engineOptions)).toEqual(
+        createQueryOutcome(media),
+      );
+      expect(engine.getEvents).toHaveBeenCalledWith(
+        hass,
+        expect.anything(),
+        baseEventQuery,
+        engineOptions,
+      );
+    });
+
+    it('should handle an engine without results', async () => {
+      const api = createCardAPI();
+      vi.mocked(api.getHASSManager().getHASS).mockReturnValue(createHASS());
+
+      const engine = mock<CameraManagerEngine>();
+      const manager = await createCameraManager(api, engine);
+      engine.getEvents.mockResolvedValue(createQueryOutcome(null));
+
+      expect(await manager.executeMediaQueries([baseEventQuery])).toEqual(
+        createQueryOutcome([]),
+      );
+      expect(engine.getEvents).toHaveBeenCalled();
     });
 
     it('should handle no converted media', async () => {
@@ -1573,28 +1334,13 @@ describe('CameraManager', () => {
       const manager = await createCameraManager(api, engine);
 
       const results = new Map([[baseEventQuery, baseEventQueryResults]]);
-      engine.getEvents.mockResolvedValue(results);
+      engine.getEvents.mockResolvedValue(createQueryOutcome(results));
       engine.generateMediaFromEvents.mockReturnValue(null);
 
-      expect(await manager.executeMediaQueries([baseEventQuery])).toEqual([]);
-    });
-
-    it('should handle missing camera engine during conversion', async () => {
-      const api = createCardAPI();
-      const hass = createHASS();
-      vi.mocked(api.getHASSManager().getHASS).mockReturnValue(hass);
-
-      const engine = mock<CameraManagerEngine>();
-      vi.mocked(engine.getEngineType).mockReturnValue(Engine.Generic);
-
-      const manager = await createCameraManager(api, engine);
-
-      const results = new Map([
-        [baseEventQuery, { ...baseEventQueryResults, engine: Engine.MotionEye }],
-      ]);
-      engine.getEvents.mockResolvedValue(results);
-
-      expect(await manager.executeMediaQueries([baseEventQuery])).toEqual([]);
+      expect(await manager.executeMediaQueries([baseEventQuery])).toEqual(
+        createQueryOutcome([]),
+      );
+      expect(engine.generateMediaFromEvents).toHaveBeenCalled();
     });
 
     it('should handle recordings', async () => {
@@ -1608,11 +1354,42 @@ describe('CameraManager', () => {
       const manager = await createCameraManager(api, engine);
 
       const results = new Map([[baseRecordingQuery, baseRecordingQueryResults]]);
-      engine.getRecordings.mockResolvedValue(results);
+      engine.getRecordings.mockResolvedValue(createQueryOutcome(results));
       const media = sortItems(generateViewMediaArray({ count: 5 }));
       engine.generateMediaFromRecordings.mockReturnValue(media);
 
-      expect(await manager.executeMediaQueries([baseRecordingQuery])).toEqual(media);
+      expect(await manager.executeMediaQueries([baseRecordingQuery])).toEqual(
+        createQueryOutcome(media),
+      );
+    });
+
+    it('should handle reviews', async () => {
+      const api = createCardAPI();
+      vi.mocked(api.getHASSManager().getHASS).mockReturnValue(createHASS());
+
+      const engine = mock<CameraManagerEngine>();
+      vi.mocked(engine.getEngineType).mockReturnValue(Engine.Generic);
+
+      const manager = await createCameraManager(api, engine);
+
+      const query: ReviewQuery = {
+        source: QuerySource.Camera,
+        type: QueryType.Review,
+        cameraIDs: new Set(['id']),
+      };
+      const results: ReviewQueryResults = {
+        type: QueryResultsType.Review,
+        engine: Engine.Generic,
+      };
+      engine.getReviews.mockResolvedValue(
+        createQueryOutcome(new Map([[query, results]])),
+      );
+      const media = sortItems(generateViewMediaArray({ count: 5 }));
+      engine.generateMediaFromReviews.mockReturnValue(media);
+
+      expect(await manager.executeMediaQueries([query])).toEqual(
+        createQueryOutcome(media),
+      );
     });
 
     it('should handle missing hass', async () => {
@@ -1621,9 +1398,172 @@ describe('CameraManager', () => {
 
       const manager = await createCameraManager(createCardAPI(), engine);
       const results = new Map([[baseEventQuery, baseEventQueryResults]]);
-      engine.getEvents.mockResolvedValue(results);
+      engine.getEvents.mockResolvedValue(createQueryOutcome(results));
 
-      expect(await manager.executeMediaQueries([baseEventQuery])).toEqual([]);
+      expect(await manager.executeMediaQueries([baseEventQuery])).toEqual(
+        createQueryOutcome([]),
+      );
+    });
+
+    it('should handle missing cameras', async () => {
+      const api = createCardAPI();
+      vi.mocked(api.getHASSManager().getHASS).mockReturnValue(createHASS());
+      const manager = await createCameraManager(api);
+
+      expect(
+        await manager.executeMediaQueries([
+          { ...baseEventQuery, cameraIDs: new Set(['missing']) },
+        ]),
+      ).toEqual(createQueryOutcome([]));
+    });
+
+    describe('when a request fails', () => {
+      const error = new Error('request failed');
+      const failure: QueryFailure = {
+        error,
+        source: QuerySource.Camera,
+        ids: new Set(['failing']),
+      };
+      const query: EventQuery = {
+        source: QuerySource.Camera,
+        type: QueryType.Event,
+        cameraIDs: new Set(['working', 'failing']),
+      };
+
+      const createEngine = (type = Engine.Generic): MockProxy<CameraManagerEngine> => {
+        const engine = mock<CameraManagerEngine>();
+        engine.getEngineType.mockReturnValue(type);
+        return engine;
+      };
+
+      const createManager = async (cameras: Camera[]): Promise<CameraManager> => {
+        const api = createCardAPI();
+        vi.mocked(api.getHASSManager().getHASS).mockReturnValue(createHASS());
+        const manager = new CameraManager(api);
+        await manager.setCameras(cameras);
+        return manager;
+      };
+
+      const buildCamerasWithIDs = (
+        ids: string[],
+        engine: CameraManagerEngine,
+      ): Camera[] =>
+        buildCameras(
+          ids.map((id) => ({ config: createCameraConfig({ ...baseCameraConfig, id }) })),
+          engine,
+        );
+
+      it('should return the media and the failures of an engine', async () => {
+        const engine = createEngine();
+        const manager = await createManager(
+          buildCamerasWithIDs(['working', 'failing'], engine),
+        );
+        const media = new TestViewMedia({ cameraID: 'working' });
+        engine.getEvents.mockImplementation(async (_hass, _store, query) =>
+          createQueryOutcome(new Map([[query, baseEventQueryResults]]), [failure]),
+        );
+        engine.generateMediaFromEvents.mockReturnValue([media]);
+
+        expect(await manager.executeMediaQueries([query])).toEqual(
+          createQueryOutcome([media], [failure]),
+        );
+      });
+
+      it('should return the media and the failures of every engine', async () => {
+        const workingEngine = createEngine();
+        const failingEngine = createEngine(Engine.Frigate);
+        const manager = await createManager([
+          ...buildCamerasWithIDs(['working'], workingEngine),
+          ...buildCamerasWithIDs(['failing'], failingEngine),
+        ]);
+        const media = [
+          new TestViewMedia({
+            id: 'working',
+            cameraID: 'working',
+            startTime: new Date('2026-03-14'),
+          }),
+          new TestViewMedia({
+            id: 'failing',
+            cameraID: 'failing',
+            startTime: new Date('2026-03-15'),
+          }),
+        ];
+        workingEngine.getEvents.mockImplementation(async (_hass, _store, query) =>
+          createQueryOutcome(new Map([[query, baseEventQueryResults]])),
+        );
+        workingEngine.generateMediaFromEvents.mockReturnValue([media[0]]);
+        failingEngine.getEvents.mockImplementation(async (_hass, _store, query) =>
+          createQueryOutcome(new Map([[query, baseEventQueryResults]]), [failure]),
+        );
+        failingEngine.generateMediaFromEvents.mockReturnValue([media[1]]);
+
+        expect(await manager.executeMediaQueries([query])).toEqual(
+          createQueryOutcome(media, [failure]),
+        );
+      });
+
+      it('should return the metadata of an engine that has failures', async () => {
+        const consoleSpy = vi.spyOn(global.console, 'warn').mockReturnValue(undefined);
+        const engine = createEngine();
+        const manager = await createManager(
+          buildCamerasWithIDs(['working', 'failing'], engine),
+        );
+        const metadata = { what: new Set(['person']) };
+        engine.getMediaMetadata.mockImplementation(async (_hass, _store, query) =>
+          createQueryOutcome(
+            new Map([
+              [
+                query,
+                {
+                  type: QueryResultsType.MediaMetadata,
+                  engine: Engine.Generic,
+                  metadata,
+                },
+              ],
+            ]),
+            [failure],
+          ),
+        );
+
+        expect(await manager.getMediaMetadata()).toEqual(metadata);
+        expect(consoleSpy).toHaveBeenCalledWith('request failed');
+      });
+    });
+
+    it('should keep the media of the earliest query when queries return the same media', async () => {
+      const api = createCardAPI();
+      vi.mocked(api.getHASSManager().getHASS).mockReturnValue(createHASS());
+      const engine = mock<CameraManagerEngine>();
+      engine.getEngineType.mockReturnValue(Engine.Generic);
+      const manager = await createCameraManager(api, engine);
+
+      const clip = new TestViewMedia({ id: 'event' });
+      const snapshot = new TestViewMedia({ id: 'event' });
+
+      // The engine answers the query for clips last.
+      let answerClips: () => void = () => {};
+      const snapshotsAnswered = new Promise<void>((resolve) => {
+        answerClips = resolve;
+      });
+      engine.getEvents.mockImplementation(async (_hass, _store, query) => {
+        if (query.hasClip) {
+          await snapshotsAnswered;
+        } else {
+          answerClips();
+        }
+        return createQueryOutcome(new Map([[query, baseEventQueryResults]]));
+      });
+      engine.generateMediaFromEvents.mockImplementation((_hass, _store, query) => [
+        query.hasClip ? clip : snapshot,
+      ]);
+
+      const { results } = await manager.executeMediaQueries([
+        { ...baseEventQuery, hasClip: true },
+        { ...baseEventQuery, hasSnapshot: true },
+      ]);
+
+      expect(results).toHaveLength(1);
+      expect(results[0]).toBe(clip);
     });
 
     describe('should merge compatible queries', () => {
@@ -1651,7 +1591,7 @@ describe('CameraManager', () => {
           reviewed: false,
         };
 
-        engine.getEvents.mockResolvedValue(new Map());
+        engine.getEvents.mockResolvedValue(createQueryOutcome(new Map()));
         engine.generateMediaFromEvents.mockReturnValue([]);
 
         await manager.executeMediaQueries([query1, query2]);
@@ -1693,7 +1633,7 @@ describe('CameraManager', () => {
           reviewed: true,
         };
 
-        engine.getEvents.mockResolvedValue(new Map());
+        engine.getEvents.mockResolvedValue(createQueryOutcome(new Map()));
         engine.generateMediaFromEvents.mockReturnValue([]);
 
         await manager.executeMediaQueries([query1, query2]);
@@ -1711,7 +1651,7 @@ describe('CameraManager', () => {
         const manager = await createCameraManager(api, engine);
 
         engine.getEvents.mockResolvedValue(
-          new Map([[baseEventQuery, baseEventQueryResults]]),
+          createQueryOutcome(new Map([[baseEventQuery, baseEventQueryResults]])),
         );
         engine.generateMediaFromEvents.mockReturnValue([]);
 

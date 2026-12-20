@@ -1,5 +1,5 @@
 import { add } from 'date-fns';
-import { omit, sum } from 'lodash-es';
+import { isEmpty, omit } from 'lodash-es';
 import PQueue from 'p-queue';
 
 import { EqualityMap } from '../cache/equality-map.js';
@@ -12,10 +12,17 @@ import type {
   PTZPanTiltAction,
 } from '../config/schema/actions/custom/ptz.js';
 import type { Rotation } from '../config/schema/cameras.js';
-import type { Limited } from '../query-source.js';
+import type { HomeAssistant } from '../ha/types.js';
+import {
+  logQueryFailures,
+  mergeRequestOutcomes,
+  type Limited,
+  type QueryOutcome,
+} from '../query-source.js';
 import type { Endpoint } from '../types.js';
-import { arrayify, errorToConsole, isTruthy, setify } from '../utils/basic.js';
+import { errorToConsole, isTruthy } from '../utils/basic.js';
 import { Generation } from '../utils/concurrency/generation.js';
+import type { DateRange } from '../utils/date/range.js';
 import { log } from '../utils/debug.js';
 import type { ViewMedia } from '../view/item.js';
 import type { ViewItemCapabilities } from '../view/types.js';
@@ -29,7 +36,6 @@ import {
 } from './lifecycle.js';
 import { CameraManagerStore, type CameraManagerReadOnlyConfigStore } from './store.js';
 import {
-  QueryResultsType,
   QueryType,
   type CameraEndpoints,
   type CameraEndpointsContext,
@@ -37,87 +43,24 @@ import {
   type CameraQuery,
   type DefaultQueryParameters,
   type EngineOptions,
-  type EventQuery,
-  type EventQueryResults,
-  type EventQueryResultsMap,
   type MediaMetadata,
   type MediaMetadataQuery,
-  type MediaMetadataQueryResults,
   type MediaQuery,
-  type PartialCameraQuery,
-  type PartialEventQuery,
-  type PartialQueryConcreteType,
-  type PartialRecordingQuery,
-  type PartialRecordingSegmentsQuery,
-  type PartialReviewQuery,
-  type QueryResults,
-  type QueryReturnType,
-  type RecordingQuery,
-  type RecordingQueryResults,
-  type RecordingQueryResultsMap,
+  type RecordingSegment,
   type RecordingSegmentsQuery,
-  type RecordingSegmentsQueryResults,
-  type RecordingSegmentsQueryResultsMap,
-  type ResultsMap,
-  type ReviewQuery,
-  type ReviewQueryResults,
 } from './types.js';
+import { mergeMediaMetadata } from './utils/media-metadata.js';
 
-export class CameraQueryClassifier {
-  public static isEventQuery(
-    query: CameraQuery | PartialCameraQuery,
-  ): query is EventQuery {
-    return query.type === QueryType.Event;
-  }
-  public static isRecordingQuery(
-    query: CameraQuery | PartialCameraQuery,
-  ): query is RecordingQuery {
-    return query.type === QueryType.Recording;
-  }
-  public static isRecordingSegmentsQuery(
-    query: CameraQuery | PartialCameraQuery,
-  ): query is RecordingSegmentsQuery {
-    return query.type === QueryType.RecordingSegments;
-  }
-  public static isMediaMetadataQuery(
-    query: CameraQuery | PartialCameraQuery,
-  ): query is MediaMetadataQuery {
-    return query.type === QueryType.MediaMetadata;
-  }
-  public static isReviewQuery(
-    query: CameraQuery | PartialCameraQuery,
-  ): query is ReviewQuery {
-    return query.type === QueryType.Review;
-  }
-}
-
-export class QueryResultClassifier {
-  public static isEventQueryResult(
-    queryResults?: QueryResults | null,
-  ): queryResults is EventQueryResults {
-    return queryResults?.type === QueryResultsType.Event;
-  }
-  public static isRecordingQueryResult(
-    queryResults?: QueryResults | null,
-  ): queryResults is RecordingQueryResults {
-    return queryResults?.type === QueryResultsType.Recording;
-  }
-  public static isRecordingSegmentsQueryResult(
-    queryResults?: QueryResults | null,
-  ): queryResults is RecordingSegmentsQueryResults {
-    return queryResults?.type === QueryResultsType.RecordingSegments;
-  }
-  public static isMediaMetadataQueryResult(
-    queryResults?: QueryResults | null,
-  ): queryResults is MediaMetadataQueryResults {
-    return queryResults?.type === QueryResultsType.MediaMetadata;
-  }
-  public static isReviewQueryResult(
-    queryResults?: QueryResults | null,
-  ): queryResults is ReviewQueryResults {
-    return queryResults?.type === QueryResultsType.Review;
-  }
-}
+// Convert the results of each query in an engine's outcome to media.
+const convertToMedia = <Q, R>(
+  outcome: QueryOutcome<Map<Q, R> | null>,
+  convert: (query: Q, result: R) => ViewMedia[] | null,
+): QueryOutcome<ViewMedia[]> => ({
+  results: [...(outcome.results ?? [])].flatMap(
+    ([query, result]) => convert(query, result) ?? [],
+  ),
+  failures: outcome.failures,
+});
 
 interface SetCamerasOptions {
   engineRequestConcurrency?: number;
@@ -393,16 +336,6 @@ export class CameraManager {
     return this._store;
   }
 
-  public generateDefaultEventQueries(
-    cameraIDs: string | Set<string>,
-    partialQuery?: PartialEventQuery,
-  ): EventQuery[] | null {
-    return this._generateDefaultQueries(cameraIDs, {
-      type: QueryType.Event,
-      ...partialQuery,
-    });
-  }
-
   public getDefaultQueryParameters(
     cameraID: string,
     queryType: QueryType,
@@ -414,146 +347,88 @@ export class CameraManager {
     return camera.getEngine().getDefaultQueryParameters(camera, queryType);
   }
 
-  public generateDefaultRecordingQueries(
-    cameraIDs: string | Set<string>,
-    partialQuery?: PartialRecordingQuery,
-  ): RecordingQuery[] | null {
-    return this._generateDefaultQueries(cameraIDs, {
-      type: QueryType.Recording,
-      ...partialQuery,
-    });
-  }
-
-  public generateDefaultRecordingSegmentsQueries(
-    cameraIDs: string | Set<string>,
-    partialQuery?: PartialRecordingSegmentsQuery,
-  ): RecordingSegmentsQuery[] | null {
-    return this._generateDefaultQueries(cameraIDs, {
-      type: QueryType.RecordingSegments,
-      ...partialQuery,
-    });
-  }
-
-  public generateDefaultReviewQueries(
-    cameraIDs: string | Set<string>,
-    partialQuery?: PartialReviewQuery,
-  ): ReviewQuery[] | null {
-    return this._generateDefaultQueries(cameraIDs, {
-      type: QueryType.Review,
-      ...partialQuery,
-    });
-  }
-
-  private _generateDefaultQueries<PQT extends PartialCameraQuery>(
-    cameraIDs: string | Set<string>,
-    partialQuery: PQT,
-  ): PartialQueryConcreteType<PQT>[] | null {
-    const concreteQueries: PartialQueryConcreteType<PQT>[] = [];
-    const _cameraIDs = setify(cameraIDs);
-    const engines = this._store.getEnginesForCameraIDs(_cameraIDs);
-    if (!engines) {
-      return null;
-    }
-
-    for (const [engine, cameraIDs] of engines) {
-      let queries: CameraQuery[] | null = null;
-      /* v8 ignore else: the else path cannot be reached -- @preserve */
-      if (CameraQueryClassifier.isEventQuery(partialQuery)) {
-        queries = engine.generateDefaultEventQuery(this._store, cameraIDs, partialQuery);
-      } else if (CameraQueryClassifier.isRecordingQuery(partialQuery)) {
-        queries = engine.generateDefaultRecordingQuery(
-          this._store,
-          cameraIDs,
-          partialQuery,
-        );
-      } else if (CameraQueryClassifier.isRecordingSegmentsQuery(partialQuery)) {
-        queries = engine.generateDefaultRecordingSegmentsQuery(
-          this._store,
-          cameraIDs,
-          partialQuery,
-        );
-      } else if (CameraQueryClassifier.isReviewQuery(partialQuery)) {
-        queries = engine.generateDefaultReviewQuery(
-          this._store,
-          cameraIDs,
-          partialQuery,
-        );
-      }
-
-      for (const query of queries ?? []) {
-        concreteQueries.push(query as PartialQueryConcreteType<PQT>);
-      }
-    }
-    return concreteQueries.length ? concreteQueries : null;
-  }
-
   public async getMediaMetadata(): Promise<MediaMetadata | null> {
-    const tags: Set<string> = new Set();
-    const what: Set<string> = new Set();
-    const where: Set<string> = new Set();
-    const days: Set<string> = new Set();
-
     const query: MediaMetadataQuery = {
       type: QueryType.MediaMetadata,
       cameraIDs: this._store.getCameraIDs(),
     };
 
-    const results = await this._handleQuery(query);
-
-    for (const result of results.values()) {
-      if (result.metadata.tags) {
-        result.metadata.tags.forEach(tags.add, tags);
-      }
-      if (result.metadata.what) {
-        result.metadata.what.forEach(what.add, what);
-      }
-      if (result.metadata.where) {
-        result.metadata.where.forEach(where.add, where);
-      }
-      if (result.metadata.days) {
-        result.metadata.days.forEach(days.add, days);
-      }
-    }
-
-    if (!what.size && !where.size && !days.size && !tags.size) {
-      return null;
-    }
-    return {
-      ...(tags.size && { tags: tags }),
-      ...(what.size && { what: what }),
-      ...(where.size && { where: where }),
-      ...(days.size && { days: days }),
-    };
-  }
-
-  public async getEvents(
-    query: EventQuery | EventQuery[],
-    engineOptions?: EngineOptions,
-  ): Promise<EventQueryResultsMap> {
-    return await this._handleQuery(query, engineOptions);
-  }
-
-  public async getRecordings(
-    query: RecordingQuery | RecordingQuery[],
-    engineOptions?: EngineOptions,
-  ): Promise<RecordingQueryResultsMap> {
-    return await this._handleQuery(query, engineOptions);
-  }
-
-  public async getRecordingSegments(
-    query: RecordingSegmentsQuery | RecordingSegmentsQuery[],
-    engineOptions?: EngineOptions,
-  ): Promise<RecordingSegmentsQueryResultsMap> {
-    return await this._handleQuery(query, engineOptions);
-  }
-
-  public async executeMediaQueries<T extends MediaQuery>(
-    queries: Limited<T>[],
-    engineOptions?: EngineOptions,
-  ): Promise<ViewMedia[] | null> {
-    return this._convertQueryResultsToMedia(
-      await this._handleQuery(queries, engineOptions),
+    const { results, failures } = await this._runQueries(
+      [query],
+      (engine, hass, query) => engine.getMediaMetadata(hass, this._store, query),
     );
+    logQueryFailures(failures);
+
+    const metadata = mergeMediaMetadata(
+      results.flatMap((map) => [...map.values()].map((result) => result.metadata)),
+    );
+    return isEmpty(metadata) ? null : metadata;
+  }
+
+  /**
+   * Get the recording segments of each camera that returned results.
+   */
+  public async getRecordingSegments(
+    cameraIDs: Set<string>,
+    range: DateRange,
+  ): Promise<QueryOutcome<Map<string, RecordingSegment[]>>> {
+    const query: RecordingSegmentsQuery = {
+      type: QueryType.RecordingSegments,
+      cameraIDs,
+      ...range,
+    };
+    const { results, failures } = await this._runQueries(
+      [query],
+      (engine, hass, query) => engine.getRecordingSegments(hass, this._store, query),
+    );
+
+    const segments = new Map<string, RecordingSegment[]>();
+    for (const [query, result] of results.flatMap((map) => [...map])) {
+      for (const cameraID of query.cameraIDs) {
+        segments.set(cameraID, [...(segments.get(cameraID) ?? []), ...result.segments]);
+      }
+    }
+    return { results: segments, failures };
+  }
+
+  public async executeMediaQueries(
+    queries: Limited<MediaQuery>[],
+    engineOptions?: EngineOptions,
+  ): Promise<QueryOutcome<ViewMedia[]>> {
+    const { results, failures } = await this._runQueries(
+      queries,
+      (engine, hass, query) => this._fetchMedia(engine, hass, query, engineOptions),
+      engineOptions,
+    );
+    return { results: sortItems(results.flat()), failures };
+  }
+
+  private async _fetchMedia(
+    engine: CameraManagerEngine,
+    hass: HomeAssistant,
+    query: Limited<MediaQuery>,
+    engineOptions?: EngineOptions,
+  ): Promise<QueryOutcome<ViewMedia[]>> {
+    switch (query.type) {
+      case QueryType.Event:
+        return convertToMedia(
+          await engine.getEvents(hass, this._store, query, engineOptions),
+          (query, result) =>
+            engine.generateMediaFromEvents(hass, this._store, query, result),
+        );
+      case QueryType.Recording:
+        return convertToMedia(
+          await engine.getRecordings(hass, this._store, query, engineOptions),
+          (query, result) =>
+            engine.generateMediaFromRecordings(hass, this._store, query, result),
+        );
+      case QueryType.Review:
+        return convertToMedia(
+          await engine.getReviews(hass, this._store, query, engineOptions),
+          (query, result) =>
+            engine.generateMediaFromReviews(hass, this._store, query, result),
+        );
+    }
   }
 
   /**
@@ -714,145 +589,59 @@ export class CameraManager {
     );
   }
 
-  private async _handleQuery<QT extends CameraQuery>(
-    query: QT | QT[],
+  /**
+   * Call `request` for each engine of each query, with the query limited to the
+   * cameras of that engine.
+   */
+  private async _runQueries<Q extends CameraQuery, R>(
+    inputQueries: Q[],
+    request: (
+      engine: CameraManagerEngine,
+      hass: HomeAssistant,
+      query: Q,
+    ) => Promise<QueryOutcome<R | null>>,
     engineOptions?: EngineOptions,
-  ): Promise<Map<QT, QueryReturnType<QT>>> {
-    const _queries = this._mergeCompatibleQueries(arrayify(query));
-    const results = new Map<QT, QueryReturnType<QT>>();
-    const queryStartTime = new Date();
+  ): Promise<QueryOutcome<R[]>> {
     const hass = this._api.getHASSManager().getHASS();
-
     if (!hass) {
-      return results;
+      return { results: [], failures: [] };
     }
 
-    const processEngineQuery = async (
-      engine: CameraManagerEngine,
-      query: QT,
-    ): Promise<void> => {
-      let engineResult: Map<QT, QueryReturnType<QT>> | null = null;
+    const queries = this._mergeCompatibleQueries(inputQueries);
+    const queryStartTime = new Date();
+    const outcomes = await Promise.all(
+      queries.flatMap((query) =>
+        [...(this._store.getEnginesForCameraIDs(query.cameraIDs) ?? [])].map(
+          ([engine, cameraIDs]) =>
+            this._requestLimit.add(
+              () => request(engine, hass, { ...query, cameraIDs }),
 
-      /* v8 ignore else: the else path cannot be reached -- @preserve */
-      if (CameraQueryClassifier.isEventQuery(query)) {
-        engineResult = (await engine.getEvents(
-          hass,
-          this._store,
-          query,
-          engineOptions,
-        )) as Map<QT, QueryReturnType<QT>> | null;
-      } else if (CameraQueryClassifier.isRecordingQuery(query)) {
-        engineResult = (await engine.getRecordings(
-          hass,
-          this._store,
-          query,
-          engineOptions,
-        )) as Map<QT, QueryReturnType<QT>> | null;
-      } else if (CameraQueryClassifier.isRecordingSegmentsQuery(query)) {
-        engineResult = (await engine.getRecordingSegments(
-          hass,
-          this._store,
-          query,
-          engineOptions,
-        )) as Map<QT, QueryReturnType<QT>> | null;
-      } else if (CameraQueryClassifier.isMediaMetadataQuery(query)) {
-        engineResult = (await engine.getMediaMetadata(
-          hass,
-          this._store,
-          query,
-          engineOptions,
-        )) as Map<QT, QueryReturnType<QT>> | null;
-      } else if (CameraQueryClassifier.isReviewQuery(query)) {
-        engineResult = (await engine.getReviews(
-          hass,
-          this._store,
-          query,
-          engineOptions,
-        )) as Map<QT, QueryReturnType<QT>> | null;
-      }
-
-      engineResult?.forEach((value, key) => results.set(key, value));
-    };
-
-    const processQuery = async (query: QT): Promise<void> => {
-      const engines = this._store.getEnginesForCameraIDs(query.cameraIDs);
-      if (!engines) {
-        return;
-      }
-      await Promise.all(
-        Array.from(engines.keys()).map((engine) =>
-          this._requestLimit.add(() =>
-            processEngineQuery(engine, { ...query, cameraIDs: engines.get(engine) }),
-          ),
+              // This option only affects types: the queue has no timeout, but
+              // without the option `add` is typed as possibly returning `void`.
+              { throwOnTimeout: true },
+            ),
         ),
-      );
-    };
-
-    await Promise.all(_queries.map((query) => processQuery(query)));
-
-    const cachedOutputQueries = sum(
-      Array.from(results.values()).map((result) => Number(result.cached ?? 0)),
+      ),
     );
+    const { results, failures } = mergeRequestOutcomes(outcomes);
 
     log(
       this._api.getConfigManager().getCardWideConfig(),
       'Advanced Camera Card CameraManager request [Input queries:',
-      _queries.length,
-      ', Cached output queries:',
-      cachedOutputQueries,
-      ', Total output queries:',
-      results.size,
+      queries.length,
       ', Duration:',
       `${(new Date().getTime() - queryStartTime.getTime()) / 1000}s,`,
       ', Queries:',
-      _queries,
+      queries,
       ', Results:',
       results,
+      ', Failures:',
+      failures,
       ', Options:',
       engineOptions ?? {},
       ']',
     );
-    return results;
-  }
-
-  private _convertQueryResultsToMedia<QT extends CameraQuery>(
-    results: ResultsMap<QT>,
-  ): ViewMedia[] {
-    const mediaArray: ViewMedia[] = [];
-    const hass = this._api.getHASSManager().getHASS();
-
-    if (!hass) {
-      return mediaArray;
-    }
-
-    for (const [query, result] of results.entries()) {
-      const engine = this._store.getEngineOfType(result.engine);
-
-      if (engine) {
-        let media: ViewMedia[] | null = null;
-        /* v8 ignore else: the else path cannot be reached -- @preserve */
-        if (
-          CameraQueryClassifier.isEventQuery(query) &&
-          QueryResultClassifier.isEventQueryResult(result)
-        ) {
-          media = engine.generateMediaFromEvents(hass, this._store, query, result);
-        } else if (
-          CameraQueryClassifier.isRecordingQuery(query) &&
-          QueryResultClassifier.isRecordingQueryResult(result)
-        ) {
-          media = engine.generateMediaFromRecordings(hass, this._store, query, result);
-        } else if (
-          CameraQueryClassifier.isReviewQuery(query) &&
-          QueryResultClassifier.isReviewQueryResult(result)
-        ) {
-          media = engine.generateMediaFromReviews(hass, this._store, query, result);
-        }
-        if (media) {
-          mediaArray.push(...media);
-        }
-      }
-    }
-    return sortItems(mediaArray);
+    return { results, failures };
   }
 
   public getCameraEndpoints(

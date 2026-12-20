@@ -10,7 +10,7 @@ import { ViewTransitionPolicy } from '../../../src/card-controller/view/view-tra
 import type { PartialZoomSettings } from '../../../src/components-lib/zoom/types';
 import type { AdvancedCameraCardView } from '../../../src/config/schema/common/const';
 import { MEDIA_CHUNK_SIZE_DEFAULT } from '../../../src/const';
-import { QuerySource } from '../../../src/query-source';
+import { QuerySource, type QueryFailure } from '../../../src/query-source';
 import { QueryResults } from '../../../src/view/query-results';
 import { createLastSpan, UnifiedQuery } from '../../../src/view/unified-query';
 import type { View } from '../../../src/view/view';
@@ -24,6 +24,7 @@ import { createCardAPI } from '../../test-utils';
 import {
   createEventQuery,
   createFolderQuery,
+  createQueryFailure,
   createQuerySpan,
   createView,
   isEventQuery,
@@ -698,6 +699,62 @@ describe('ViewTransitionPolicy', () => {
 
       expect(policy.isDefaultQuery(createView(shownView), query)).toBe(expected);
     });
+  });
+
+  describe('shouldUseRetriedResults', () => {
+    const createResults = (ids: string[], failures?: QueryFailure[]): QueryResults =>
+      new QueryResults({
+        results: ids.map((id) => new TestViewMedia({ id })),
+        failures,
+      });
+    const office = createQueryFailure('office');
+    const hall = createQueryFailure('hall');
+    const folderNamedOffice = createQueryFailure('office', {
+      source: QuerySource.Folder,
+    });
+
+    it.each([
+      ['a camera recovered without media', ['a'], []],
+      ['a camera recovered and its media replaced older media', ['b'], []],
+      ['a camera that still fails has some new media', ['a', 'b'], [office]],
+    ])('should use the retried results when %s', (_name, ids, failures) => {
+      expect(
+        new ViewTransitionPolicy(createCardAPI()).shouldUseRetriedResults(
+          createResults(['a'], [office]),
+          createResults(ids, failures),
+        ),
+      ).toBe(true);
+    });
+
+    it.each([
+      ['nothing changed', ['a'], [office], ['a'], [office]],
+      ['there was and is no media', [], [office], [], [office]],
+      [
+        'the same camera failed in fewer requests',
+        ['a'],
+        [office],
+        ['a'],
+        [office, office],
+      ],
+      ['another camera failed', ['a', 'b'], [hall], ['a'], [office, folderNamedOffice]],
+      [
+        'a folder with the ID of the camera failed',
+        ['b'],
+        [folderNamedOffice],
+        ['a'],
+        [office],
+      ],
+    ])(
+      'should not use the retried results when %s',
+      (_name, ids, failures, currentIDs, currentFailures) => {
+        expect(
+          new ViewTransitionPolicy(createCardAPI()).shouldUseRetriedResults(
+            createResults(currentIDs, currentFailures),
+            createResults(ids, failures),
+          ),
+        ).toBe(false);
+      },
+    );
   });
 
   describe('getDefaultQuery', () => {
