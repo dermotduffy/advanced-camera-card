@@ -35,7 +35,7 @@ export const FRIGATE_CLIENT_ID = 'frigate';
 const FRIGATE_CONFIG_ENTRY_ID = 'frigate-config-entry';
 
 // A second Frigate instance, which fails every request.
-const UNREACHABLE_FRIGATE_CLIENT_ID = 'unreachable-frigate';
+export const UNREACHABLE_FRIGATE_CLIENT_ID = 'unreachable-frigate';
 export const UNREACHABLE_CAMERA_ENTITY = 'camera.cabin';
 export const UNREACHABLE_CAMERA_TITLE = 'Cabin';
 

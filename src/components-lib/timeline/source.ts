@@ -69,6 +69,9 @@ export type AdvancedCameraCardTimelineItem = TimelineItem & {
 interface AdvancedCameraCardGroup {
   id: string;
   content: string;
+
+  // The position of the group's row, counted from the top.
+  order: number;
 }
 
 // Events and reviews each get their own timeline item. Recordings do not: they
@@ -120,7 +123,7 @@ export class TimelineDataSource {
     this._shape = shape;
     this._showRecordings = showRecordings;
 
-    this._groups = this._generateGroups();
+    this._groups = new DataSet(this._generateGroups());
   }
 
   get dataset(): DataSet<AdvancedCameraCardTimelineItem> {
@@ -131,8 +134,29 @@ export class TimelineDataSource {
     return this._groups;
   }
 
-  get shape(): UnifiedQuery {
-    return this._shape;
+  /**
+   * Switch to a superset of the current shape (e.g. supporting additional
+   * cameras) while keeping the dataset's items, or return false for any other
+   * shape.
+   */
+  public extendShape(shape: UnifiedQuery): boolean {
+    if (!shape.isSupersetOf(this._shape)) {
+      return false;
+    }
+    if (shape.isEqual(this._shape)) {
+      return true;
+    }
+
+    this._shape = shape;
+    this._groups.update(this._generateGroups());
+
+    // These ranges were fetched for the previous shape only. A refresh still
+    // running for the previous shape adds its range to the set it began with,
+    // so replace the sets rather than clear them, to stop that range counting
+    // as fetched for the new shape.
+    this._recordingRanges = new MemoryRangeSet();
+    this._cache = new ExpiringMemoryRangeSet();
+    return true;
   }
 
   public areResultsFresh(resultsTimestamp: Date, query: UnifiedQuery): boolean {
@@ -147,7 +171,7 @@ export class TimelineDataSource {
     return `folder/${folderConfig.id}`;
   }
 
-  private _generateGroups(): DataSet<AdvancedCameraCardGroup> {
+  private _generateGroups(): AdvancedCameraCardGroup[] {
     const groups: AdvancedCameraCardGroup[] = [];
 
     // Add folder-based groups
@@ -157,6 +181,7 @@ export class TimelineDataSource {
       groups.push({
         id: folderID,
         content: folderQuery.folder.title ?? folderID,
+        order: groups.length,
       });
     }
 
@@ -167,10 +192,11 @@ export class TimelineDataSource {
       groups.push({
         id: this._getGroupIDForCamera(cameraID),
         content: cameraMetadata?.title ?? cameraID,
+        order: groups.length,
       });
     });
 
-    return new DataSet(groups);
+    return groups;
   }
 
   public rewriteEvent(id: IdType): void {
@@ -246,9 +272,10 @@ export class TimelineDataSource {
 
   private async _refreshQuery(window: TimelineWindow): Promise<void> {
     const cacheFriendlyWindow = convertRangeToCacheFriendlyTimes(window);
+    const cache = this._cache;
 
     if (
-      this._cache.hasCoverage({
+      cache.hasCoverage({
         start: cacheFriendlyWindow.start,
         end: sub(capEndDate(cacheFriendlyWindow.end), {
           seconds: TIMELINE_FRESHNESS_TOLERANCE_SECONDS,
@@ -274,7 +301,7 @@ export class TimelineDataSource {
       return;
     }
 
-    this._cache.add({
+    cache.add({
       ...cacheFriendlyWindow,
       expires: add(new Date(), { seconds: TIMELINE_FRESHNESS_TOLERANCE_SECONDS }),
     });
@@ -341,10 +368,12 @@ export class TimelineDataSource {
       this._dataset.add(recordings);
     };
 
+    const recordingRanges = this._recordingRanges;
+
     // Calculate an end date that's slightly short of the current time to allow
     // for caching up to the freshness tolerance.
     if (
-      this._recordingRanges.hasCoverage({
+      recordingRanges.hasCoverage({
         start: window.start,
         end: sub(capEndDate(window.end), {
           seconds: TIMELINE_FRESHNESS_TOLERANCE_SECONDS,
@@ -381,7 +410,7 @@ export class TimelineDataSource {
       return;
     }
 
-    this._recordingRanges.add({
+    recordingRanges.add({
       start: cacheFriendlyWindow.start,
       end: cacheFriendlyWindow.end,
     });

@@ -201,16 +201,31 @@ export class UnifiedQuery {
   /**
    * Check if this query is a superset of another query: either the two are
    * equal, or this query has no span and each node of the other is covered by
-   * one of its own (a node that is identical apart from its time range, which
-   * spans at least the other node's time range). A query with a span over a
-   * wider time range can return other results, so it covers nothing else.
+   * one of its own (a node that is identical except for its cameras and its
+   * time range, which include at least the other node's cameras and time
+   * range). A query with a span over a wider time range can return other
+   * results, so it covers nothing else.
    */
   public isSupersetOf(that: UnifiedQuery): boolean {
     const nodeCovers = (thisNode: QueryNode, thatNode: QueryNode): boolean => {
-      const stripTimeRange = (query: QueryNode) => omit(query, ['start', 'end']);
+      const stripCamerasAndTimeRange = (query: QueryNode) =>
+        omit(query, ['cameraIDs', 'start', 'end']);
       return (
-        isEqual(stripTimeRange(thisNode), stripTimeRange(thatNode)) &&
+        isEqual(
+          stripCamerasAndTimeRange(thisNode),
+          stripCamerasAndTimeRange(thatNode),
+        ) &&
+        camerasCover(thisNode, thatNode) &&
         timeRangeCovers(thisNode, thatNode)
+      );
+    };
+
+    const camerasCover = (source: QueryNode, target: QueryNode): boolean => {
+      const getCameraIDs = (node: QueryNode): Set<string> =>
+        this._isMediaQuery(node) ? node.cameraIDs : new Set();
+      const sourceCameraIDs = getCameraIDs(source);
+      return [...getCameraIDs(target)].every((cameraID) =>
+        sourceCameraIDs.has(cameraID),
       );
     };
 

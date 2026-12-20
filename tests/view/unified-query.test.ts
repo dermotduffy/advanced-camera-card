@@ -542,6 +542,40 @@ describe('UnifiedQuery', () => {
       expect(superset.isSupersetOf(subset)).toBe(true);
     });
 
+    it('should return true when a node has a subset of the cameras of the other', () => {
+      const superset = new UnifiedQuery({
+        nodes: [createEventQuery('front', { cameraIDs: new Set(['front', 'back']) })],
+      });
+      const subset = new UnifiedQuery({ nodes: [createEventQuery('front')] });
+
+      expect(superset.isSupersetOf(subset)).toBe(true);
+      expect(subset.isSupersetOf(superset)).toBe(false);
+    });
+
+    it('should return false when a node with more cameras has another filter', () => {
+      const query1 = new UnifiedQuery({
+        nodes: [
+          createEventQuery('front', {
+            cameraIDs: new Set(['front', 'back']),
+            hasClip: true,
+          }),
+        ],
+      });
+      const query2 = new UnifiedQuery({ nodes: [createEventQuery('front')] });
+
+      expect(query1.isSupersetOf(query2)).toBe(false);
+    });
+
+    it('should return true when a folder node is added to a camera node', () => {
+      const superset = new UnifiedQuery({
+        nodes: [createFolderQuery('folder'), createEventQuery('front')],
+      });
+      const subset = new UnifiedQuery({ nodes: [createEventQuery('front')] });
+
+      expect(superset.isSupersetOf(subset)).toBe(true);
+      expect(subset.isSupersetOf(superset)).toBe(false);
+    });
+
     it('should return false when target has node not in source', () => {
       const query1 = new UnifiedQuery({ nodes: [createEventQuery('front')] });
 

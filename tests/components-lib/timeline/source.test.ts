@@ -17,6 +17,7 @@ import type { CameraManager } from '../../../src/camera-manager/manager';
 import {
   QueryType,
   type EventQuery,
+  type RecordingSegment,
   type ReviewQuery,
 } from '../../../src/camera-manager/types';
 import type { FoldersManager } from '../../../src/card-controller/folders/manager';
@@ -29,13 +30,14 @@ import {
   type AdvancedCameraCardTimelineItem,
 } from '../../../src/components-lib/timeline/source';
 import type { ConditionStateManagerReadonlyInterface } from '../../../src/condition-trigger/conditions/types';
-import { QuerySource } from '../../../src/query-source';
+import { QuerySource, type QueryOutcome } from '../../../src/query-source';
 import { convertRangeToCacheFriendlyTimes } from '../../../src/utils/date/range-to-cache-friendly';
-import { ViewMediaType } from '../../../src/view/item';
+import { ViewMediaType, type ViewMedia } from '../../../src/view/item';
 import { QueryResults } from '../../../src/view/query-results';
 import { UnifiedQuery, type QueryNode } from '../../../src/view/unified-query';
 import { createCameraManager, createStore } from '../../camera-manager/test-utils';
 import { createFolder } from '../../test-utils';
+import { createPromiseWithResolvers } from '../../utils/test-utils';
 import {
   createQueryFailure,
   createQueryOutcome,
@@ -164,10 +166,12 @@ describe('TimelineDataSource', () => {
       expect(source.groups.get('camera/camera-1')).toEqual({
         content: 'Camera Title',
         id: 'camera/camera-1',
+        order: 0,
       });
       expect(source.groups.get('camera/camera-2')).toEqual({
         content: 'Camera Title',
         id: 'camera/camera-2',
+        order: 1,
       });
     });
 
@@ -184,6 +188,7 @@ describe('TimelineDataSource', () => {
       expect(source.groups.get('folder/folder-1')).toEqual({
         content: 'Folder Title',
         id: 'folder/folder-1',
+        order: 0,
       });
     });
 
@@ -202,6 +207,7 @@ describe('TimelineDataSource', () => {
       expect(source.groups.get('camera/camera-1')).toEqual({
         content: 'camera-1',
         id: 'camera/camera-1',
+        order: 0,
       });
     });
 
@@ -224,6 +230,7 @@ describe('TimelineDataSource', () => {
       expect(source.groups.get('folder/folder-1')).toEqual({
         content: 'folder/folder-1',
         id: 'folder/folder-1',
+        order: 0,
       });
     });
   });
@@ -1097,19 +1104,98 @@ describe('TimelineDataSource', () => {
     });
   });
 
-  describe('shape getter', () => {
-    it('should return the shape query', () => {
-      const source = createSource(
-        createTestCameraManager(),
+  describe('should handle a new shape', () => {
+    const window: TimelineWindow = { start, end };
+    const widerReviewQuery = new UnifiedQuery({
+      nodes: [{ ...reviewQueryNode, cameraIDs: new Set(['camera-0', 'camera-1']) }],
+    });
+
+    const createReviewSource = (cameraManager: CameraManager): TimelineDataSource =>
+      createSource(
+        cameraManager,
         mock<FoldersManager>(),
         mock<ConditionStateManagerReadonlyInterface>(),
-        cameraEventsQuery,
-        true,
+        reviewQuery,
       );
 
-      const shape = source.shape;
+    const getGroupIDsInOrder = (source: TimelineDataSource): unknown[] =>
+      source.groups.getIds({ order: 'order' });
 
-      expect(shape).toBe(cameraEventsQuery);
+    it('should add a group for another camera in the order of the new shape', () => {
+      const source = createReviewSource(createTestCameraManager());
+
+      expect(source.extendShape(widerReviewQuery)).toBe(true);
+
+      expect(getGroupIDsInOrder(source)).toEqual(['camera/camera-0', 'camera/camera-1']);
+    });
+
+    it('should keep the items in the dataset', async () => {
+      const source = createReviewSource(createTestCameraManager());
+      await source.refresh(window);
+
+      source.extendShape(widerReviewQuery);
+
+      expect(new Set(source.dataset.getIds())).toEqual(
+        new Set([TEST_MEDIA_ID, EXPECTED_RECORDING_ID]),
+      );
+    });
+
+    it('should refuse a shape that asks for other media', () => {
+      const source = createReviewSource(createTestCameraManager());
+
+      expect(source.extendShape(cameraEventsQuery)).toBe(false);
+
+      expect(getGroupIDsInOrder(source)).toEqual(['camera/camera-1']);
+    });
+
+    it('should fetch a cached window again for the new shape', async () => {
+      const cameraManager = createTestCameraManager();
+      const source = createReviewSource(cameraManager);
+      await source.refresh(window);
+
+      source.extendShape(widerReviewQuery);
+      await source.refresh(window);
+
+      expect(cameraManager.executeMediaQueries).toHaveBeenCalledTimes(2);
+      expect(cameraManager.getRecordingSegments).toHaveBeenLastCalledWith(
+        new Set(['camera-0', 'camera-1']),
+        convertRangeToCacheFriendlyTimes(window),
+      );
+      expect(cameraManager.getRecordingSegments).toHaveBeenCalledTimes(2);
+    });
+
+    it('should not fetch a cached window again for an equal shape', async () => {
+      const cameraManager = createTestCameraManager();
+      const source = createReviewSource(cameraManager);
+      await source.refresh(window);
+
+      expect(source.extendShape(reviewQuery.clone())).toBe(true);
+      await source.refresh(window);
+
+      expect(cameraManager.executeMediaQueries).toHaveBeenCalledTimes(1);
+      expect(cameraManager.getRecordingSegments).toHaveBeenCalledTimes(1);
+    });
+
+    it('should not cache the window of a refresh that began before the shape changed', async () => {
+      const cameraManager = createTestCameraManager();
+      const media = createPromiseWithResolvers<QueryOutcome<ViewMedia[]>>();
+      const segments =
+        createPromiseWithResolvers<QueryOutcome<Map<string, RecordingSegment[]>>>();
+      vi.mocked(cameraManager.executeMediaQueries).mockReturnValueOnce(media.promise);
+      vi.mocked(cameraManager.getRecordingSegments).mockReturnValueOnce(
+        segments.promise,
+      );
+      const source = createReviewSource(cameraManager);
+      const refreshed = source.refresh(window);
+
+      source.extendShape(widerReviewQuery);
+      media.resolve(createQueryOutcome([testCameraMedia]));
+      segments.resolve(createQueryOutcome(new Map([[CAMERA_ID, []]])));
+      await refreshed;
+      await source.refresh(window);
+
+      expect(cameraManager.executeMediaQueries).toHaveBeenCalledTimes(2);
+      expect(cameraManager.getRecordingSegments).toHaveBeenCalledTimes(2);
     });
   });
 

@@ -32,6 +32,7 @@ import {
   mountCardWithFrigate,
   mountCardWithUnreachableCamera,
   UNREACHABLE_CAMERA_TITLE,
+  UNREACHABLE_FRIGATE_CLIENT_ID,
 } from '../browser/fake-frigate';
 import type { FakeHASS } from '../browser/fake-hass';
 import { MountedCardFactory, type MountedCard } from '../browser/mounted-card';
@@ -453,12 +454,17 @@ describe('AdvancedCameraCardTimelineCore', () => {
     const mount = async (
       reviews: FrigateReview[],
       prepareHASS?: (hass: FakeHASS) => void,
+      options?: { mini?: boolean },
     ): Promise<{ card: MountedCard; hass: FakeHASS }> =>
       await mountCardWithUnreachableCamera(
         // Disable automatic retries, so that only the timeline can run the query
         // again.
         {
-          view: { default: 'timeline', issues: { retry_seconds: 0 } },
+          view: {
+            default: options?.mini ? 'live' : 'timeline',
+            issues: { retry_seconds: 0 },
+          },
+          ...(options?.mini && { live: { controls: { timeline: { mode: 'below' } } } }),
           status_bar: { style: 'outside' },
         },
         { reviews },
@@ -495,6 +501,45 @@ describe('AdvancedCameraCardTimelineCore', () => {
       await card.waitForSelector('.vis-item:not(.vis-background)');
       expect(getRowLabels(card)).toEqual([CAMERA_NAME, UNREACHABLE_CAMERA_TITLE]);
     });
+
+    it.each([
+      ['the timeline', false],
+      ['the mini timeline', true],
+    ])(
+      'should keep %s and its media when a camera becomes ready later',
+      async (_name, mini) => {
+        let release = (): void => {};
+        const { card } = await mount(
+          [createTestFrigateReview('review', getRecentTime(600))],
+          (hass) =>
+            (release = holdFrigateCameraInitialization(
+              hass,
+              UNREACHABLE_FRIGATE_CLIENT_ID,
+            )),
+          { mini },
+        );
+        const getTimeline = (): Element | null => deepQuery(card.card, '.vis-timeline');
+        const getItem = (): Element | null =>
+          deepQuery(card.card, '.vis-item:not(.vis-background)');
+
+        await card.waitForSelector('.vis-item:not(.vis-background)');
+        const timeline = getTimeline();
+        const item = getItem();
+        expect(getRowLabels(card)).toHaveLength(1);
+
+        release();
+
+        // vis-timeline draws the new rows and moves the item into its row in
+        // separate DOM updates, so wait for both.
+        await card.waitForRender(
+          () => (getRowLabels(card).length === 2 && getItem() ? true : null),
+          'the row of the camera that became ready, and the item',
+        );
+        expect(getRowLabels(card)).toEqual([CAMERA_NAME, UNREACHABLE_CAMERA_TITLE]);
+        expect(getTimeline()).toBe(timeline);
+        expect(getItem()).toBe(item);
+      },
+    );
 
     it('should name the camera that failed', async () => {
       const { card } = await mount([

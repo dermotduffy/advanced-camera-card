@@ -1,6 +1,7 @@
 import { add, format } from 'date-fns';
 import { LitElement } from 'lit';
 import moment from 'moment';
+import { DataSet } from 'vis-data';
 import type {
   TimelineEventPropertiesResult,
   TimelineFormatOption,
@@ -40,7 +41,9 @@ import {
 } from '../../../src/view/unified-query';
 import { createCameraManager, createStore } from '../../camera-manager/test-utils';
 import { createHASS, stubDateTimeLocale, stubMatchMedia } from '../../test-utils';
+import { createPromiseWithResolvers } from '../../utils/test-utils';
 import {
+  createEventQuery,
   createQueryFailure,
   createQueryOutcome,
   createReviewQuery,
@@ -63,6 +66,10 @@ const WINDOW: TimelineWindow = {
   start: new Date('2026-09-01T12:00:00Z'),
   end: new Date('2026-09-01T13:00:00Z'),
 };
+
+const TWO_CAMERA_QUERY = new UnifiedQuery({
+  nodes: [createReviewQuery(CAMERA_ID, { cameraIDs: new Set([CAMERA_ID, 'camera-2']) })],
+});
 
 class TimelineControllerTestHost extends LitElement {}
 customElements.define(
@@ -202,6 +209,17 @@ const createReviewMedia = (options?: {
     startTime: options?.startTime ?? add(WINDOW.start, { minutes: 29 }),
     endTime: options?.endTime ?? add(WINDOW.start, { minutes: 31 }),
   });
+
+// The items and groups that the controller created its newest timeline with.
+const getTimelineData = (): {
+  dataset: DataSet<AdvancedCameraCardTimelineItem>;
+  groups: DataSet<{ id: string }> | null;
+} => {
+  const args: unknown[] = timelineConstructor.mock.lastCall ?? [];
+  const [, dataset, groups] = args;
+  assert(dataset instanceof DataSet);
+  return { dataset, groups: groups instanceof DataSet ? groups : null };
+};
 
 const dragTimeline = (harness: TestHarness, pointerTime: Date): void => {
   harness.trigger(
@@ -635,6 +653,41 @@ describe('TimelineController', () => {
 
         expect(harness.manager.setViewWithMergedContext).not.toHaveBeenCalled();
       });
+
+      it("should keep the view's query when a camera is added to it while the timeline fetches", async () => {
+        const harness = await createHarnessWithMedia();
+        const window: TimelineWindow = {
+          start: add(WINDOW.start, { days: -3 }),
+          end: add(WINDOW.end, { days: -3 }),
+        };
+        vi.mocked(harness.timeline.getWindow).mockReturnValue(window);
+
+        // The view manager adds a camera to the view's query during the
+        // timeline's fetch.
+        vi.mocked(harness.cameraManager.executeMediaQueries).mockImplementationOnce(
+          async () => {
+            vi.mocked(harness.manager.getView).mockReturnValue(
+              createView({
+                view: 'live',
+                camera: CAMERA_ID,
+                query: TWO_CAMERA_QUERY,
+                queryResults: new QueryResults({ results: [], selectedIndex: 0 }),
+                context: { timeline: { window } },
+              }),
+            );
+            return createQueryOutcome([]);
+          },
+        );
+
+        await harness.trigger('rangechanged', { ...window, byUser: true });
+
+        expect(harness.manager.setViewWithMergedContext).toHaveBeenCalledWith({
+          timeline: { window },
+        });
+        expect(
+          harness.manager.setViewByParametersWithExistingQuery,
+        ).not.toHaveBeenCalled();
+      });
     });
 
     describe("when the view's query is the default", () => {
@@ -653,6 +706,103 @@ describe('TimelineController', () => {
         assert(query);
         expect(query.isDefaultFor(defaultFor)).toBe(expected);
       });
+    });
+  });
+
+  describe('should handle a query change', () => {
+    it('should keep the timeline and its items when the query adds a camera', async () => {
+      const harness = await createHarness({
+        mini: false,
+        media: [createReviewMedia()],
+      });
+
+      harness.controller.setOptions({
+        ...harness.controllerOptions,
+        query: TWO_CAMERA_QUERY,
+      });
+
+      expect(harness.timeline.destroy).not.toHaveBeenCalled();
+      const { dataset, groups } = getTimelineData();
+      expect(dataset.getIds()).toEqual(['review-1']);
+      expect(groups?.getIds()).toEqual([`camera/${CAMERA_ID}`, 'camera/camera-2']);
+    });
+
+    it('should replace the timeline when the query asks for other media', async () => {
+      const harness = await createHarness({ mini: false });
+
+      harness.controller.setOptions({
+        ...harness.controllerOptions,
+        query: new UnifiedQuery({ nodes: [createEventQuery(CAMERA_ID)] }),
+      });
+
+      expect(harness.timeline.destroy).toHaveBeenCalled();
+    });
+
+    it('should add rows to a mini timeline without replacing it when the query adds a camera', async () => {
+      const harness = await createHarness({ media: [createReviewMedia()] });
+      expect(getTimelineData().groups).toBeNull();
+
+      harness.controller.setOptions({
+        ...harness.controllerOptions,
+        query: TWO_CAMERA_QUERY,
+      });
+
+      expect(harness.timeline.destroy).not.toHaveBeenCalled();
+      expect(getTimelineData().dataset.getIds()).toEqual(['review-1']);
+      const groups = vi.mocked(harness.timeline.setGroups).mock.lastCall?.[0];
+      assert(groups instanceof DataSet);
+      expect(groups.getIds()).toEqual([`camera/${CAMERA_ID}`, 'camera/camera-2']);
+    });
+  });
+
+  describe('when the timeline is recreated', () => {
+    // Give the controller another camera manager, which makes it recreate the
+    // timeline, and answer the new timeline's own query with timelineOutcome.
+    const recreateTimeline = (
+      harness: TestHarness,
+      timelineOutcome: Promise<QueryOutcome<ViewMedia[]>>,
+    ): { dataset: DataSet<AdvancedCameraCardTimelineItem>; updated: Promise<void> } => {
+      const cameraManager = createCameraManager();
+      vi.mocked(cameraManager.executeMediaQueries).mockReturnValue(timelineOutcome);
+
+      harness.controller.setOptions({
+        ...harness.controllerOptions,
+        cameraManagerEpoch: { manager: cameraManager },
+      });
+      harness.controller.setTimelineElement(document.createElement('div'));
+      const updated = harness.controller.setView(
+        mock<ViewManagerEpoch>({ manager: harness.manager }),
+      );
+
+      return { dataset: getTimelineData().dataset, updated };
+    };
+
+    it("should show the view's media before the timeline's own query finishes", async () => {
+      const harness = await createHarness({ media: [createReviewMedia()] });
+      const { promise, resolve } =
+        createPromiseWithResolvers<QueryOutcome<ViewMedia[]>>();
+
+      const { dataset, updated } = recreateTimeline(harness, promise);
+
+      expect(dataset.getIds()).toEqual(['review-1']);
+
+      resolve(createQueryOutcome([createReviewMedia({ id: 'review-2' })]));
+      await updated;
+
+      expect(dataset.getIds()).toEqual(['review-1', 'review-2']);
+    });
+
+    it("should keep the view's media when the timeline's own query returns the same item", async () => {
+      const media = createReviewMedia();
+      const harness = await createHarness({ media: [media] });
+
+      const { dataset, updated } = recreateTimeline(
+        harness,
+        Promise.resolve(createQueryOutcome([createReviewMedia()])),
+      );
+      await updated;
+
+      expect(dataset.get('review-1')?.media).toBe(media);
     });
   });
 
