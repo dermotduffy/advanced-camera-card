@@ -3,7 +3,7 @@ import { orderBy, uniqBy } from 'lodash-es';
 
 import { QUERY_LIMIT_DEFAULT } from './const';
 import type { Severity } from './severity';
-import { errorToConsole } from './utils/basic';
+import { errorToConsole, isTruthy } from './utils/basic';
 import type { PartialDateRange } from './utils/date/range';
 
 export enum QuerySource {
@@ -59,18 +59,28 @@ export interface QueryOutcome<T> {
  * failure when the request throws an exception, so that the caller can still
  * return the media of its other requests.
  */
-export const catchRequestFailure = async (
+export const catchRequestFailure = async <T>(
   source: QuerySource,
   ids: ReadonlySet<string>,
-  request: () => Promise<void>,
-): Promise<QueryFailure | null> => {
+  request: () => Promise<T>,
+): Promise<QueryOutcome<T | null>> => {
   try {
-    await request();
-    return null;
+    return { results: await request(), failures: [] };
   } catch (error) {
-    return { error, source, ids };
+    return { results: null, failures: [{ error, source, ids }] };
   }
 };
+
+/**
+ * Merge the outcomes of several requests into one that has all of their results
+ * and failures.
+ */
+export const mergeRequestOutcomes = <T>(
+  outcomes: QueryOutcome<T | null>[],
+): QueryOutcome<T[]> => ({
+  results: outcomes.map((outcome) => outcome.results).filter(isTruthy),
+  failures: outcomes.flatMap((outcome) => outcome.failures),
+});
 
 export const getFailedIDs = (
   failures: QueryFailure[],

@@ -33,12 +33,13 @@ import {
   getItemsBeyondCursor,
   getTimeRangeBeyondCursor,
   hasUnsupportedFilters,
+  mergeRequestOutcomes,
   QuerySource,
   sortByKeyWithLimit,
   type Limited,
   type QueryOutcome,
 } from '../../query-source.js';
-import { allPromises, isTruthy } from '../../utils/basic';
+import { allPromises } from '../../utils/basic';
 import { formatISODate } from '../../utils/date/iso';
 import type { PartialDateRange } from '../../utils/date/range';
 import { isValidDate } from '../../utils/date/validity';
@@ -55,12 +56,14 @@ import {
   type EventQuery,
   type EventQueryResults,
   type EventQueryResultsMap,
+  type MediaMetadata,
   type MediaMetadataQuery,
   type MediaMetadataQueryResults,
   type MediaMetadataQueryResultsMap,
   type QueryResults,
   type QueryReturnType,
 } from '../types';
+import { mergeMediaMetadata } from '../utils/media-metadata';
 import { MotionEyeCamera } from './camera';
 import type { MotionEyeEventQueryResults } from './types';
 
@@ -287,25 +290,25 @@ export class MotionEyeCameraManagerEngine extends BrowseMediaCameraManagerEngine
     const cursor = query.cursor;
     const order = query.order ?? 'newest-first';
 
-    const output: EventQueryResultsMap = new Map();
-    const getEventsForCamera = async (cameraID: string): Promise<void> => {
+    const getEventsForCamera = async (
+      cameraID: string,
+    ): Promise<[EventQuery, EventQueryResults] | null> => {
       const perCameraQuery = { ...query, cameraIDs: new Set([cameraID]) };
       const cachedResult =
         engineOptions?.allowCached ?? true
           ? this._requestCache.get(perCameraQuery)
           : null;
       if (cachedResult) {
-        output.set(perCameraQuery, cachedResult as EventQueryResults);
-        return;
+        return [perCameraQuery, cachedResult as EventQueryResults];
       }
 
       const camera = store.getCamera(cameraID);
       if (!(camera instanceof EntityCamera)) {
-        return;
+        return null;
       }
       const roots = this._getMediaRoots(camera, perCameraQuery);
       if (!roots?.length) {
-        return;
+        return null;
       }
 
       const cameraConfig = camera.getConfig();
@@ -381,15 +384,17 @@ export class MotionEyeCameraManagerEngine extends BrowseMediaCameraManagerEngine
       };
 
       this._requestCache.set(perCameraQuery, { ...result, cached: true }, result.expiry);
-      output.set(perCameraQuery, result);
+      return [perCameraQuery, result];
     };
 
-    const failures = await allPromises(query.cameraIDs, (cameraID) =>
-      catchRequestFailure(QuerySource.Camera, new Set([cameraID]), () =>
-        getEventsForCamera(cameraID),
+    const { results, failures } = mergeRequestOutcomes(
+      await allPromises(query.cameraIDs, (cameraID) =>
+        catchRequestFailure(QuerySource.Camera, new Set([cameraID]), () =>
+          getEventsForCamera(cameraID),
+        ),
       ),
     );
-    return { results: output.size ? output : null, failures: failures.filter(isTruthy) };
+    return { results: results.length ? new Map(results) : null, failures };
   }
 
   public generateMediaFromEvents(
@@ -421,11 +426,11 @@ export class MotionEyeCameraManagerEngine extends BrowseMediaCameraManagerEngine
       }
     }
 
-    const days: Set<string> = new Set();
-    const getDaysForCamera = async (cameraID: string): Promise<void> => {
+    const getDaysForCamera = async (cameraID: string): Promise<MediaMetadata> => {
+      const days: Set<string> = new Set();
       const camera = store.getCamera(cameraID);
       if (!(camera instanceof EntityCamera)) {
-        return;
+        return { days };
       }
       const directories = (
         await allPromises(
@@ -459,22 +464,21 @@ export class MotionEyeCameraManagerEngine extends BrowseMediaCameraManagerEngine
           days.add(formatISODate(day));
         }
       }
+      return { days };
     };
 
-    const failures = (
+    const { results, failures } = mergeRequestOutcomes(
       await allPromises(query.cameraIDs, (cameraID) =>
         catchRequestFailure(QuerySource.Camera, new Set([cameraID]), () =>
           getDaysForCamera(cameraID),
         ),
-      )
-    ).filter(isTruthy);
+      ),
+    );
 
     const result: MediaMetadataQueryResults = {
       type: QueryResultsType.MediaMetadata,
       engine: Engine.MotionEye,
-      metadata: {
-        ...(days.size && { days: days }),
-      },
+      metadata: mergeMediaMetadata(results),
       expiry: add(new Date(), { seconds: BROWSE_MEDIA_CACHE_SECONDS }),
       cached: false,
     };

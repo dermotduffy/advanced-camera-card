@@ -1,5 +1,5 @@
 import { add } from 'date-fns';
-import { omit, sum } from 'lodash-es';
+import { isEmpty, omit, sum } from 'lodash-es';
 import PQueue from 'p-queue';
 
 import { EqualityMap } from '../cache/equality-map.js';
@@ -13,9 +13,7 @@ import type {
 } from '../config/schema/actions/custom/ptz.js';
 import type { Rotation } from '../config/schema/cameras.js';
 import {
-  catchRequestFailure,
   logQueryFailures,
-  QuerySource,
   type Limited,
   type QueryFailure,
   type QueryOutcome,
@@ -68,6 +66,7 @@ import {
   type ReviewQuery,
   type ReviewQueryResults,
 } from './types.js';
+import { mergeMediaMetadata } from './utils/media-metadata.js';
 
 export class CameraQueryClassifier {
   public static isEventQuery(
@@ -494,11 +493,6 @@ export class CameraManager {
   }
 
   public async getMediaMetadata(): Promise<MediaMetadata | null> {
-    const tags: Set<string> = new Set();
-    const what: Set<string> = new Set();
-    const where: Set<string> = new Set();
-    const days: Set<string> = new Set();
-
     const query: MediaMetadataQuery = {
       type: QueryType.MediaMetadata,
       cameraIDs: this._store.getCameraIDs(),
@@ -507,30 +501,10 @@ export class CameraManager {
     const { results, failures } = await this._handleQuery(query);
     logQueryFailures(failures);
 
-    for (const result of results.values()) {
-      if (result.metadata.tags) {
-        result.metadata.tags.forEach(tags.add, tags);
-      }
-      if (result.metadata.what) {
-        result.metadata.what.forEach(what.add, what);
-      }
-      if (result.metadata.where) {
-        result.metadata.where.forEach(where.add, where);
-      }
-      if (result.metadata.days) {
-        result.metadata.days.forEach(days.add, days);
-      }
-    }
-
-    if (!what.size && !where.size && !days.size && !tags.size) {
-      return null;
-    }
-    return {
-      ...(tags.size && { tags: tags }),
-      ...(what.size && { what: what }),
-      ...(where.size && { where: where }),
-      ...(days.size && { days: days }),
-    };
+    const metadata = mergeMediaMetadata(
+      Array.from(results.values(), (result) => result.metadata),
+    );
+    return isEmpty(metadata) ? null : metadata;
   }
 
   public async getEvents(
@@ -558,26 +532,8 @@ export class CameraManager {
     queries: Limited<T>[],
     engineOptions?: EngineOptions,
   ): Promise<QueryOutcome<ViewMedia[]>> {
-    const media: ViewMedia[] = [];
-    const failures: QueryFailure[] = [];
-
-    // The engines return the requests that fail, but the camera manager may
-    // still throw another error *itself* (e.g. while converting results to
-    // media), in which case the cameras involved in the queries are considered
-    // failed.
-    const failure = await catchRequestFailure(
-      QuerySource.Camera,
-      new Set(queries.flatMap((query) => [...query.cameraIDs])),
-      async () => {
-        const outcome = await this._handleQuery(queries, engineOptions);
-        media.push(...this._convertQueryResultsToMedia(outcome.results));
-        failures.push(...outcome.failures);
-      },
-    );
-    if (failure) {
-      failures.push(failure);
-    }
-    return { results: media, failures };
+    const { results, failures } = await this._handleQuery(queries, engineOptions);
+    return { results: this._convertQueryResultsToMedia(results), failures };
   }
 
   /**
@@ -807,16 +763,9 @@ export class CameraManager {
       }
       await Promise.all(
         Array.from(engines.entries()).map(([engine, cameraIDs]) =>
-          this._requestLimit.add(async () => {
-            const failure = await catchRequestFailure(
-              QuerySource.Camera,
-              cameraIDs,
-              () => processEngineQuery(engine, { ...query, cameraIDs }),
-            );
-            if (failure) {
-              failures.push(failure);
-            }
-          }),
+          this._requestLimit.add(() =>
+            processEngineQuery(engine, { ...query, cameraIDs }),
+          ),
         ),
       );
     };

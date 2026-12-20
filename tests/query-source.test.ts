@@ -7,6 +7,7 @@ import {
   getTimeRangeBeyondCursor,
   hasUnsupportedFilters,
   logQueryFailures,
+  mergeRequestOutcomes,
   QuerySource,
   sortByKey,
   sortByKeyWithLimit,
@@ -16,10 +17,10 @@ import {
 describe('catchRequestFailure', () => {
   const ids = new Set(['id-1', 'id-2']);
 
-  it('should return null when the request succeeds', async () => {
+  it('should return the results of a request that succeeds', async () => {
     expect(
-      await catchRequestFailure(QuerySource.Camera, ids, async () => {}),
-    ).toBeNull();
+      await catchRequestFailure(QuerySource.Camera, ids, async () => 'media'),
+    ).toEqual({ results: 'media', failures: [] });
   });
 
   it.each([[QuerySource.Camera], [QuerySource.Folder]])(
@@ -31,9 +32,36 @@ describe('catchRequestFailure', () => {
         await catchRequestFailure(source, ids, async () => {
           throw error;
         }),
-      ).toEqual({ error, source, ids });
+      ).toEqual({ results: null, failures: [{ error, source, ids }] });
     },
   );
+});
+
+describe('mergeRequestOutcomes', () => {
+  it('should return every result and failure of the requests', () => {
+    const first = {
+      error: new Error(),
+      source: QuerySource.Camera,
+      ids: new Set(['a']),
+    };
+    const second = {
+      error: new Error(),
+      source: QuerySource.Folder,
+      ids: new Set(['b']),
+    };
+
+    expect(
+      mergeRequestOutcomes([
+        { results: 'one', failures: [] },
+        { results: null, failures: [first] },
+        { results: 'two', failures: [second] },
+      ]),
+    ).toEqual({ results: ['one', 'two'], failures: [first, second] });
+  });
+
+  it('should return no results and no failures without requests', () => {
+    expect(mergeRequestOutcomes([])).toEqual({ results: [], failures: [] });
+  });
 });
 
 describe('getFailedIDs', () => {

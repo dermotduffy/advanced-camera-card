@@ -221,6 +221,18 @@ export class ViewManager implements ViewManagerInterface {
     view.removeContextProperty('loading', 'query');
   }
 
+  // Stop showing the view as loading for the query that marked it with `index`.
+  // The view keeps showing as loading when a later query has marked it with a
+  // different index.
+  private _stopLoadingQuery(index: number): void {
+    if (this._view?.context?.loading?.query !== index) {
+      return;
+    }
+    const view = this._view.clone();
+    this._markViewAsNotLoadingQuery(view);
+    this._setView(view);
+  }
+
   // Pre-computation gate: whether we should even attempt to build a candidate
   // view. Skipped here for race conditions that would otherwise generate a
   // spurious `view_incompatible` issue.
@@ -306,53 +318,54 @@ export class ViewManager implements ViewManagerInterface {
     // _this_ async update.
     const loadingIndex = this._loadingIndex++;
     this._markViewLoadingQuery(initialView, loadingIndex);
-
     this._setView(initialView);
 
-    const viewModifiers = await this._viewQueryExecutor.getQueryModifiers(
-      initialView.query,
-      // A new query skips the cache, so that it shows the latest media.
-      queryType === 'new'
-        ? { allowCached: false, ...queryExecutorOptions }
-        : queryExecutorOptions,
-    );
+    try {
+      const viewModifiers = await this._viewQueryExecutor.getQueryModifiers(
+        initialView.query,
+        // A new query skips the cache, so that it shows the latest media.
+        queryType === 'new'
+          ? { allowCached: false, ...queryExecutorOptions }
+          : queryExecutorOptions,
+      );
 
-    if (
-      this._view &&
-      (this.hasMajorMediaChange(this._view, initialView) ||
-        !this._isSameQuery(this._view.query, initialView.query))
-    ) {
-      // If there has been a major media change in the time async operations
-      // have occurred, ignore the result. For example: A slow Reolink query is
-      // dispatched, the user changes the view in the interim, then the query
-      // returns -- it should not be applied, nor should any errors be shown. On
-      // the contrary, small changes such as the user zooming in are fine to
-      // merge into the resultant view. Also ignore results should the view have
-      // a different query (e.g. after a different camera became ready).
-      if (this._view.context?.loading?.query === loadingIndex) {
-        const view = this._view.clone();
-        this._markViewAsNotLoadingQuery(view);
-        this._setView(view);
+      if (
+        this._view &&
+        (this.hasMajorMediaChange(this._view, initialView) ||
+          !this._isSameQuery(this._view.query, initialView.query))
+      ) {
+        // If there has been a major media change in the time async operations
+        // have occurred, ignore the result. For example: A slow Reolink query
+        // is dispatched, the user changes the view in the interim, then the
+        // query returns -- it should not be applied, nor should any errors be
+        // shown. On the contrary, small changes such as the user zooming in are
+        // fine to merge into the resultant view. Also ignore results should the
+        // view have a different query (e.g. after a different camera became
+        // ready).
+        return;
       }
-      return;
-    }
 
-    // The card reset the view while the query ran.
-    if (!this._view) {
-      return;
-    }
+      // The card reset the view while the query ran.
+      if (!this._view) {
+        return;
+      }
 
-    const newView = this._view.clone();
-    if (this._view.context?.loading?.query === loadingIndex) {
-      this._markViewAsNotLoadingQuery(newView);
-    }
-    applyViewModifiers(newView, viewModifiers);
-    this._setView(newView);
+      const newView = this._view.clone();
+      if (this._view.context?.loading?.query === loadingIndex) {
+        this._markViewAsNotLoadingQuery(newView);
+      }
+      applyViewModifiers(newView, viewModifiers);
+      this._setView(newView);
 
-    this._updateMediaQueryIssueFromFailures(
-      newView.queryResults,
-      queryExecutorOptions.selectResult,
-    );
+      this._updateMediaQueryIssueFromFailures(
+        newView.queryResults,
+        queryExecutorOptions.selectResult,
+      );
+    } finally {
+      // The view manager marked the view as loading, so it stops showing the
+      // view as loading regardless of how this method ends.
+      this._stopLoadingQuery(loadingIndex);
+    }
   }
 
   // Trigger the `media_query` issue when the results are missing media,

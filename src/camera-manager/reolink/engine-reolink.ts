@@ -26,12 +26,13 @@ import {
   getItemsBeyondCursor,
   getTimeRangeBeyondCursor,
   hasUnsupportedFilters,
+  mergeRequestOutcomes,
   QuerySource,
   sortByKeyWithLimit,
   type Limited,
   type QueryOutcome,
 } from '../../query-source.js';
-import { allPromises, isTruthy } from '../../utils/basic';
+import { allPromises } from '../../utils/basic';
 import { formatISODate } from '../../utils/date/iso';
 import type { PartialDateRange } from '../../utils/date/range';
 import { getEndTimeIfAfterStartTime, isValidDate } from '../../utils/date/validity';
@@ -49,12 +50,14 @@ import {
   type EventQuery,
   type EventQueryResults,
   type EventQueryResultsMap,
+  type MediaMetadata,
   type MediaMetadataQuery,
   type MediaMetadataQueryResults,
   type MediaMetadataQueryResultsMap,
   type QueryResults,
   type QueryReturnType,
 } from '../types';
+import { mergeMediaMetadata } from '../utils/media-metadata';
 import { isReolinkCamera, ReolinkCamera } from './camera';
 import type {
   BrowseMediaReolinkCameraMetadata,
@@ -266,16 +269,16 @@ export class ReolinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
     const cursor = query.cursor;
     const order = query.order ?? 'newest-first';
 
-    const output: EventQueryResultsMap = new Map();
-    const getEventsForCamera = async (cameraID: string): Promise<void> => {
+    const getEventsForCamera = async (
+      cameraID: string,
+    ): Promise<[EventQuery, EventQueryResults]> => {
       const perCameraQuery = { ...query, cameraIDs: new Set([cameraID]) };
       const cachedResult =
         engineOptions?.allowCached ?? true
           ? this._requestCache.get(perCameraQuery)
           : null;
       if (cachedResult) {
-        output.set(perCameraQuery, cachedResult as EventQueryResults);
-        return;
+        return [perCameraQuery, cachedResult as EventQueryResults];
       }
 
       const camera = store.getCamera(cameraID);
@@ -321,15 +324,17 @@ export class ReolinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
       };
 
       this._requestCache.set(perCameraQuery, { ...result, cached: true }, result.expiry);
-      output.set(perCameraQuery, result);
+      return [perCameraQuery, result];
     };
 
-    const failures = await allPromises(query.cameraIDs, (cameraID) =>
-      catchRequestFailure(QuerySource.Camera, new Set([cameraID]), () =>
-        getEventsForCamera(cameraID),
+    const { results, failures } = mergeRequestOutcomes(
+      await allPromises(query.cameraIDs, (cameraID) =>
+        catchRequestFailure(QuerySource.Camera, new Set([cameraID]), () =>
+          getEventsForCamera(cameraID),
+        ),
       ),
     );
-    return { results: output, failures: failures.filter(isTruthy) };
+    return { results: new Map(results), failures };
   }
 
   public generateMediaFromEvents(
@@ -359,11 +364,11 @@ export class ReolinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
       return { results: output, failures: [] };
     }
 
-    const days: Set<string> = new Set();
-    const getDaysForCamera = async (cameraID: string): Promise<void> => {
+    const getDaysForCamera = async (cameraID: string): Promise<MediaMetadata> => {
+      const days: Set<string> = new Set();
       const camera = store.getCamera(cameraID);
       if (!isReolinkCamera(camera)) {
-        return;
+        return { days };
       }
       const root = await this._getDayFoldersRoot(hass, camera, engineOptions);
       const directories = root
@@ -384,22 +389,21 @@ export class ReolinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
           days.add(formatISODate(dayDirectory._metadata.startTime));
         }
       }
+      return { days };
     };
 
-    const failures = (
+    const { results, failures } = mergeRequestOutcomes(
       await allPromises(query.cameraIDs, (cameraID) =>
         catchRequestFailure(QuerySource.Camera, new Set([cameraID]), () =>
           getDaysForCamera(cameraID),
         ),
-      )
-    ).filter(isTruthy);
+      ),
+    );
 
     const result: MediaMetadataQueryResults = {
       type: QueryResultsType.MediaMetadata,
       engine: Engine.Reolink,
-      metadata: {
-        ...(days.size && { days: days }),
-      },
+      metadata: mergeMediaMetadata(results),
       expiry: add(new Date(), { seconds: BROWSE_MEDIA_CACHE_SECONDS }),
       cached: false,
     };

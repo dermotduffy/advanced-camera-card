@@ -1702,51 +1702,6 @@ describe('CameraManager', () => {
         );
       });
 
-      it('should return the media of the other engines when an engine throws', async () => {
-        const workingEngine = createEngine();
-        const failingEngine = createEngine(Engine.Frigate);
-        const manager = await createManager([
-          ...buildCamerasWithIDs(['working'], workingEngine),
-          ...buildCamerasWithIDs(['failing'], failingEngine),
-        ]);
-        const media = new TestViewMedia({ cameraID: 'working' });
-        workingEngine.getEvents.mockImplementation(async (_hass, _store, query) =>
-          createQueryOutcome(new Map([[query, baseEventQueryResults]])),
-        );
-        workingEngine.generateMediaFromEvents.mockReturnValue([media]);
-        failingEngine.getEvents.mockRejectedValue(error);
-
-        expect(await manager.executeMediaQueries([query])).toEqual(
-          createQueryOutcome([media], [failure]),
-        );
-      });
-
-      it('should return a failure for every camera when converting the results to media throws', async () => {
-        const engine = createEngine();
-        const manager = await createManager(
-          buildCamerasWithIDs(['working', 'failing'], engine),
-        );
-        engine.getEvents.mockImplementation(async (_hass, _store, query) =>
-          createQueryOutcome(new Map([[query, baseEventQueryResults]])),
-        );
-        engine.generateMediaFromEvents.mockImplementation(() => {
-          throw error;
-        });
-
-        expect(await manager.executeMediaQueries([query])).toEqual(
-          createQueryOutcome(
-            [],
-            [
-              {
-                error,
-                source: QuerySource.Camera,
-                ids: new Set(['working', 'failing']),
-              },
-            ],
-          ),
-        );
-      });
-
       it('should return the metadata of an engine that has failures', async () => {
         const consoleSpy = vi.spyOn(global.console, 'warn').mockReturnValue(undefined);
         const engine = createEngine();

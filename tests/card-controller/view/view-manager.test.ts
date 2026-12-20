@@ -636,6 +636,29 @@ describe('should handle exceptions', () => {
     expect(manager.getView()?.context?.loading?.query).toBeUndefined();
   });
 
+  it('should stop loading when a query throws', async () => {
+    const error = new Error('unexpected error');
+    const viewFactory = mock<ViewFactory>();
+    viewFactory.getViewDefault.mockReturnValue(createView());
+    const viewQueryExecutor = mock<ViewQueryExecutor>();
+
+    const manager = new ViewManager(createInitializedCardAPI(), {
+      viewFactory: viewFactory,
+      viewQueryExecutor: viewQueryExecutor,
+    });
+
+    let wasLoadingDuringQuery = false;
+    viewQueryExecutor.getQueryModifiers.mockImplementation(async () => {
+      wasLoadingDuringQuery = manager.getView()?.context?.loading?.query !== undefined;
+      throw error;
+    });
+
+    await expect(manager.setViewDefaultWithNewQuery()).rejects.toBe(error);
+
+    expect(wasLoadingDuringQuery).toBe(true);
+    expect(manager.getView()?.context?.loading?.query).toBeUndefined();
+  });
+
   it('should reset media_query when navigating via the sync path', () => {
     const viewFactory = mock<ViewFactory>();
     viewFactory.getViewByParameters.mockReturnValue(createView({ view: 'live' }));

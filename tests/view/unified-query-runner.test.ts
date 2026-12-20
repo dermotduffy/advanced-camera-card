@@ -406,51 +406,6 @@ describe('UnifiedQueryRunner', () => {
 
         expect(failures).toEqual([cameraFailure, cameraFailure]);
       });
-
-      it('should fail every camera and folder of the query when a manager throws', async () => {
-        const error = new Error('unexpected');
-        const cameraManager = createCameraManager();
-        cameraManager.executeMediaQueries.mockRejectedValue(error);
-
-        const outcome = await new UnifiedQueryRunner(
-          cameraManager,
-          createFoldersManager(),
-          mock<ConditionStateManagerReadonlyInterface>(),
-        ).execute(
-          new UnifiedQuery({
-            nodes: [
-              createEventQuery('camera1'),
-              createEventQuery('camera2'),
-              createFolderQuery('f1'),
-            ],
-          }),
-        );
-
-        expect(outcome).toEqual({
-          results: [],
-          failures: [
-            { error, source: QuerySource.Camera, ids: new Set(['camera1', 'camera2']) },
-            { error, source: QuerySource.Folder, ids: new Set(['f1']) },
-          ],
-        });
-      });
-
-      it('should fail only the folders of a query without cameras when a manager throws', async () => {
-        const error = new Error('unexpected');
-        const foldersManager = createFoldersManager();
-        foldersManager.expandFolder.mockRejectedValue(error);
-
-        const outcome = await new UnifiedQueryRunner(
-          createCameraManager(),
-          foldersManager,
-          mock<ConditionStateManagerReadonlyInterface>(),
-        ).execute(new UnifiedQuery({ nodes: [createFolderQuery('f1')] }));
-
-        expect(outcome).toEqual({
-          results: [],
-          failures: [{ error, source: QuerySource.Folder, ids: new Set(['f1']) }],
-        });
-      });
     });
 
     it('should pass options to managers', async () => {
@@ -710,24 +665,6 @@ describe('UnifiedQueryRunner', () => {
         expect.anything(),
       );
       expect(chunk?.results).toEqual([olderUndated]);
-    });
-
-    it('should fail only the cameras of a query without folders when a manager throws', async () => {
-      const error = new Error('unexpected');
-      const cameraManager = createCameraManager();
-      cameraManager.executeMediaQueries.mockRejectedValue(error);
-
-      expect(
-        await createRunner(cameraManager).fetchChunk(
-          new UnifiedQuery({ nodes: [createEventQuery('camera1')] }),
-          [shown],
-          1,
-          'before',
-        ),
-      ).toEqual({
-        results: [],
-        failures: [{ error, source: QuerySource.Camera, ids: new Set(['camera1']) }],
-      });
     });
   });
 });

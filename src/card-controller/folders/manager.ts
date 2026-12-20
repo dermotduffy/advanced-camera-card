@@ -80,27 +80,17 @@ export class FoldersManager {
     conditionState?: ConditionState,
     engineOptions?: EngineOptions,
   ): Promise<QueryOutcome<ViewItem[]>> {
-    const items: ViewItem[] = [];
     const hass = this._api.getHASSManager().getHASS();
     if (hasUnsupportedFilters(query) || !hass) {
-      return { results: items, failures: [] };
+      return { results: [], failures: [] };
     }
 
-    const failure = await catchRequestFailure(
+    const { results, failures } = await catchRequestFailure(
       QuerySource.Folder,
       new Set([query.folder.id]),
-      async () => {
-        items.push(
-          ...((await this._executor.expandFolder(
-            hass,
-            query,
-            conditionState,
-            engineOptions,
-          )) ?? []),
-        );
-      },
+      () => this._executor.expandFolder(hass, query, conditionState, engineOptions),
     );
-    return { results: items, failures: failure ? [failure] : [] };
+    return { results: results ?? [], failures };
   }
 
   public areResultsFresh(resultsTimestamp: Date, query: FolderQuery): boolean {
