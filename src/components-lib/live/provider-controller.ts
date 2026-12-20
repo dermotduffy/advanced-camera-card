@@ -44,7 +44,9 @@ export type LiveProviderLoadingIndicator =
   | { type: 'icon'; hasLoadingImage: boolean }
 
   // Notification that fills the frame (e.g. disabled `show_image_during_load`).
-  | { type: 'notification'; notification: Notification };
+  // With `isDelayed`, the host waits a few seconds before showing it, so that it
+  // does not flash briefly for a stream that loads quickly.
+  | { type: 'notification'; notification: Notification; isDelayed: boolean };
 
 export interface CameraProvider {
   camera: Camera;
@@ -344,7 +346,13 @@ export class LiveProviderController implements ReactiveController {
     if (this._isStreamLoaded() || this._streamLivenessController.getFailure()) {
       return null;
     }
-    return { type: 'notification', notification: this._getAwaitingNotification() };
+    return {
+      type: 'notification',
+      notification: this._getAwaitingNotification(),
+      // Don't delay the notification once the card has reported the media as
+      // unavailable.
+      isDelayed: !this._getOptions().mediaFailed,
+    };
   }
 
   private _getAwaitingNotification(): Notification {

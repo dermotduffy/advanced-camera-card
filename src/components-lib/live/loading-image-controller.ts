@@ -11,7 +11,9 @@ export interface LiveLoadingImageControllerOptions {
   targetID?: string;
   liveConfig?: LiveConfig;
   preservedFrameManager?: PreservedFrameManager;
-  suppressLoadingImage: boolean;
+
+  // Whether the card has reported the camera's media as unavailable.
+  mediaFailed: boolean;
 }
 
 interface LiveLoadingImageControllerConfig {
@@ -37,11 +39,11 @@ export class LiveLoadingImageController {
   }
 
   public shouldShowImage(): boolean {
-    const { camera, targetID, liveConfig, preservedFrameManager, suppressLoadingImage } =
+    const { camera, targetID, liveConfig, preservedFrameManager, mediaFailed } =
       this._config.getOptions();
     return (
       !!liveConfig?.show_image_during_load &&
-      !suppressLoadingImage &&
+      !mediaFailed &&
       !this._config.isMediaLoaded() &&
       this._config.isStreamLive() &&
       // A preserved frame of the camera can be shown even without its entity.

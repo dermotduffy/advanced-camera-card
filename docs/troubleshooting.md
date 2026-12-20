@@ -140,10 +140,10 @@ number of issues (e.g. installation problems, networking problems, video/codec
 problems, a Home Assistant bug or card bug). This applies to live streams,
 recorded media in the viewer, and image views.
 
-During a live stream load, the card will show a "loading circle" icon and, for
-cameras with a `camera_entity` configured, will show images refreshing once per
-second until the stream has fully loaded (unless `live.show_image_during_load`
-is set to false).
+During a live stream load, the card will show a "loading circle" icon (unless
+`live.show_image_during_load` is set to `false`) and, for cameras with a
+`camera_entity` configured, will show images refreshing once per second until
+the stream has fully loaded or the card reports it as unavailable.
 
 The card attempts to recover from media playback issues. Some runtime failures
 are silent: the video input simply freezes on the last frame with no error (e.g.

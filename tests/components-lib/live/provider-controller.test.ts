@@ -85,7 +85,7 @@ const createHarness = (initialOptions?: Partial<LiveProviderControllerOptions>) 
     cameraTitle: 'Office',
     zoomEnabled: true,
     forceSelected: false,
-    suppressLoadingImage: false,
+    mediaFailed: false,
     ...initialOptions,
   };
   const controller = new LiveProviderController(host, () => options);
@@ -282,7 +282,11 @@ describe('LiveProviderController', () => {
       expect(controller.getBlockingNotification()).toBeNull();
       expect(controller.getPlayerDetails()).toEqual({
         currentCameraProvider: { camera: options.camera, provider: 'go2rtc' },
-        loadingIndicator: { type: 'notification', notification: AWAITING_NOTIFICATION },
+        loadingIndicator: {
+          type: 'notification',
+          notification: AWAITING_NOTIFICATION,
+          isDelayed: true,
+        },
         isSized: false,
       });
     });
@@ -307,13 +311,13 @@ describe('LiveProviderController', () => {
       });
     });
 
-    it('should not render a loading image when the host suppresses it', () => {
+    it('should render the loading notification at once instead of a loading image when the media has failed', () => {
       const { controller } = createHarness({
         camera: createTestCamera({ camera_entity: CAMERA_ENTITY }),
-        suppressLoadingImage: true,
+        mediaFailed: true,
       });
       expect(controller.getPlayerDetails()).toMatchObject({
-        loadingIndicator: { type: 'notification' },
+        loadingIndicator: { type: 'notification', isDelayed: false },
       });
     });
 

@@ -312,7 +312,7 @@ export class AdvancedCameraCardLiveCarousel extends LitElement {
             .zoomEnabled=${!this._isGesturesPTZActive(view, cameraID)}
             .forceSelected=${isSelectedSlide}
             .locked=${this.locked}
-            .suppressLoadingImage=${!!mediaRetry?.retrying}
+            .mediaFailed=${!!mediaRetry?.failed}
             @advanced-camera-card:zoom:change=${(
               ev: CustomEvent<ZoomSettingsObserved>,
             ) =>
