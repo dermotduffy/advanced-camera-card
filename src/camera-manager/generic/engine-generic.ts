@@ -23,7 +23,6 @@ import {
   type EventQueryResultsMap,
   type MediaMetadataQuery,
   type MediaMetadataQueryResultsMap,
-  type PartialRecordingSegmentsQuery,
   type QueryReturnType,
   type QueryType,
   type RecordingQuery,
@@ -73,14 +72,6 @@ export class GenericCameraManagerEngine implements CameraManagerEngine {
     _queryType: QueryType,
   ): DefaultQueryParameters {
     return {};
-  }
-
-  public generateDefaultRecordingSegmentsQuery(
-    _store: CameraManagerReadOnlyConfigStore,
-    _cameraIDs: Set<string>,
-    _query: PartialRecordingSegmentsQuery,
-  ): RecordingSegmentsQuery[] | null {
-    return null;
   }
 
   public async getEvents(

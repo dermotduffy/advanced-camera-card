@@ -427,52 +427,6 @@ describe('FrigateCameraManagerEngine', () => {
     });
   });
 
-  describe('generateDefaultRecordingSegmentsQuery', () => {
-    it('should generate segments query with start and end', () => {
-      const engine = createEngine();
-      const store = createFrigateStore([]);
-      const start = new Date('2023-01-01T00:00:00Z');
-      const end = new Date('2023-01-01T01:00:00Z');
-
-      const queries = engine.generateDefaultRecordingSegmentsQuery(
-        store,
-        new Set(['camera-1']),
-        { start, end },
-      );
-
-      assert(queries);
-      expect(queries).toHaveLength(1);
-      expect(queries[0].start).toEqual(start);
-      expect(queries[0].end).toEqual(end);
-    });
-
-    it('should return null without start', () => {
-      const engine = createEngine();
-      const store = createFrigateStore([]);
-
-      const queries = engine.generateDefaultRecordingSegmentsQuery(
-        store,
-        new Set(['camera-1']),
-        { end: new Date() },
-      );
-
-      expect(queries).toBeNull();
-    });
-
-    it('should return null without end', () => {
-      const engine = createEngine();
-      const store = createFrigateStore([]);
-
-      const queries = engine.generateDefaultRecordingSegmentsQuery(
-        store,
-        new Set(['camera-1']),
-        { start: new Date() },
-      );
-
-      expect(queries).toBeNull();
-    });
-  });
-
   describe('favoriteMedia', () => {
     it('should retain a frigate event', async () => {
       const hass = createHASS();

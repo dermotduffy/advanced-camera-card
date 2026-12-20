@@ -355,33 +355,13 @@ export class TimelineDataSource {
     }
 
     const cacheFriendlyWindow = convertRangeToCacheFriendlyTimes(window);
-    const recordingQueries = this._cameraManager.generateDefaultRecordingSegmentsQueries(
+    const { results, failures } = await this._cameraManager.getRecordingSegments(
       cameraIDs,
-      {
-        start: cacheFriendlyWindow.start,
-        end: cacheFriendlyWindow.end,
-      },
+      cacheFriendlyWindow,
     );
+    logQueryFailures(failures);
 
-    if (!recordingQueries) {
-      return;
-    }
-    const { results, failures } =
-      await this._cameraManager.getRecordingSegments(recordingQueries);
-
-    const newSegments: Map<string, RecordingSegment[]> = new Map();
-    for (const [query, result] of results) {
-      for (const cameraID of query.cameraIDs) {
-        let destination: RecordingSegment[] | undefined = newSegments.get(cameraID);
-        if (!destination) {
-          destination = [];
-          newSegments.set(cameraID, destination);
-        }
-        result.segments.forEach((segment) => destination?.push(segment));
-      }
-    }
-
-    for (const [cameraID, segments] of newSegments.entries()) {
+    for (const [cameraID, segments] of results) {
       const existingRecordings = getExistingRecordingsForCameraID(cameraID);
       const mergedRecordings = existingRecordings.concat(
         segments.map((segment) => convertSegmentToRecording(cameraID, segment)),
@@ -395,9 +375,9 @@ export class TimelineDataSource {
       addRecordings(compressedRecordings);
     }
 
-    // Do not cache failed queries.
-    if (failures.length) {
-      logQueryFailures(failures);
+    // Do not cache the window when a request fails, or when no camera returns
+    // results (e.g. while the cameras are initializing).
+    if (failures.length || !results.size) {
       return;
     }
 

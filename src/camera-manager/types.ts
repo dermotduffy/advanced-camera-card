@@ -214,7 +214,6 @@ export interface RecordingQueryResults extends QueryResults {
 export interface RecordingSegmentsQuery extends CameraQuery, TimeBasedDataQuery {
   type: QueryType.RecordingSegments;
 }
-export type PartialRecordingSegmentsQuery = Partial<RecordingSegmentsQuery>;
 
 export interface RecordingSegmentsQueryResults extends QueryResults {
   type: QueryResultsType.RecordingSegments;

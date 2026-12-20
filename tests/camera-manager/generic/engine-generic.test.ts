@@ -62,17 +62,6 @@ describe('GenericCameraManagerEngine', () => {
     );
   });
 
-  it('should generate default recording segments query', () => {
-    const engine = createEngine();
-    expect(
-      engine.generateDefaultRecordingSegmentsQuery(
-        createStore([{ cameraID: 'camera-1', engine: engine }]),
-        new Set(['camera-1']),
-        {},
-      ),
-    ).toBeNull();
-  });
-
   it('should get events', async () => {
     const engine = createEngine();
     expect(

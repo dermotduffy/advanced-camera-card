@@ -22,6 +22,7 @@ import {
 import type { Endpoint } from '../types.js';
 import { errorToConsole, isTruthy } from '../utils/basic.js';
 import { Generation } from '../utils/concurrency/generation.js';
+import type { DateRange } from '../utils/date/range.js';
 import { log } from '../utils/debug.js';
 import type { ViewMedia } from '../view/item.js';
 import type { ViewItemCapabilities } from '../view/types.js';
@@ -45,9 +46,8 @@ import {
   type MediaMetadata,
   type MediaMetadataQuery,
   type MediaQuery,
-  type PartialRecordingSegmentsQuery,
+  type RecordingSegment,
   type RecordingSegmentsQuery,
-  type RecordingSegmentsQueryResultsMap,
 } from './types.js';
 import { mergeMediaMetadata } from './utils/media-metadata.js';
 
@@ -347,22 +347,6 @@ export class CameraManager {
     return camera.getEngine().getDefaultQueryParameters(camera, queryType);
   }
 
-  public generateDefaultRecordingSegmentsQueries(
-    cameraIDs: Set<string>,
-    partialQuery: PartialRecordingSegmentsQuery,
-  ): RecordingSegmentsQuery[] | null {
-    const engines = this._store.getEnginesForCameraIDs(cameraIDs);
-    const queries = [...(engines ?? [])].flatMap(
-      ([engine, cameraIDs]) =>
-        engine.generateDefaultRecordingSegmentsQuery(
-          this._store,
-          cameraIDs,
-          partialQuery,
-        ) ?? [],
-    );
-    return queries.length ? queries : null;
-  }
-
   public async getMediaMetadata(): Promise<MediaMetadata | null> {
     const query: MediaMetadataQuery = {
       type: QueryType.MediaMetadata,
@@ -381,17 +365,30 @@ export class CameraManager {
     return isEmpty(metadata) ? null : metadata;
   }
 
+  /**
+   * Get the recording segments of each camera that returned results.
+   */
   public async getRecordingSegments(
-    queries: RecordingSegmentsQuery[],
-    engineOptions?: EngineOptions,
-  ): Promise<QueryOutcome<RecordingSegmentsQueryResultsMap>> {
+    cameraIDs: Set<string>,
+    range: DateRange,
+  ): Promise<QueryOutcome<Map<string, RecordingSegment[]>>> {
+    const query: RecordingSegmentsQuery = {
+      type: QueryType.RecordingSegments,
+      cameraIDs,
+      ...range,
+    };
     const { results, failures } = await this._runQueries(
-      queries,
-      (engine, hass, query) =>
-        engine.getRecordingSegments(hass, this._store, query, engineOptions),
-      engineOptions,
+      [query],
+      (engine, hass, query) => engine.getRecordingSegments(hass, this._store, query),
     );
-    return { results: new Map(results.flatMap((map) => [...map])), failures };
+
+    const segments = new Map<string, RecordingSegment[]>();
+    for (const [query, result] of results.flatMap((map) => [...map])) {
+      for (const cameraID of query.cameraIDs) {
+        segments.set(cameraID, [...(segments.get(cameraID) ?? []), ...result.segments]);
+      }
+    }
+    return { results: segments, failures };
   }
 
   public async executeMediaQueries(

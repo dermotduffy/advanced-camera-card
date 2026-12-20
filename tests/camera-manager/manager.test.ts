@@ -14,7 +14,8 @@ import {
   type EventQuery,
   type EventQueryResults,
   type MediaMetadata,
-  type RecordingSegmentsQuery,
+  type RecordingSegment,
+  type RecordingSegmentsQueryResults,
   type ReviewQuery,
   type ReviewQueryResults,
 } from '../../src/camera-manager/types.js';
@@ -459,51 +460,6 @@ describe('CameraManager', () => {
       await waitForCameraInitialization(manager);
       expect(manager.getStore().getCameraCount()).toBe(0);
       expect(manager.getCameraLifecycleState('id')).toBeNull();
-    });
-
-    describe('should generate default recording segments queries', () => {
-      const range = { start: new Date('2026-03-14'), end: new Date('2026-03-15') };
-
-      it('should return the queries of the engine', async () => {
-        const engine = mock<CameraManagerEngine>();
-        const manager = await createCameraManager(createCardAPI(), engine);
-        const cameraIDs = new Set(['id']);
-        const queries: RecordingSegmentsQuery[] = [
-          { type: QueryType.RecordingSegments, cameraIDs, ...range },
-        ];
-        engine.generateDefaultRecordingSegmentsQuery.mockReturnValue(queries);
-
-        expect(
-          manager.generateDefaultRecordingSegmentsQueries(cameraIDs, range),
-        ).toEqual(queries);
-        expect(engine.generateDefaultRecordingSegmentsQuery).toHaveBeenCalledWith(
-          manager.getStore(),
-          cameraIDs,
-          range,
-        );
-      });
-
-      it('should return no queries for a missing camera', async () => {
-        const manager = await createCameraManager(createCardAPI());
-
-        expect(
-          manager.generateDefaultRecordingSegmentsQueries(
-            new Set(['not_a_camera']),
-            range,
-          ),
-        ).toBeNull();
-      });
-
-      it('should return no queries when the engine has none', async () => {
-        const engine = mock<CameraManagerEngine>();
-        const manager = await createCameraManager(createCardAPI(), engine);
-        engine.generateDefaultRecordingSegmentsQuery.mockReturnValue(null);
-
-        expect(
-          manager.generateDefaultRecordingSegmentsQueries(new Set(['id']), range),
-        ).toBeNull();
-        expect(engine.generateDefaultRecordingSegmentsQuery).toHaveBeenCalled();
-      });
     });
 
     describe('getDefaultQueryParameters', () => {
@@ -1235,58 +1191,93 @@ describe('CameraManager', () => {
   });
 
   describe('should get recording segments', () => {
-    const query = {
-      type: QueryType.RecordingSegments as const,
-      cameraIDs: new Set(['id']),
-      start: new Date(),
-      end: new Date(),
-    };
+    const range = { start: new Date('2026-03-14'), end: new Date('2026-03-15') };
 
-    const queryResults = {
-      type: QueryResultsType.RecordingSegments as const,
+    const createSegment = (id: string): RecordingSegment => ({
+      id,
+      start_time: 1773446400,
+      end_time: 1773446410,
+    });
+    const createResults = (
+      segments: RecordingSegment[],
+    ): RecordingSegmentsQueryResults => ({
+      type: QueryResultsType.RecordingSegments,
       engine: Engine.Generic,
-      segments: [],
-    };
+      segments,
+    });
 
-    it('should succeed', async () => {
+    it('should query the engine for the cameras and range', async () => {
       const api = createCardAPI();
       const hass = createHASS();
       vi.mocked(api.getHASSManager().getHASS).mockReturnValue(hass);
 
       const engine = mock<CameraManagerEngine>();
       const manager = await createCameraManager(api, engine);
+      engine.getRecordingSegments.mockResolvedValue(createQueryOutcome(null));
 
-      const engineOptions = {};
-      const results = new Map([[query, queryResults]]);
-      engine.getRecordingSegments.mockResolvedValue(createQueryOutcome(results));
-      expect(await manager.getRecordingSegments([query], engineOptions)).toEqual(
-        createQueryOutcome(results),
+      expect(await manager.getRecordingSegments(new Set(['id']), range)).toEqual(
+        createQueryOutcome(new Map()),
       );
       expect(engine.getRecordingSegments).toHaveBeenCalledWith(
         hass,
-        expect.anything(),
-        query,
-        engineOptions,
+        manager.getStore(),
+        { type: QueryType.RecordingSegments, cameraIDs: new Set(['id']), ...range },
       );
     });
 
-    it('should return the segments of every query', async () => {
+    it('should return the segments of each camera', async () => {
+      const api = createCardAPI();
+      vi.mocked(api.getHASSManager().getHASS).mockReturnValue(createHASS());
+
+      const manager = new CameraManager(api);
+      await manager.setCameras(
+        ['camera-1', 'camera-2'].flatMap((id) => {
+          const engine = mock<CameraManagerEngine>();
+          engine.getRecordingSegments.mockImplementation(async (_hass, _store, query) =>
+            createQueryOutcome(
+              new Map([[query, createResults([createSegment(`${id}-segment`)])]]),
+            ),
+          );
+          return buildCameras(
+            [{ config: createCameraConfig({ ...baseCameraConfig, id }) }],
+            engine,
+          );
+        }),
+      );
+
+      const { results } = await manager.getRecordingSegments(
+        new Set(['camera-1', 'camera-2']),
+        range,
+      );
+
+      expect(results).toEqual(
+        new Map([
+          ['camera-1', [createSegment('camera-1-segment')]],
+          ['camera-2', [createSegment('camera-2-segment')]],
+        ]),
+      );
+    });
+
+    it('should return all the segments of a camera with several results', async () => {
       const api = createCardAPI();
       vi.mocked(api.getHASSManager().getHASS).mockReturnValue(createHASS());
 
       const engine = mock<CameraManagerEngine>();
       const manager = await createCameraManager(api, engine);
       engine.getRecordingSegments.mockImplementation(async (_hass, _store, query) =>
-        createQueryOutcome(new Map([[query, queryResults]])),
+        createQueryOutcome(
+          new Map([
+            [query, createResults([createSegment('segment-1')])],
+            [{ ...query }, createResults([createSegment('segment-2')])],
+          ]),
+        ),
       );
-      const queries = [
-        { ...query, start: new Date('2026-03-14'), end: new Date('2026-03-15') },
-        { ...query, start: new Date('2026-03-15'), end: new Date('2026-03-16') },
-      ];
 
-      const { results } = await manager.getRecordingSegments(queries);
+      const { results } = await manager.getRecordingSegments(new Set(['id']), range);
 
-      expect([...results.keys()]).toEqual(queries);
+      expect(results).toEqual(
+        new Map([['id', [createSegment('segment-1'), createSegment('segment-2')]]]),
+      );
     });
   });
 

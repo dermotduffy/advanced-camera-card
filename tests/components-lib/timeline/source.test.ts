@@ -15,13 +15,8 @@ import { mock } from 'vitest-mock-extended';
 
 import type { CameraManager } from '../../../src/camera-manager/manager';
 import {
-  Engine,
-  QueryResultsType,
   QueryType,
   type EventQuery,
-  type RecordingSegment,
-  type RecordingSegmentsQuery,
-  type RecordingSegmentsQueryResults,
   type ReviewQuery,
 } from '../../../src/camera-manager/types';
 import type { FoldersManager } from '../../../src/card-controller/folders/manager';
@@ -87,30 +82,14 @@ const createTestCameraManager = (): CameraManager => {
     createQueryOutcome([testCameraMedia]),
   );
 
-  const recordingSegmentQuery: RecordingSegmentsQuery = {
-    type: QueryType.RecordingSegments,
-    cameraIDs: new Set([CAMERA_ID]),
-    start,
-    end,
-  };
-  vi.mocked(cameraManager.generateDefaultRecordingSegmentsQueries).mockReturnValue([
-    recordingSegmentQuery,
-  ]);
-
-  const recordingSegment: RecordingSegment = {
-    start_time: 1695307866,
-    end_time: 1695307875,
-    id: RECORDING_SEGMENT_ID,
-  };
-  const recordingSegmentsQueryResults: RecordingSegmentsQueryResults = {
-    type: QueryResultsType.RecordingSegments,
-    engine: Engine.Generic,
-    segments: [recordingSegment],
-  };
-
   vi.mocked(cameraManager.getRecordingSegments).mockResolvedValue(
     createQueryOutcome(
-      new Map([[recordingSegmentQuery, recordingSegmentsQueryResults]]),
+      new Map([
+        [
+          CAMERA_ID,
+          [{ start_time: 1695307866, end_time: 1695307875, id: RECORDING_SEGMENT_ID }],
+        ],
+      ]),
     ),
   );
   return cameraManager;
@@ -746,8 +725,9 @@ describe('TimelineDataSource', () => {
       };
 
       it('should refresh recordings successfully', async () => {
+        const cameraManager = createTestCameraManager();
         const source = createSource(
-          createTestCameraManager(),
+          cameraManager,
           mock<FoldersManager>(),
           mock<ConditionStateManagerReadonlyInterface>(),
           cameraEventsQuery,
@@ -755,6 +735,11 @@ describe('TimelineDataSource', () => {
         );
 
         await source.refresh(window);
+
+        expect(cameraManager.getRecordingSegments).toHaveBeenCalledWith(
+          cameraEventsQuery.getAllCameraIDs(),
+          convertRangeToCacheFriendlyTimes(window),
+        );
 
         // 1 event and 1 recording == 2 total items.
         expect(source.dataset.length).toBe(2);
@@ -797,7 +782,10 @@ describe('TimelineDataSource', () => {
       it('should show the recordings of other cameras and not cache the window when a camera fails', async () => {
         const consoleSpy = vi.spyOn(global.console, 'warn').mockReturnValue(undefined);
         const cameraManager = createTestCameraManager();
-        const { results } = await cameraManager.getRecordingSegments([]);
+        const { results } = await cameraManager.getRecordingSegments(
+          new Set([CAMERA_ID]),
+          { start, end },
+        );
         vi.mocked(cameraManager.getRecordingSegments)
           .mockClear()
           .mockResolvedValueOnce(
@@ -890,12 +878,11 @@ describe('TimelineDataSource', () => {
         expect(source.dataset.get(EXPECTED_RECORDING_ID)).toBeNull();
       });
 
-      it('should not refresh recordings without recording queries', async () => {
+      it('should not cache the window when no camera returns results', async () => {
         const cameraManager = createTestCameraManager();
-        vi.mocked(cameraManager.generateDefaultRecordingSegmentsQueries).mockReturnValue(
-          null,
+        vi.mocked(cameraManager.getRecordingSegments).mockResolvedValueOnce(
+          createQueryOutcome(new Map()),
         );
-
         const source = createSource(
           cameraManager,
           mock<FoldersManager>(),
@@ -905,43 +892,33 @@ describe('TimelineDataSource', () => {
         );
 
         await source.refresh(window);
-
         expect(getRecordings(source.dataset).length).toBe(0);
-        expect(cameraManager.getRecordingSegments).toHaveBeenCalledTimes(0);
+
+        await source.refresh(window);
+        expect(getRecordings(source.dataset).length).toBe(1);
       });
 
       it('should compress recording segments', async () => {
         const cameraManager = createTestCameraManager();
 
-        const recordingSegmentQuery: RecordingSegmentsQuery = {
-          type: QueryType.RecordingSegments,
-          cameraIDs: new Set([CAMERA_ID]),
-          start: new Date('2025-09-21T19:31:06Z'),
-          end: new Date('2025-09-21T19:31:15Z'),
-        };
-
-        const recordingSegmentsQueryResults: RecordingSegmentsQueryResults = {
-          type: QueryResultsType.RecordingSegments,
-          engine: Engine.Generic,
-          segments: [
-            {
-              start_time: 1695307866,
-              end_time: 1695307875,
-              id: RECORDING_SEGMENT_ID,
-            },
-            {
-              start_time: 1695307875,
-              end_time: 1695307885,
-              id: `${RECORDING_SEGMENT_ID}-2`,
-            },
-          ],
-        };
-
         vi.mocked(cameraManager.getRecordingSegments).mockResolvedValue(
           createQueryOutcome(
             new Map([
-              [recordingSegmentQuery, recordingSegmentsQueryResults],
-              [{ ...recordingSegmentQuery }, recordingSegmentsQueryResults],
+              [
+                CAMERA_ID,
+                [
+                  {
+                    start_time: 1695307866,
+                    end_time: 1695307875,
+                    id: RECORDING_SEGMENT_ID,
+                  },
+                  {
+                    start_time: 1695307875,
+                    end_time: 1695307885,
+                    id: `${RECORDING_SEGMENT_ID}-2`,
+                  },
+                ],
+              ],
             ]),
           ),
         );
@@ -972,33 +949,25 @@ describe('TimelineDataSource', () => {
       it('should compress recording segments without an end', async () => {
         const cameraManager = createTestCameraManager();
 
-        const recordingSegmentQuery: RecordingSegmentsQuery = {
-          type: QueryType.RecordingSegments,
-          cameraIDs: new Set([CAMERA_ID]),
-          start: new Date('2025-09-21T19:31:06Z'),
-          end: new Date('2025-09-21T19:31:15Z'),
-        };
-
-        const recordingSegmentsQueryResults: RecordingSegmentsQueryResults = {
-          type: QueryResultsType.RecordingSegments,
-          engine: Engine.Generic,
-          segments: [
-            {
-              start_time: 1695307866,
-              end_time: 1695307876,
-              id: RECORDING_SEGMENT_ID,
-            },
-            {
-              start_time: 1695307875,
-              end_time: 1695307885,
-              id: `${RECORDING_SEGMENT_ID}-2`,
-            },
-          ],
-        };
-
         vi.mocked(cameraManager.getRecordingSegments).mockResolvedValue(
           createQueryOutcome(
-            new Map([[recordingSegmentQuery, recordingSegmentsQueryResults]]),
+            new Map([
+              [
+                CAMERA_ID,
+                [
+                  {
+                    start_time: 1695307866,
+                    end_time: 1695307876,
+                    id: RECORDING_SEGMENT_ID,
+                  },
+                  {
+                    start_time: 1695307875,
+                    end_time: 1695307885,
+                    id: `${RECORDING_SEGMENT_ID}-2`,
+                  },
+                ],
+              ],
+            ]),
           ),
         );
 
@@ -1043,43 +1012,12 @@ describe('TimelineDataSource', () => {
           createQueryOutcome(
             new Map([
               [
-                {
-                  type: QueryType.RecordingSegments,
-                  cameraIDs: new Set(['camera-1']),
-                  start: new Date('2025-09-21T19:31:06Z'),
-                  end: new Date('2025-09-21T19:31:15Z'),
-                },
-                {
-                  type: QueryResultsType.RecordingSegments,
-                  engine: Engine.Generic,
-                  segments: [
-                    {
-                      start_time: 1695307866,
-                      end_time: 1695307875,
-                      id: 'segment-1',
-                    },
-                  ],
-                },
+                'camera-1',
+                [{ start_time: 1695307866, end_time: 1695307875, id: 'segment-1' }],
               ],
-
               [
-                {
-                  type: QueryType.RecordingSegments,
-                  cameraIDs: new Set(['camera-2']),
-                  start: new Date('2025-09-21T19:31:06Z'),
-                  end: new Date('2025-09-21T19:31:15Z'),
-                },
-                {
-                  type: QueryResultsType.RecordingSegments,
-                  engine: Engine.Generic,
-                  segments: [
-                    {
-                      start_time: 1695307866,
-                      end_time: 1695307875,
-                      id: 'segment-2',
-                    },
-                  ],
-                },
+                'camera-2',
+                [{ start_time: 1695307866, end_time: 1695307875, id: 'segment-2' }],
               ],
             ]),
           ),

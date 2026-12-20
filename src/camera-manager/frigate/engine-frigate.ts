@@ -60,7 +60,6 @@ import {
   type MediaMetadataQueryResults,
   type MediaMetadataQueryResultsMap,
   type MediaQuery,
-  type PartialRecordingSegmentsQuery,
   type QueryResults,
   type QueryReturnType,
   type RecordingQuery,
@@ -323,25 +322,6 @@ export class FrigateCameraManagerEngine
       };
     }
     return null;
-  }
-
-  public generateDefaultRecordingSegmentsQuery(
-    _store: CameraManagerReadOnlyConfigStore,
-    cameraIDs: Set<string>,
-    query: PartialRecordingSegmentsQuery,
-  ): RecordingSegmentsQuery[] | null {
-    if (!query.start || !query.end) {
-      return null;
-    }
-    return [
-      {
-        type: QueryType.RecordingSegments,
-        cameraIDs: cameraIDs,
-        start: query.start,
-        end: query.end,
-        ...query,
-      },
-    ];
   }
 
   // Return every cached payload with the given id; there can be several, since

@@ -16,7 +16,6 @@ import type {
   EventQueryResultsMap,
   MediaMetadataQuery,
   MediaMetadataQueryResultsMap,
-  PartialRecordingSegmentsQuery,
   QueryReturnType,
   QueryType,
   RecordingQuery,
@@ -42,12 +41,6 @@ export interface CameraManagerEngine {
     camera: Camera,
     queryType: QueryType,
   ): DefaultQueryParameters;
-
-  generateDefaultRecordingSegmentsQuery(
-    store: CameraManagerReadOnlyConfigStore,
-    cameraIDs: Set<string>,
-    query: PartialRecordingSegmentsQuery,
-  ): RecordingSegmentsQuery[] | null;
 
   getEvents(
     hass: HomeAssistant,
