@@ -1,7 +1,6 @@
 import { assert, describe, expect, it } from 'vitest';
 
 import { QueryType } from '../../src/camera-manager/types';
-import { QuerySource } from '../../src/query-source';
 import {
   createExtendedSpan,
   createLastSpan,
@@ -146,21 +145,6 @@ describe('UnifiedQuery', () => {
       const types = query.getAllMediaTypes();
       expect(types.size).toBe(1);
       expect(types.has('clips')).toBe(true);
-    });
-
-    it('should ignore unhandled media types in getAllMediaTypes', () => {
-      const query = new UnifiedQuery({
-        nodes: [
-          {
-            source: QuerySource.Camera,
-            type: QueryType.RecordingSegments,
-            cameraIDs: new Set(['camera1']),
-          },
-        ],
-      });
-
-      const types = query.getAllMediaTypes();
-      expect(types.size).toBe(0);
     });
 
     it('should filter media queries by camera ID', () => {

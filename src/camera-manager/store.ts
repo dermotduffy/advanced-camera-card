@@ -5,7 +5,7 @@ import type { CapabilityKey } from '../types';
 import type { ViewMedia } from '../view/item';
 import type { Camera } from './camera';
 import type { CameraManagerEngine } from './engine';
-import type { CapabilitySearchKeys, CapabilitySearchOptions, Engine } from './types';
+import type { CapabilitySearchKeys, CapabilitySearchOptions } from './types';
 
 type CameraManagerEngineCameraIDMap = Map<CameraManagerEngine, Set<string>>;
 
@@ -42,7 +42,6 @@ export interface CameraManagerReadOnlyConfigStore {
 
 export class CameraManagerStore implements CameraManagerReadOnlyConfigStore {
   private _cameras: Map<string, Camera> = new Map();
-  private _enginesByType: Map<Engine, CameraManagerEngine> = new Map();
 
   /**
    * Set the store's cameras synchronously. The displaced cameras (replaced or
@@ -76,13 +75,6 @@ export class CameraManagerStore implements CameraManagerReadOnlyConfigStore {
       }
     }
 
-    this._enginesByType = new Map(
-      [...this._cameras.values()].map((camera) => [
-        camera.getEngine().getEngineType(),
-        camera.getEngine(),
-      ]),
-    );
-
     return displaced;
   }
 
@@ -93,7 +85,6 @@ export class CameraManagerStore implements CameraManagerReadOnlyConfigStore {
   public reset(): Camera[] {
     const cameras = [...this._cameras.values()];
     this._cameras.clear();
-    this._enginesByType.clear();
     return cameras;
   }
 
@@ -167,10 +158,6 @@ export class CameraManagerStore implements CameraManagerReadOnlyConfigStore {
   public getCameraForMedia(media: ViewMedia): Camera | null {
     const cameraID = media.getCameraID();
     return cameraID ? this.getCamera(cameraID) : null;
-  }
-
-  public getEngineOfType(engine: Engine): CameraManagerEngine | null {
-    return this._enginesByType.get(engine) ?? null;
   }
 
   public getEngineForCameraID(cameraID: string): CameraManagerEngine | null {

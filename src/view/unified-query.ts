@@ -2,7 +2,7 @@ import cloneDeep from 'lodash-es/cloneDeep.js';
 import isEqual from 'lodash-es/isEqual.js';
 import omit from 'lodash-es/omit.js';
 
-import { QueryType, type EventQuery, type MediaQuery } from '../camera-manager/types.js';
+import { QueryType, type MediaQuery } from '../camera-manager/types.js';
 import type { FolderQuery } from '../card-controller/folders/types.js';
 import type { AdvancedCameraCardView } from '../config/schema/common/const.js';
 import { QuerySource, type SortKey } from '../query-source.js';
@@ -161,18 +161,21 @@ export class UnifiedQuery {
     const types = new Set<ViewMediaType>();
     for (const node of this._nodes) {
       if (this._isMediaQuery(node)) {
-        if (node.type === QueryType.Event) {
-          const eventQuery = node as EventQuery;
-          if (eventQuery.hasClip) {
-            types.add('clips');
-          }
-          if (eventQuery.hasSnapshot) {
-            types.add('snapshots');
-          }
-        } else if (node.type === QueryType.Recording) {
-          types.add('recordings');
-        } else if (node.type === QueryType.Review) {
-          types.add('reviews');
+        switch (node.type) {
+          case QueryType.Event:
+            if (node.hasClip) {
+              types.add('clips');
+            }
+            if (node.hasSnapshot) {
+              types.add('snapshots');
+            }
+            break;
+          case QueryType.Recording:
+            types.add('recordings');
+            break;
+          case QueryType.Review:
+            types.add('reviews');
+            break;
         }
       }
     }
