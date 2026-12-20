@@ -1,18 +1,18 @@
 import { describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
-import { Camera } from '../../../src/camera-manager/camera';
-import type { CameraManagerEngine } from '../../../src/camera-manager/engine';
+import type { Camera } from '../../../src/camera-manager/camera';
 import type { PreservedFrameManager } from '../../../src/card-controller/preserved-frame-manager';
 import {
   LiveLoadingImageController,
   type LiveLoadingImageControllerOptions,
 } from '../../../src/components-lib/live/loading-image-controller';
+import { createCameraFromConfig } from '../../camera-manager/test-utils';
 import { createCameraConfig, createConfig } from '../../config/test-utils';
 import { createLitElement, createMediaLoadedInfoEvent } from '../../test-utils';
 
 const createTestCamera = (config?: Record<string, unknown>): Camera =>
-  new Camera(createCameraConfig(config), mock<CameraManagerEngine>());
+  createCameraFromConfig(createCameraConfig(config));
 
 const createEntityCamera = (): Camera =>
   createTestCamera({ camera_entity: 'camera.office' });

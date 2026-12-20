@@ -40,7 +40,6 @@ import { getResolvedLiveProvider } from '../../utils/live-provider.js';
 import '../icon.js';
 
 import { renderNotificationBlock } from '../notification/block.js';
-import { renderMediaNotification } from '../notification/media.js';
 
 import './../media-dimensions-container';
 
@@ -114,6 +113,7 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
   private _controller = new LiveProviderController(this, () => ({
     hass: this.hass,
     camera: this.camera,
+    cameraLifecycleState: this.cameraLifecycleState,
     stateWatcher: this.stateWatcher,
     targetID: this.targetID,
     liveConfig: this.liveConfig,
@@ -248,7 +248,7 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
     }
 
     if (notification) {
-      return renderMediaNotification(notification);
+      return renderNotificationBlock(notification);
     }
     if (!playerDetails) {
       return;
@@ -370,7 +370,7 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
     }
 
     return html`<div class="fill">
-      ${renderMediaNotification(loadingIndicator.notification)}
+      ${renderNotificationBlock(loadingIndicator.notification)}
     </div>`;
   }
 

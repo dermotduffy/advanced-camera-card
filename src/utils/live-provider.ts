@@ -9,7 +9,7 @@ import type { HomeAssistant } from '../ha/types';
 import type { Endpoint } from '../types';
 
 export const getResolvedLiveProvider = (
-  config: CameraConfig | undefined,
+  config: ReadonlyDeep<CameraConfig> | undefined,
 ): ResolvedLiveProvider => {
   if (config?.live_provider === 'auto') {
     if (config.webrtc_card?.entity || config.webrtc_card?.url) {

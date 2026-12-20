@@ -1,8 +1,10 @@
 import type { ReactiveController, ReactiveControllerHost } from 'lit';
 
 import type { Camera } from '../../camera-manager/camera';
+import type { CameraLifecycleState } from '../../camera-manager/lifecycle';
 import type { StateWatcherSubscriptionInterface } from '../../card-controller/hass/state-watcher';
 import { MEDIA_UNAVAILABLE_REASONS } from '../../card-controller/issues/issues/media-unavailable';
+import type { Notification } from '../../config/schema/actions/types';
 import type { ResolvedLiveProvider } from '../../config/schema/cameras';
 import type { LiveConfig } from '../../config/schema/live';
 import type { HomeAssistant } from '../../ha/types';
@@ -13,10 +15,11 @@ import { getResolvedLiveProvider } from '../../utils/live-provider';
 import { LazyLoadController } from '../lazy-load-controller';
 import { MediaLoadWatchdogController } from '../media-load-watchdog-controller';
 import { MediaLoadedInfoSinkController } from '../media-loaded-info-sink-controller';
-import type { MediaNotificationOptions } from '../notification/media';
+import { createMediaNotification } from '../notification/media';
 import { PreservedFrameCaptureController } from '../preserved-frame-capture-controller';
 import type { ZoomSettingsObserved } from '../zoom/types';
 import { isAudioIntendedOnLoad } from './audio-intent';
+import { getLifecycleNotification } from './lifecycle-notification';
 import { StreamLivenessController } from './liveness/stream-liveness-controller';
 import {
   LiveLoadingImageController,
@@ -26,6 +29,7 @@ import {
 export interface LiveProviderControllerOptions
   extends LiveLoadingImageControllerOptions {
   hass?: HomeAssistant;
+  cameraLifecycleState?: CameraLifecycleState;
   stateWatcher?: StateWatcherSubscriptionInterface;
   cameraTitle?: string;
   zoomSettingsObserved?: ZoomSettingsObserved;
@@ -39,7 +43,7 @@ export type LiveProviderLoadingIndicator =
   | { type: 'icon'; hasLoadingImage: boolean }
 
   // Notification that fills the frame (e.g. disabled `show_image_during_load`).
-  | { type: 'notification'; notification: MediaNotificationOptions };
+  | { type: 'notification'; notification: Notification };
 
 export interface LivePlayerDetails {
   provider: ResolvedLiveProvider;
@@ -144,10 +148,21 @@ export class LiveProviderController implements ReactiveController {
    * Get the notification that the host should render in place of its player,
    * or null when there is none.
    */
-  public getBlockingNotification(): MediaNotificationOptions | null {
+  public getBlockingNotification(): Notification | null {
     const camera = this._getRenderableCamera();
     if (!camera) {
       return null;
+    }
+
+    // A camera that is still initializing or has failed to initialize renders a
+    // placeholder instead of its stream.
+    const { cameraLifecycleState, cameraTitle: targetTitle } = this._getOptions();
+    const lifecycleNotification = getLifecycleNotification(
+      cameraLifecycleState ?? null,
+      targetTitle,
+    );
+    if (lifecycleNotification) {
+      return lifecycleNotification;
     }
 
     // If a card *re*-initializes (e.g. was already initialized and then there's
@@ -159,15 +174,14 @@ export class LiveProviderController implements ReactiveController {
       return this._getAwaitingNotification();
     }
 
-    const targetTitle = this._getOptions().cameraTitle;
     const configurationError = this._getConfigurationError();
     if (configurationError) {
-      return {
+      return createMediaNotification({
         icon: 'mdi:camera',
         title: localize('error.configuration_error'),
         detail: configurationError,
         targetTitle,
-      };
+      });
     }
 
     // A detector reports the stream is silently lost (the camera entity is
@@ -178,7 +192,7 @@ export class LiveProviderController implements ReactiveController {
     if (failure?.renderPlaceholder) {
       const { localizationKey: textKey, icon } =
         MEDIA_UNAVAILABLE_REASONS[failure.reason];
-      return { icon, title: localize(textKey), targetTitle };
+      return createMediaNotification({ icon, title: localize(textKey), targetTitle });
     }
 
     return null;
@@ -280,12 +294,12 @@ export class LiveProviderController implements ReactiveController {
     return { type: 'notification', notification: this._getAwaitingNotification() };
   }
 
-  private _getAwaitingNotification(): MediaNotificationOptions {
-    return {
+  private _getAwaitingNotification(): Notification {
+    return createMediaNotification({
       icon: null,
       title: localize('error.awaiting_live'),
       targetTitle: this._getOptions().cameraTitle,
-    };
+    });
   }
 
   // Returns the reason this camera cannot stream at all, or null when it can.

@@ -14,6 +14,7 @@ import {
 import { mock } from 'vitest-mock-extended';
 
 import type { Camera } from '../../../src/camera-manager/camera';
+import { CameraLifecycleStatus } from '../../../src/camera-manager/lifecycle';
 import type { StateWatcherSubscriptionInterface } from '../../../src/card-controller/hass/state-watcher';
 import type { IssueTriggerEventData } from '../../../src/card-controller/issues/types';
 import type { PreservedFrameManager } from '../../../src/card-controller/preserved-frame-manager';
@@ -23,6 +24,7 @@ import {
 } from '../../../src/components-lib/live/provider-controller';
 import { dispatchLiveErrorEvent } from '../../../src/components-lib/live/utils/dispatch-live-error';
 import { MEDIA_LOADING_TIMEOUT_SECONDS } from '../../../src/components-lib/media-load-watchdog-controller';
+import { createMediaNotification } from '../../../src/components-lib/notification/media';
 import type { ZoomSettingsObserved } from '../../../src/components-lib/zoom/types';
 import type { LiveConfig } from '../../../src/config/schema/live';
 import { localize } from '../../../src/localize/localize';
@@ -132,11 +134,11 @@ const createHarness = (initialOptions?: Partial<LiveProviderControllerOptions>) 
   };
 };
 
-const AWAITING_NOTIFICATION = {
+const AWAITING_NOTIFICATION = createMediaNotification({
   icon: null,
   title: localize('error.awaiting_live'),
   targetTitle: 'Office',
-};
+});
 
 // @vitest-environment jsdom
 describe('LiveProviderController', () => {
@@ -181,6 +183,27 @@ describe('LiveProviderController', () => {
   });
 
   describe('should render a notification in place of the player', () => {
+    it.each([
+      [CameraLifecycleStatus.Initializing, 'error.camera_initializing', null],
+      [CameraLifecycleStatus.Failed, 'error.camera_initialization', 'mdi:camera-off'],
+    ])(
+      'should render a notification for a camera with the lifecycle status %s',
+      (status, localizationKey, icon) => {
+        const { controller } = createHarness({
+          camera: createTestCamera({}, false),
+          cameraLifecycleState: { status },
+        });
+        expect(controller.getBlockingNotification()).toEqual(
+          createMediaNotification({
+            icon,
+            title: localize(localizationKey),
+            targetTitle: 'Office',
+          }),
+        );
+        expect(controller.getPlayerDetails()).toBeNull();
+      },
+    );
+
     it('should render a notification for a camera that is not initialized', () => {
       const { controller } = createHarness({ camera: createTestCamera({}, false) });
       expect(controller.getBlockingNotification()).toEqual(AWAITING_NOTIFICATION);
@@ -193,12 +216,14 @@ describe('LiveProviderController', () => {
         const { controller } = createHarness({
           camera: createTestCamera({ live_provider: provider }),
         });
-        expect(controller.getBlockingNotification()).toEqual({
-          icon: 'mdi:camera',
-          title: localize('error.configuration_error'),
-          detail: localize('error.no_live_camera'),
-          targetTitle: 'Office',
-        });
+        expect(controller.getBlockingNotification()).toEqual(
+          createMediaNotification({
+            icon: 'mdi:camera',
+            title: localize('error.configuration_error'),
+            detail: localize('error.no_live_camera'),
+            targetTitle: 'Office',
+          }),
+        );
         expect(controller.getPlayerDetails()).toBeNull();
       },
     );
@@ -213,12 +238,14 @@ describe('LiveProviderController', () => {
           hass: createHASS(),
           camera: createTestCamera({ camera_entity: CAMERA_ENTITY, ...config }),
         });
-        expect(controller.getBlockingNotification()).toEqual({
-          icon: 'mdi:camera',
-          title: localize('error.configuration_error'),
-          detail: localize('error.live_camera_not_found'),
-          targetTitle: 'Office',
-        });
+        expect(controller.getBlockingNotification()).toEqual(
+          createMediaNotification({
+            icon: 'mdi:camera',
+            title: localize('error.configuration_error'),
+            detail: localize('error.live_camera_not_found'),
+            targetTitle: 'Office',
+          }),
+        );
         expect(controller.getPlayerDetails()).toBeNull();
       },
     );
@@ -235,11 +262,13 @@ describe('LiveProviderController', () => {
         }),
       });
 
-      expect(controller.getBlockingNotification()).toEqual({
-        icon: 'mdi:cctv-off',
-        title: localize('issues.media_unavailable.reasons.entity_unavailable'),
-        targetTitle: 'Office',
-      });
+      expect(controller.getBlockingNotification()).toEqual(
+        createMediaNotification({
+          icon: 'mdi:cctv-off',
+          title: localize('issues.media_unavailable.reasons.entity_unavailable'),
+          targetTitle: 'Office',
+        }),
+      );
       expect(controller.getPlayerDetails()).toBeNull();
     });
   });
