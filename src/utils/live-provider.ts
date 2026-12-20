@@ -1,7 +1,7 @@
 import type { ReadonlyDeep } from 'type-fest';
 
 import type { CameraConfig } from '../config/schema/cameras';
-import type { LiveProvider } from '../config/schema/cameras.js';
+import type { LiveProvider, ResolvedLiveProvider } from '../config/schema/cameras.js';
 import type { EnabledProxyConfig } from '../config/schema/common/proxy';
 import { supports2WayAudio as gortcSupports2WayAudio } from '../go2rtc/audio';
 import { supportsHA2WayAudio } from '../ha/camera-webrtc';
@@ -9,8 +9,8 @@ import type { HomeAssistant } from '../ha/types';
 import type { Endpoint } from '../types';
 
 export const getResolvedLiveProvider = (
-  config: ReadonlyDeep<CameraConfig> | undefined,
-): Exclude<LiveProvider, 'auto'> => {
+  config: CameraConfig | undefined,
+): ResolvedLiveProvider => {
   if (config?.live_provider === 'auto') {
     if (config.webrtc_card?.entity || config.webrtc_card?.url) {
       return 'webrtc-card';
