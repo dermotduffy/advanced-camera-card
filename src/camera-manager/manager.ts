@@ -20,7 +20,7 @@ import {
   type QueryOutcome,
 } from '../query-source.js';
 import type { Endpoint } from '../types.js';
-import { errorToConsole, isTruthy, setify } from '../utils/basic.js';
+import { errorToConsole, isTruthy } from '../utils/basic.js';
 import { Generation } from '../utils/concurrency/generation.js';
 import { log } from '../utils/debug.js';
 import type { ViewMedia } from '../view/item.js';
@@ -42,50 +42,14 @@ import {
   type CameraQuery,
   type DefaultQueryParameters,
   type EngineOptions,
-  type EventQuery,
   type MediaMetadata,
   type MediaMetadataQuery,
   type MediaQuery,
-  type PartialCameraQuery,
-  type PartialEventQuery,
-  type PartialQueryConcreteType,
-  type PartialRecordingQuery,
   type PartialRecordingSegmentsQuery,
-  type PartialReviewQuery,
-  type RecordingQuery,
   type RecordingSegmentsQuery,
   type RecordingSegmentsQueryResultsMap,
-  type ReviewQuery,
 } from './types.js';
 import { mergeMediaMetadata } from './utils/media-metadata.js';
-
-export class CameraQueryClassifier {
-  public static isEventQuery(
-    query: CameraQuery | PartialCameraQuery,
-  ): query is EventQuery {
-    return query.type === QueryType.Event;
-  }
-  public static isRecordingQuery(
-    query: CameraQuery | PartialCameraQuery,
-  ): query is RecordingQuery {
-    return query.type === QueryType.Recording;
-  }
-  public static isRecordingSegmentsQuery(
-    query: CameraQuery | PartialCameraQuery,
-  ): query is RecordingSegmentsQuery {
-    return query.type === QueryType.RecordingSegments;
-  }
-  public static isMediaMetadataQuery(
-    query: CameraQuery | PartialCameraQuery,
-  ): query is MediaMetadataQuery {
-    return query.type === QueryType.MediaMetadata;
-  }
-  public static isReviewQuery(
-    query: CameraQuery | PartialCameraQuery,
-  ): query is ReviewQuery {
-    return query.type === QueryType.Review;
-  }
-}
 
 // Convert the results of each query in an engine's outcome to media.
 const convertToMedia = <Q, R>(
@@ -372,16 +336,6 @@ export class CameraManager {
     return this._store;
   }
 
-  public generateDefaultEventQueries(
-    cameraIDs: string | Set<string>,
-    partialQuery?: PartialEventQuery,
-  ): EventQuery[] | null {
-    return this._generateDefaultQueries(cameraIDs, {
-      type: QueryType.Event,
-      ...partialQuery,
-    });
-  }
-
   public getDefaultQueryParameters(
     cameraID: string,
     queryType: QueryType,
@@ -393,77 +347,20 @@ export class CameraManager {
     return camera.getEngine().getDefaultQueryParameters(camera, queryType);
   }
 
-  public generateDefaultRecordingQueries(
-    cameraIDs: string | Set<string>,
-    partialQuery?: PartialRecordingQuery,
-  ): RecordingQuery[] | null {
-    return this._generateDefaultQueries(cameraIDs, {
-      type: QueryType.Recording,
-      ...partialQuery,
-    });
-  }
-
   public generateDefaultRecordingSegmentsQueries(
-    cameraIDs: string | Set<string>,
-    partialQuery?: PartialRecordingSegmentsQuery,
+    cameraIDs: Set<string>,
+    partialQuery: PartialRecordingSegmentsQuery,
   ): RecordingSegmentsQuery[] | null {
-    return this._generateDefaultQueries(cameraIDs, {
-      type: QueryType.RecordingSegments,
-      ...partialQuery,
-    });
-  }
-
-  public generateDefaultReviewQueries(
-    cameraIDs: string | Set<string>,
-    partialQuery?: PartialReviewQuery,
-  ): ReviewQuery[] | null {
-    return this._generateDefaultQueries(cameraIDs, {
-      type: QueryType.Review,
-      ...partialQuery,
-    });
-  }
-
-  private _generateDefaultQueries<PQT extends PartialCameraQuery>(
-    cameraIDs: string | Set<string>,
-    partialQuery: PQT,
-  ): PartialQueryConcreteType<PQT>[] | null {
-    const concreteQueries: PartialQueryConcreteType<PQT>[] = [];
-    const _cameraIDs = setify(cameraIDs);
-    const engines = this._store.getEnginesForCameraIDs(_cameraIDs);
-    if (!engines) {
-      return null;
-    }
-
-    for (const [engine, cameraIDs] of engines) {
-      let queries: CameraQuery[] | null = null;
-      /* v8 ignore else: the else path cannot be reached -- @preserve */
-      if (CameraQueryClassifier.isEventQuery(partialQuery)) {
-        queries = engine.generateDefaultEventQuery(this._store, cameraIDs, partialQuery);
-      } else if (CameraQueryClassifier.isRecordingQuery(partialQuery)) {
-        queries = engine.generateDefaultRecordingQuery(
+    const engines = this._store.getEnginesForCameraIDs(cameraIDs);
+    const queries = [...(engines ?? [])].flatMap(
+      ([engine, cameraIDs]) =>
+        engine.generateDefaultRecordingSegmentsQuery(
           this._store,
           cameraIDs,
           partialQuery,
-        );
-      } else if (CameraQueryClassifier.isRecordingSegmentsQuery(partialQuery)) {
-        queries = engine.generateDefaultRecordingSegmentsQuery(
-          this._store,
-          cameraIDs,
-          partialQuery,
-        );
-      } else if (CameraQueryClassifier.isReviewQuery(partialQuery)) {
-        queries = engine.generateDefaultReviewQuery(
-          this._store,
-          cameraIDs,
-          partialQuery,
-        );
-      }
-
-      for (const query of queries ?? []) {
-        concreteQueries.push(query as PartialQueryConcreteType<PQT>);
-      }
-    }
-    return concreteQueries.length ? concreteQueries : null;
+        ) ?? [],
+    );
+    return queries.length ? queries : null;
   }
 
   public async getMediaMetadata(): Promise<MediaMetadata | null> {

@@ -1,5 +1,5 @@
 import { add, fromUnixTime } from 'date-fns';
-import { isEqual, throttle, uniqWith } from 'lodash-es';
+import { throttle } from 'lodash-es';
 
 import type { HASSManagerReadonlyInterface } from '../../card-controller/hass/types';
 import type { CameraConfig } from '../../config/schema/cameras';
@@ -60,10 +60,7 @@ import {
   type MediaMetadataQueryResults,
   type MediaMetadataQueryResultsMap,
   type MediaQuery,
-  type PartialEventQuery,
-  type PartialRecordingQuery,
   type PartialRecordingSegmentsQuery,
-  type PartialReviewQuery,
   type QueryResults,
   type QueryReturnType,
   type RecordingQuery,
@@ -328,32 +325,6 @@ export class FrigateCameraManagerEngine
     return null;
   }
 
-  public generateDefaultEventQuery(
-    store: CameraManagerReadOnlyConfigStore,
-    cameraIDs: Set<string>,
-    query?: PartialEventQuery,
-  ): EventQuery[] | null {
-    return this._generateBatchableQuery(store, cameraIDs, {
-      type: QueryType.Event,
-      ...query,
-    });
-  }
-
-  public generateDefaultRecordingQuery(
-    _store: CameraManagerReadOnlyConfigStore,
-    cameraIDs: Set<string>,
-    query?: PartialRecordingQuery,
-  ): RecordingQuery[] {
-    return [
-      {
-        source: QuerySource.Camera,
-        type: QueryType.Recording,
-        cameraIDs: cameraIDs,
-        ...query,
-      },
-    ];
-  }
-
   public generateDefaultRecordingSegmentsQuery(
     _store: CameraManagerReadOnlyConfigStore,
     cameraIDs: Set<string>,
@@ -371,86 +342,6 @@ export class FrigateCameraManagerEngine
         ...query,
       },
     ];
-  }
-
-  public generateDefaultReviewQuery(
-    store: CameraManagerReadOnlyConfigStore,
-    cameraIDs: Set<string>,
-    query?: PartialReviewQuery,
-  ): ReviewQuery[] | null {
-    return this._generateBatchableQuery(store, cameraIDs, {
-      type: QueryType.Review,
-      ...query,
-    });
-  }
-
-  /**
-   * Helper to generate batchable queries for events and reviews.
-   * If all cameras have identical zones/labels config, creates a single batch query.
-   * Otherwise fans out to per-camera queries.
-   */
-  private _generateBatchableQuery(
-    store: CameraManagerReadOnlyConfigStore,
-    cameraIDs: Set<string>,
-    query: PartialEventQuery & { type: QueryType.Event },
-  ): EventQuery[] | null;
-  private _generateBatchableQuery(
-    store: CameraManagerReadOnlyConfigStore,
-    cameraIDs: Set<string>,
-    query: PartialReviewQuery & { type: QueryType.Review },
-  ): ReviewQuery[] | null;
-  private _generateBatchableQuery(
-    store: CameraManagerReadOnlyConfigStore,
-    cameraIDs: Set<string>,
-    query: (PartialEventQuery | PartialReviewQuery) & {
-      type: QueryType.Event | QueryType.Review;
-    },
-  ): (EventQuery | ReviewQuery)[] | null {
-    const relevantCameraConfigs = [...store.getCameraConfigs(cameraIDs)];
-
-    // If all cameras specify exactly the same zones or labels (incl. none), we
-    // can use a single batch query which will be better performance wise,
-    // otherwise we must fan out to multiple queries in order to precisely match
-    // the user's intent.
-    const uniqueZoneArrays = uniqWith(
-      relevantCameraConfigs.map((config) => config?.frigate.zones),
-      isEqual,
-    );
-    const uniqueLabelArrays = uniqWith(
-      relevantCameraConfigs.map((config) => config?.frigate.labels),
-      isEqual,
-    );
-
-    if (uniqueZoneArrays.length === 1 && uniqueLabelArrays.length === 1) {
-      return [
-        {
-          source: QuerySource.Camera,
-          ...query,
-          cameraIDs: cameraIDs,
-          ...(uniqueLabelArrays[0] && { what: new Set(uniqueLabelArrays[0]) }),
-          ...(uniqueZoneArrays[0] && { where: new Set(uniqueZoneArrays[0]) }),
-        },
-      ];
-    }
-
-    const output: (EventQuery | ReviewQuery)[] = [];
-    for (const cameraID of cameraIDs) {
-      const cameraConfig = store.getCameraConfig(cameraID);
-      if (cameraConfig) {
-        output.push({
-          source: QuerySource.Camera,
-          ...query,
-          cameraIDs: new Set([cameraID]),
-          ...(cameraConfig.frigate.labels && {
-            what: new Set(cameraConfig.frigate.labels),
-          }),
-          ...(cameraConfig.frigate.zones && {
-            where: new Set(cameraConfig.frigate.zones),
-          }),
-        });
-      }
-    }
-    return output.length ? output : null;
   }
 
   // Return every cached payload with the given id; there can be several, since

@@ -62,28 +62,6 @@ describe('GenericCameraManagerEngine', () => {
     );
   });
 
-  it('should generate default event query', () => {
-    const engine = createEngine();
-    expect(
-      engine.generateDefaultEventQuery(
-        createStore([{ cameraID: 'camera-1', engine: engine }]),
-        new Set(['camera-1']),
-        {},
-      ),
-    ).toBeNull();
-  });
-
-  it('should generate default recording query', () => {
-    const engine = createEngine();
-    expect(
-      engine.generateDefaultRecordingQuery(
-        createStore([{ cameraID: 'camera-1', engine: engine }]),
-        new Set(['camera-1']),
-        {},
-      ),
-    ).toBeNull();
-  });
-
   it('should generate default recording segments query', () => {
     const engine = createEngine();
     expect(
@@ -139,17 +117,6 @@ describe('GenericCameraManagerEngine', () => {
         },
       ),
     ).toEqual({ results: null, failures: [] });
-  });
-
-  it('should generate default review query', () => {
-    const engine = createEngine();
-    expect(
-      engine.generateDefaultReviewQuery(
-        createStore([{ cameraID: 'camera-1', engine: engine }]),
-        new Set(['camera-1']),
-        {},
-      ),
-    ).toBeNull();
   });
 
   it('should get reviews', async () => {

@@ -16,10 +16,7 @@ import type {
   EventQueryResultsMap,
   MediaMetadataQuery,
   MediaMetadataQueryResultsMap,
-  PartialEventQuery,
-  PartialRecordingQuery,
   PartialRecordingSegmentsQuery,
-  PartialReviewQuery,
   QueryReturnType,
   QueryType,
   RecordingQuery,
@@ -45,18 +42,6 @@ export interface CameraManagerEngine {
     camera: Camera,
     queryType: QueryType,
   ): DefaultQueryParameters;
-
-  generateDefaultEventQuery(
-    store: CameraManagerReadOnlyConfigStore,
-    cameraIDs: Set<string>,
-    query: PartialEventQuery,
-  ): EventQuery[] | null;
-
-  generateDefaultRecordingQuery(
-    store: CameraManagerReadOnlyConfigStore,
-    cameraIDs: Set<string>,
-    query: PartialRecordingQuery,
-  ): RecordingQuery[] | null;
 
   generateDefaultRecordingSegmentsQuery(
     store: CameraManagerReadOnlyConfigStore,
@@ -84,12 +69,6 @@ export interface CameraManagerEngine {
     query: RecordingSegmentsQuery,
     engineOptions?: EngineOptions,
   ): Promise<QueryOutcome<RecordingSegmentsQueryResultsMap | null>>;
-
-  generateDefaultReviewQuery(
-    store: CameraManagerReadOnlyConfigStore,
-    cameraIDs: Set<string>,
-    query?: PartialReviewQuery,
-  ): ReviewQuery[] | null;
 
   getReviews(
     hass: HomeAssistant,

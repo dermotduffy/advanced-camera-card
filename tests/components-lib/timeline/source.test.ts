@@ -83,15 +83,6 @@ const createTestCameraManager = (): CameraManager => {
     title: 'Camera Title',
     icon: { icon: 'mdi:camera' },
   });
-  const eventQuery: EventQuery = {
-    source: QuerySource.Camera,
-    type: QueryType.Event,
-    cameraIDs: new Set([CAMERA_ID]),
-    start: start,
-    end: end,
-  };
-
-  vi.mocked(cameraManager.generateDefaultEventQueries).mockReturnValue([eventQuery]);
   vi.mocked(cameraManager.executeMediaQueries).mockResolvedValue(
     createQueryOutcome([testCameraMedia]),
   );
@@ -697,16 +688,6 @@ describe('TimelineDataSource', () => {
 
       it('should refresh reviews successfully', async () => {
         const cameraManager = createTestCameraManager();
-        const cameraReviewQuery: ReviewQuery = {
-          source: QuerySource.Camera,
-          type: QueryType.Review,
-          cameraIDs: new Set([CAMERA_ID]),
-          start,
-          end,
-        };
-        vi.mocked(cameraManager.generateDefaultReviewQueries).mockReturnValue([
-          cameraReviewQuery,
-        ]);
 
         const source = createSource(
           cameraManager,
@@ -724,16 +705,6 @@ describe('TimelineDataSource', () => {
 
       it('should not refresh reviews when window is cached', async () => {
         const cameraManager = createTestCameraManager();
-        const cameraReviewQuery: ReviewQuery = {
-          source: QuerySource.Camera,
-          type: QueryType.Review,
-          cameraIDs: new Set([CAMERA_ID]),
-          start,
-          end,
-        };
-        vi.mocked(cameraManager.generateDefaultReviewQueries).mockReturnValue([
-          cameraReviewQuery,
-        ]);
 
         const source = createSource(
           cameraManager,
@@ -751,7 +722,6 @@ describe('TimelineDataSource', () => {
 
       it('should not refresh reviews without review queries', async () => {
         const cameraManager = createTestCameraManager();
-        vi.mocked(cameraManager.generateDefaultReviewQueries).mockReturnValue(null);
 
         const source = createSource(
           cameraManager,

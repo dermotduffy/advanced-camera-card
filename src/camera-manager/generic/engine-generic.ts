@@ -23,10 +23,7 @@ import {
   type EventQueryResultsMap,
   type MediaMetadataQuery,
   type MediaMetadataQueryResultsMap,
-  type PartialEventQuery,
-  type PartialRecordingQuery,
   type PartialRecordingSegmentsQuery,
-  type PartialReviewQuery,
   type QueryReturnType,
   type QueryType,
   type RecordingQuery,
@@ -78,22 +75,6 @@ export class GenericCameraManagerEngine implements CameraManagerEngine {
     return {};
   }
 
-  public generateDefaultEventQuery(
-    _store: CameraManagerReadOnlyConfigStore,
-    _cameraIDs: Set<string>,
-    _query: PartialEventQuery,
-  ): EventQuery[] | null {
-    return null;
-  }
-
-  public generateDefaultRecordingQuery(
-    _store: CameraManagerReadOnlyConfigStore,
-    _cameraIDs: Set<string>,
-    _query: PartialRecordingQuery,
-  ): RecordingQuery[] | null {
-    return null;
-  }
-
   public generateDefaultRecordingSegmentsQuery(
     _store: CameraManagerReadOnlyConfigStore,
     _cameraIDs: Set<string>,
@@ -127,14 +108,6 @@ export class GenericCameraManagerEngine implements CameraManagerEngine {
     _engineOptions?: EngineOptions,
   ): Promise<QueryOutcome<RecordingSegmentsQueryResultsMap | null>> {
     return { results: null, failures: [] };
-  }
-
-  public generateDefaultReviewQuery(
-    _store: CameraManagerReadOnlyConfigStore,
-    _cameraIDs: Set<string>,
-    _query?: PartialReviewQuery,
-  ): ReviewQuery[] | null {
-    return null;
   }
 
   public async getReviews(

@@ -12,7 +12,7 @@ import {
 import type { LitElement } from 'lit';
 import { orderBy } from 'lodash-es';
 
-import { CameraQueryClassifier, type CameraManager } from '../camera-manager/manager';
+import type { CameraManager } from '../camera-manager/manager';
 import {
   QueryType,
   type EventQuery,
@@ -309,7 +309,7 @@ export class MediaFilterController {
     // Extract favorite from all media queries (only if explicitly set to true/false)
     const unanimousFavorite = getUnanimousValue(
       mediaQueries.map((mediaQuery) =>
-        CameraQueryClassifier.isEventQuery(mediaQuery) ? mediaQuery.favorite : undefined,
+        mediaQuery.type === QueryType.Event ? mediaQuery.favorite : undefined,
       ),
     );
     if (unanimousFavorite !== null) {
