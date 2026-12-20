@@ -266,6 +266,23 @@ describe('MediaPlayerLivenessDetector', () => {
     expect(unsubscribe).toHaveBeenCalledTimes(1);
   });
 
+  it('should watch the player again when its stream resumes', async () => {
+    const { detector, loadMedia } = setup();
+    const { player, fireMediaPlayerLiveness } = createPlayer();
+    detector.subscribe();
+    loadMedia(player);
+    await callIntersectionHandler(true);
+
+    detector.invalidate('stream-changed');
+    expect(player.subscribeLiveness).toHaveBeenCalledTimes(1);
+
+    detector.invalidate('stream-resumed');
+    expect(player.subscribeLiveness).toHaveBeenCalledTimes(2);
+
+    fireMediaPlayerLiveness(false);
+    expect(detector.getVerdict().state).toBe('not_live');
+  });
+
   it('should keep the verdict when media loads', async () => {
     const { detector, loadMedia } = setup();
     const { player, unsubscribe, fireMediaPlayerLiveness } = createPlayer();

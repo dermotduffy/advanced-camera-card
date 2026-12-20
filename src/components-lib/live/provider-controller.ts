@@ -25,6 +25,7 @@ import {
   LiveLoadingImageController,
   type LiveLoadingImageControllerOptions,
 } from './loading-image-controller';
+import { LiveSubstreamTransitionController } from './substream-transition-controller';
 
 export interface LiveProviderControllerOptions
   extends LiveLoadingImageControllerOptions {
@@ -45,8 +46,18 @@ export type LiveProviderLoadingIndicator =
   // Notification that fills the frame (e.g. disabled `show_image_during_load`).
   | { type: 'notification'; notification: Notification };
 
-export interface LivePlayerDetails {
+export interface CameraProvider {
+  camera: Camera;
   provider: ResolvedLiveProvider;
+}
+
+export interface LivePlayerDetails {
+  currentCameraProvider: CameraProvider;
+
+  // The camera and provider of the next stream, which a hidden player loads
+  // during a substream transition.
+  nextCameraProvider?: CameraProvider;
+
   loadingIndicator?: LiveProviderLoadingIndicator;
 
   // Whether the media, loading image or camera's aspect ratio gives a size.
@@ -61,6 +72,7 @@ export class LiveProviderController implements ReactiveController {
   private _streamLivenessController: StreamLivenessController;
   private _lazyLoadController: LazyLoadController;
   private _liveLoadingImageController: LiveLoadingImageController;
+  private _liveSubstreamTransitionController: LiveSubstreamTransitionController;
 
   // The options that `hostUpdate` last applied.
   private _liveConfig: LiveConfig | null = null;
@@ -98,14 +110,26 @@ export class LiveProviderController implements ReactiveController {
       isMediaLoaded: () => this._mediaLoadedInfoSinkController.has(),
       isStreamLive: () => this._streamLivenessController.isLive(),
     });
+    this._liveSubstreamTransitionController = new LiveSubstreamTransitionController(
+      host,
+      getOptions,
+    );
 
     // Watch for media that fails to load.
     new MediaLoadWatchdogController(host, {
       getTargetID,
+
+      // The watchdog restarts its loading timeout whenever the attempt ID changes.
+      // Use the camera ID, which changes when a substream transition starts (the
+      // target ID does not), so that each stream gets the full time to load.
+      getAttemptID: () => getCamera()?.getID(),
       isLoadExpected: () =>
         this._lazyLoadController.isLoaded() &&
+        // Don't report media unavailable when switching back to a stream that's
+        // already loaded.
+        !this._isStreamLoaded() &&
         // Don't report media unavailable for configuration errors as retries
-        // cannot possible help, and a message is already rendered.
+        // cannot possibly help, and a message is already rendered.
         !this._getConfigurationError() &&
         // Specific > generic: Don't replace existing failures flagged with
         // liveness detectors.
@@ -140,7 +164,9 @@ export class LiveProviderController implements ReactiveController {
 
     if (camera !== this._camera) {
       this._camera = camera;
-      this._streamLivenessController.reset();
+      this._streamLivenessController.reset(
+        this._isStreamLoaded() ? 'stream-resumed' : 'stream-changed',
+      );
     }
   }
 
@@ -208,24 +234,37 @@ export class LiveProviderController implements ReactiveController {
       return null;
     }
 
-    const cameraConfig = camera.getConfig();
-    const provider = getResolvedLiveProvider(cameraConfig);
-    const isMediaLoaded = this._mediaLoadedInfoSinkController.has();
+    // During a substream transition, the host keeps playing the current stream
+    // until the next stream loads.
+    const cameraBeingReplaced =
+      this._liveSubstreamTransitionController.getCameraBeingReplaced();
+    const currentCamera = cameraBeingReplaced ?? camera;
+    const nextCamera = cameraBeingReplaced ? camera : null;
+
+    const currentCameraProvider = this._getCameraProvider(currentCamera);
     const showImageDuringLoad = this._liveLoadingImageController.shouldShowImage();
     const loadingIndicator = this._getLoadingIndicator(
-      provider,
-      isMediaLoaded,
+      currentCameraProvider.provider,
       showImageDuringLoad,
     );
 
     return {
-      provider,
+      currentCameraProvider,
+      ...(nextCamera && { nextCameraProvider: this._getCameraProvider(nextCamera) }),
       ...(loadingIndicator && { loadingIndicator }),
       isSized:
-        isMediaLoaded ||
+        this._mediaLoadedInfoSinkController.has() ||
         (showImageDuringLoad && this._liveLoadingImageController.isImageLoaded()) ||
-        isValidAspectRatio(cameraConfig.dimensions?.aspect_ratio),
+        isValidAspectRatio(currentCamera.getConfig().dimensions?.aspect_ratio),
     };
+  }
+
+  /**
+   * Whether the host keeps playing the current stream while the next stream
+   * loads.
+   */
+  public isInSubstreamTransition(): boolean {
+    return !!this._liveSubstreamTransitionController.getCameraBeingReplaced();
   }
 
   /**
@@ -279,16 +318,30 @@ export class LiveProviderController implements ReactiveController {
       : null;
   }
 
+  private _getCameraProvider(camera: Camera): CameraProvider {
+    return { camera, provider: getResolvedLiveProvider(camera.getConfig()) };
+  }
+
+  private _isStreamLoaded(): boolean {
+    // During a substream transition, ignore the loaded media, as it's from the
+    // current stream rather than the next.
+    return this._mediaLoadedInfoSinkController.has() && !this.isInSubstreamTransition();
+  }
+
   private _getLoadingIndicator(
     provider: ResolvedLiveProvider,
-    isMediaLoaded: boolean,
     showImageDuringLoad: boolean,
   ): LiveProviderLoadingIndicator | null {
+    if (this.isInSubstreamTransition()) {
+      // Show the loading icon but no loading image, as the current stream is
+      // still visible.
+      return { type: 'icon', hasLoadingImage: false };
+    }
     if (showImageDuringLoad) {
       // The `image` player is itself the picture that a loading image would show.
       return { type: 'icon', hasLoadingImage: provider !== 'image' };
     }
-    if (isMediaLoaded || this._streamLivenessController.getFailure()) {
+    if (this._isStreamLoaded() || this._streamLivenessController.getFailure()) {
       return null;
     }
     return { type: 'notification', notification: this._getAwaitingNotification() };

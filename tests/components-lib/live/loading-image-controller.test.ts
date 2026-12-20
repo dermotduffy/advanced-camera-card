@@ -126,7 +126,7 @@ describe('LiveLoadingImageController', () => {
       expect(host.requestUpdate).toHaveBeenCalledTimes(2);
     });
 
-    it('should not request an update when the image of the same camera loads again', () => {
+    it('should not request an update when the image loads again', () => {
       const { host, controller, loadImage } = createHarness();
       loadImage();
       vi.mocked(host.requestUpdate).mockClear();
@@ -147,17 +147,16 @@ describe('LiveLoadingImageController', () => {
       expect(controller.isImageLoaded()).toBe(false);
     });
 
-    it('should not count the image of another camera as loaded', () => {
+    it('should keep an image loaded when the camera changes', () => {
       const { state, controller, loadImage } = createHarness();
       loadImage();
       state.camera = createEntityCamera();
-      expect(controller.isImageLoaded()).toBe(false);
+      expect(controller.isImageLoaded()).toBe(true);
     });
 
     it('should keep the next image loaded when the previous image goes away later', () => {
-      const { state, controller, loadImage } = createHarness();
+      const { controller, loadImage } = createHarness();
       const abort = loadImage();
-      state.camera = createEntityCamera();
       loadImage();
 
       abort.abort();

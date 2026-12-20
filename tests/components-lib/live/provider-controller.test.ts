@@ -31,6 +31,7 @@ import { localize } from '../../../src/localize/localize';
 import type { MediaPlayerController } from '../../../src/types';
 import { createCameraConfig, createConfig } from '../../config/test-utils';
 import {
+  callIntersectionHandler,
   createHASS,
   createLitElement,
   createMediaLoadedInfo,
@@ -40,6 +41,7 @@ import {
   setVisibilityState,
   setVisibilityStateAndDispatch,
 } from '../../test-utils';
+import { createMediaPlayerController } from './test-utils';
 
 const TARGET_ID = 'office';
 const CAMERA_ENTITY = 'camera.office';
@@ -62,6 +64,7 @@ const createTestCamera = (
   camera.getConfig.mockReturnValue(
     createCameraConfig({ live_provider: 'go2rtc', ...config }),
   );
+  camera.getID.mockReturnValue(String(config?.id ?? TARGET_ID));
   camera.isInitialized.mockReturnValue(isInitialized);
   return camera;
 };
@@ -117,7 +120,7 @@ const createHarness = (initialOptions?: Partial<LiveProviderControllerOptions>) 
 
     // Returns the AbortController that a test aborts to unload the media.
     loadMedia: (
-      player: MediaPlayerController = mock<MediaPlayerController>(),
+      player: MediaPlayerController = createMediaPlayerController(),
     ): AbortController => {
       const abort = new AbortController();
       host.dispatchEvent(
@@ -275,21 +278,21 @@ describe('LiveProviderController', () => {
 
   describe('should render a player', () => {
     it('should render the player of the camera with a loading notification', () => {
-      const { controller } = createHarness();
+      const { controller, options } = createHarness();
       expect(controller.getBlockingNotification()).toBeNull();
       expect(controller.getPlayerDetails()).toEqual({
-        provider: 'go2rtc',
+        currentCameraProvider: { camera: options.camera, provider: 'go2rtc' },
         loadingIndicator: { type: 'notification', notification: AWAITING_NOTIFICATION },
         isSized: false,
       });
     });
 
     it('should render a loading image with a loading icon', () => {
-      const { controller } = createHarness({
+      const { controller, options } = createHarness({
         camera: createTestCamera({ camera_entity: CAMERA_ENTITY }),
       });
       expect(controller.getPlayerDetails()).toEqual({
-        provider: 'go2rtc',
+        currentCameraProvider: { camera: options.camera, provider: 'go2rtc' },
         loadingIndicator: { type: 'icon', hasLoadingImage: true },
         isSized: false,
       });
@@ -315,28 +318,28 @@ describe('LiveProviderController', () => {
     });
 
     it('should not render a loading image over an image player', () => {
-      const { controller } = createHarness({
+      const { controller, options } = createHarness({
         camera: createTestCamera({
           live_provider: 'image',
           camera_entity: CAMERA_ENTITY,
         }),
       });
       expect(controller.getPlayerDetails()).toEqual({
-        provider: 'image',
+        currentCameraProvider: { camera: options.camera, provider: 'image' },
         loadingIndicator: { type: 'icon', hasLoadingImage: false },
         isSized: false,
       });
     });
 
     it('should render neither a loading image nor an indicator once media loads', () => {
-      const { controller, loadMedia } = createHarness({
+      const { controller, options, loadMedia } = createHarness({
         camera: createTestCamera({ camera_entity: CAMERA_ENTITY }),
       });
 
       loadMedia();
 
       expect(controller.getPlayerDetails()).toEqual({
-        provider: 'go2rtc',
+        currentCameraProvider: { camera: options.camera, provider: 'go2rtc' },
         isSized: true,
       });
     });
@@ -369,6 +372,117 @@ describe('LiveProviderController', () => {
         camera: createTestCamera({ dimensions: { aspect_ratio: '16:9' } }),
       });
       expect(controller.getPlayerDetails()).toMatchObject({ isSized: true });
+    });
+  });
+
+  describe('should keep playing the current stream during a substream transition', () => {
+    const SD = createTestCamera({
+      id: 'sd',
+      camera_entity: CAMERA_ENTITY,
+      dimensions: { aspect_ratio: '9:16' },
+    });
+    const HD = createTestCamera({
+      id: 'hd',
+      live_provider: 'jsmpeg',
+      camera_entity: CAMERA_ENTITY,
+    });
+
+    // Create a harness whose host has loaded the SD stream and is waiting for the
+    // HD stream to load.
+    const createTransitionHarness = () => {
+      const harness = createHarness({ camera: SD });
+      harness.loadMedia();
+      harness.options.camera = HD;
+      harness.update();
+      return harness;
+    };
+
+    it('should render both players until the next stream loads', () => {
+      const { controller, loadMedia } = createTransitionHarness();
+      expect(controller.isInSubstreamTransition()).toBe(true);
+      expect(controller.getPlayerDetails()).toEqual({
+        currentCameraProvider: { camera: SD, provider: 'go2rtc' },
+        nextCameraProvider: { camera: HD, provider: 'jsmpeg' },
+        loadingIndicator: { type: 'icon', hasLoadingImage: false },
+        isSized: true,
+      });
+
+      loadMedia();
+
+      expect(controller.isInSubstreamTransition()).toBe(false);
+      expect(controller.getPlayerDetails()).toEqual({
+        currentCameraProvider: { camera: HD, provider: 'jsmpeg' },
+        isSized: true,
+      });
+    });
+
+    it('should stop rendering the current player once the next stream fails', () => {
+      const { host, controller } = createTransitionHarness();
+
+      dispatchLiveErrorEvent(host);
+
+      const details = controller.getPlayerDetails();
+      assert(details);
+      expect(details.currentCameraProvider).toEqual({ camera: HD, provider: 'jsmpeg' });
+      expect(details.nextCameraProvider).toBeUndefined();
+      expect(details.loadingIndicator).toBeUndefined();
+    });
+
+    it('should trigger an issue when the next stream does not load in time', () => {
+      vi.useFakeTimers();
+      const { controller, issueTriggers } = createTransitionHarness();
+
+      vi.advanceTimersByTime(MEDIA_LOADING_TIMEOUT_SECONDS * 1000);
+
+      expect(issueTriggers).toEqual([
+        { key: 'media_unavailable', targetID: TARGET_ID, reason: 'not_loading' },
+      ]);
+      expect(controller.isInSubstreamTransition()).toBe(false);
+    });
+
+    it('should not trigger an issue after switching back to the current stream', () => {
+      vi.useFakeTimers();
+      const { controller, options, issueTriggers, update } = createTransitionHarness();
+
+      options.camera = SD;
+      update();
+      vi.advanceTimersByTime(MEDIA_LOADING_TIMEOUT_SECONDS * 1000);
+
+      expect(issueTriggers).toEqual([]);
+      expect(controller.getPlayerDetails()).toEqual({
+        currentCameraProvider: { camera: SD, provider: 'go2rtc' },
+        isSized: true,
+      });
+    });
+
+    it('should trigger an issue when the current stream stalls after switching back to it', async () => {
+      const player = mock<MediaPlayerController>();
+      player.subscribeLiveness = vi.fn(() => vi.fn());
+      const { options, issueTriggers, loadMedia, update } = createHarness({
+        camera: SD,
+      });
+
+      // `MediaPlayerLivenessDetector` only watches a host that is on screen, so
+      // report the host as on screen to the detector's own observer, which is
+      // the last one created.
+      await callIntersectionHandler(
+        true,
+        vi.mocked(IntersectionObserver).mock.calls.length - 1,
+      );
+      loadMedia(player);
+
+      options.camera = HD;
+      update();
+
+      options.camera = SD;
+      update();
+
+      vi.mocked(player.subscribeLiveness).mock.lastCall?.[0](false);
+
+      expect(player.subscribeLiveness).toHaveBeenCalledTimes(2);
+      expect(issueTriggers).toEqual([
+        { key: 'media_unavailable', targetID: TARGET_ID, reason: 'stalled' },
+      ]);
     });
   });
 
