@@ -1,17 +1,21 @@
 import type { LitElement } from 'lit';
 import { afterEach, assert, describe, expect, it, vi } from 'vitest';
 
+import { dispatchActionExecutionRequest } from '../../../src/card-controller/actions/utils/execution-request';
 import { MEDIA_UNAVAILABLE_REASONS } from '../../../src/card-controller/issues/issues/media-unavailable';
 import { LIVENESS_ENTITY_UNAVAILABLE_GRACE_SECONDS } from '../../../src/components-lib/live/liveness/detectors/entity-availability';
 import { MEDIA_LOADING_TIMEOUT_SECONDS } from '../../../src/components-lib/media-load-watchdog-controller';
 import { resolveMediaUnavailableIssue } from '../../../src/components-lib/media-unavailable-issue';
+import type { AdvancedCameraCardLiveProvider } from '../../../src/components/live/provider';
+import type { AdvancedCameraCardLiveHA } from '../../../src/components/live/providers/ha';
 import type { RawAdvancedCameraCardConfig } from '../../../src/config/types';
-import type { DataURL } from '../../../src/types';
+import type { DataURL, MediaPlayerElement } from '../../../src/types';
+import { createPTZDigitalAction } from '../../../src/utils/action';
 import { aspectRatioToString } from '../../../src/utils/basic';
 import { isDataURL } from '../../../src/utils/data-url';
 import { formatDateTime } from '../../../src/utils/date/localized';
 import { sharedPreservedFrameStore } from '../../../src/utils/preserved-frame-store';
-import { deepQuery } from '../../browser/dom';
+import { deepQuery, deepQueryAll } from '../../browser/dom';
 import { createFixtureURL, SNAPSHOT_FIXTURE_FILENAME } from '../../browser/fixtures';
 import { MountedCardFactory, type MountedCard } from '../../browser/mounted-card';
 import { createUnansweredMediaURL, useTestMedia } from '../../browser/test-media';
@@ -151,6 +155,23 @@ describe('AdvancedCameraCardLiveProvider', () => {
       expectMeasuredAspectRatio(card.card, DEFAULT_RATIO);
     });
 
+    it('should render the image player without a loading image', async () => {
+      const card = await mount(
+        {
+          live_provider: 'image',
+          image: { mode: 'url', url: createUnansweredMediaURL(), refresh_seconds: 0 },
+        },
+        { show_image_during_load: true },
+      );
+
+      const provider = await getProvider(card);
+
+      expect(deepQueryAll(provider, 'advanced-camera-card-live-image')).toHaveLength(1);
+      expect(
+        provider.renderRoot.querySelector('advanced-camera-card-icon'),
+      ).not.toBeNull();
+    });
+
     it('should size to the snapshot once it has loaded', async () => {
       const card = await mount(
         {
@@ -168,6 +189,54 @@ describe('AdvancedCameraCardLiveProvider', () => {
       );
 
       expect(getReservedAspectRatio(provider)).toBe('auto');
+    });
+
+    it('should size to the snapshot again after switching back from a substream', async () => {
+      // The `ha` provider's player never loads in the harness, so the loading
+      // image stays in its place.
+      const camera = { camera_entity: CAMERA_ENTITY, live_provider: 'ha' as const };
+      const card = await MountedCardFactory.createFromSource(
+        createStillImageCardConfig({
+          cameras: [
+            {
+              ...camera,
+              id: 'main',
+              image: { mode: 'url', url: IMAGE_URL, refresh_seconds: 0 },
+              dependencies: { cameras: ['sub'] },
+            },
+            {
+              ...camera,
+              id: 'sub',
+              image: { mode: 'url', url: `${IMAGE_URL}?sub`, refresh_seconds: 0 },
+              capabilities: { disable_except: ['substream'] },
+            },
+          ],
+          live: { show_image_during_load: true },
+          menu: { style: 'overlay' },
+        }),
+        createGenericCameraHASS(),
+      );
+      const provider = await card.waitForSelector<AdvancedCameraCardLiveProvider>(
+        'advanced-camera-card-live-provider',
+      );
+      await card.waitForRender(
+        () => provider.hasAttribute('sized') || null,
+        'the frame being sized by the snapshot of the main stream',
+      );
+
+      await card.clickControlWithoutPointer('Substream(s)');
+      await card.waitForRender(
+        () => provider.camera?.getID() === 'sub' || null,
+        'the provider playing the substream',
+      );
+      await card.clickControlWithoutPointer('Substream(s)');
+
+      await card.waitForRender(
+        () =>
+          (provider.camera?.getID() === 'main' && provider.hasAttribute('sized')) ||
+          null,
+        'the frame being sized by the snapshot of the main stream again',
+      );
     });
 
     it('should size to a configured camera aspect ratio', async () => {
@@ -601,6 +670,141 @@ describe('AdvancedCameraCardLiveProvider', () => {
     await player.updateComplete;
 
     expect(getImageSource(card)).toBe(frameURL);
+  });
+
+  it('should return the controller of the player while the loading image is shown', async () => {
+    const card = await mount(
+      {
+        live_provider: 'go2rtc',
+        go2rtc: { url: 'http://localhost:1984', stream: 'office' },
+        proxy: { live: false },
+        image: { mode: 'url', url: IMAGE_URL, refresh_seconds: 0 },
+      },
+      { show_image_during_load: true },
+    );
+    const provider = await card.waitForSelector<MediaPlayerElement>(
+      'advanced-camera-card-live-provider',
+    );
+    const loadingImage = await card.waitForSelector<MediaPlayerElement>(
+      'advanced-camera-card-live-image',
+    );
+    const player = await card.waitForSelector<MediaPlayerElement>(
+      'advanced-camera-card-live-go2rtc',
+    );
+
+    const controller = await provider.getMediaPlayerController();
+
+    expect(controller).not.toBeNull();
+    expect(controller).toBe(await player.getMediaPlayerController());
+    expect(controller).not.toBe(await loadingImage.getMediaPlayerController());
+  });
+
+  describe('should configure the player of the camera', () => {
+    const PLAYER = 'advanced-camera-card-live-ha';
+
+    const HA_CAMERA = {
+      live_provider: 'ha' as const,
+      image: { mode: 'url' as const, url: IMAGE_URL, refresh_seconds: 0 },
+    };
+
+    it('should hide the native controls while the camera is zoomed in', async () => {
+      const card = await mount(HA_CAMERA, { show_image_during_load: true });
+      const provider = await getProvider(card);
+      const player = await card.waitForSelector(PLAYER);
+      await card.waitForRender(
+        () => provider.hasAttribute('sized') || null,
+        'the frame being sized by the loading image',
+      );
+      expect(player.hasAttribute('controls')).toBe(true);
+
+      const zoomer = await card.waitForSelector<HTMLElement>(
+        'advanced-camera-card-zoomer',
+      );
+      const zoomTo = (zoom: number): void =>
+        dispatchActionExecutionRequest(zoomer, {
+          actions: createPTZDigitalAction({
+            absolute: { zoom, pan: { x: 50, y: 50 } },
+          }),
+        });
+
+      zoomTo(3);
+      await card.waitForRender(
+        () => !player.hasAttribute('controls') || null,
+        'the native controls being hidden',
+      );
+
+      zoomTo(1);
+      await card.waitForRender(
+        () => player.hasAttribute('controls') || null,
+        'the native controls being shown again',
+      );
+    });
+
+    it('should hide the native controls while gestures control a PTZ camera', async () => {
+      const card = await mount(
+        {
+          ...HA_CAMERA,
+          ptz: {
+            actions_left: { action: 'perform-action', perform_action: 'script.left' },
+          },
+        },
+        { controls: { ptz: { type: 'gestures' } } },
+      );
+      const player = await card.waitForSelector(PLAYER);
+      expect(player.hasAttribute('controls')).toBe(false);
+    });
+
+    it('should hide the native controls while a call locks the card', async () => {
+      const DOORBELL_ENTITY = 'binary_sensor.doorbell';
+      const card = await MountedCardFactory.createFromSource(
+        createStillImageCardConfig({
+          cameras: [
+            {
+              ...HA_CAMERA,
+              camera_entity: CAMERA_ENTITY,
+              capabilities: { force: ['2-way-audio' as const] },
+              triggers: { entities: [DOORBELL_ENTITY] },
+            },
+          ],
+          view: {
+            triggers: {
+              filter_selected_camera: false,
+              actions: { trigger: 'call', interaction_mode: 'all' },
+            },
+          },
+        }),
+        createGenericCameraHASS(),
+      );
+      const player = await card.waitForSelector(PLAYER);
+      expect(player.hasAttribute('controls')).toBe(true);
+
+      card.setEntityState(DOORBELL_ENTITY, 'on');
+
+      await card.waitForRender(
+        () => !player.hasAttribute('controls') || null,
+        'the native controls being hidden',
+      );
+    });
+
+    it.each<[string, string[], boolean]>([
+      [
+        'should prefer a stream with audio when the camera unmutes on load',
+        ['selected'],
+        true,
+      ],
+      ['should not prefer a stream with audio by default', [], false],
+    ])('%s', async (_name, autoUnmute, preferAudioStream) => {
+      const card = await mount(HA_CAMERA, { auto_unmute: autoUnmute });
+      const player = await card.waitForSelector<AdvancedCameraCardLiveHA>(PLAYER);
+      expect(player.preferAudioStream).toBe(preferAudioStream);
+    });
+  });
+
+  it('should label itself with the title of the camera', async () => {
+    const card = await mount({ live_provider: 'ha', title: 'Office' });
+    const provider = await getProvider(card);
+    expect(provider.title).toBe('Office');
+    expect(provider.ariaLabel).toBe('Office');
   });
 
   it('should keep showing the preserved frame of a camera without an entity while its stream loads', async () => {

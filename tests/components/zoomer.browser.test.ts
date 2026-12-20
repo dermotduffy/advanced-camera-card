@@ -37,6 +37,7 @@ import {
   createGenericCameraHASS,
   createStillImageCameraConfig,
   createStillImageCardConfig,
+  getMediaLoadedDetails,
   isZoomSettingsObserved,
   RESIZE_LOOP_CONSOLE_ERROR,
   waitForThumbnails,
@@ -938,6 +939,15 @@ describe('AdvancedCameraCardZoomer after a rebuild', () => {
         actions: createPTZDigitalAction({ ptzAction: 'zoom_in', targetID: 'call' }),
       });
       await waitForZoomInView(card, 'call', isZoom(ZOOMED.zoom + 0.1));
+
+      // Only loaded media has a frame to preserve.
+      await card.waitForRender(
+        () =>
+          getMediaLoadedDetails(card.events).some(
+            ({ info, signal }) => info.targetID === 'call' && !signal.aborted,
+          ) || null,
+        'the loaded media of the called camera',
+      );
 
       card.detach();
 

@@ -6,7 +6,7 @@ import {
   type PropertyValues,
   type TemplateResult,
 } from 'lit';
-import { customElement, property, state } from 'lit/decorators.js';
+import { customElement, property } from 'lit/decorators.js';
 import { classMap } from 'lit/directives/class-map.js';
 import { guard } from 'lit/directives/guard.js';
 import { createRef, ref, type Ref } from 'lit/directives/ref.js';
@@ -14,42 +14,32 @@ import { createRef, ref, type Ref } from 'lit/directives/ref.js';
 import type { Camera } from '../../camera-manager/camera.js';
 import type { CameraLifecycleState } from '../../camera-manager/lifecycle.js';
 import type { StateWatcherSubscriptionInterface } from '../../card-controller/hass/state-watcher.js';
-import { MEDIA_UNAVAILABLE_REASONS } from '../../card-controller/issues/issues/media-unavailable.js';
 import type { PreservedFrameManager } from '../../card-controller/preserved-frame-manager.js';
-import { LazyLoadController } from '../../components-lib/lazy-load-controller.js';
-import { isAudioIntendedOnLoad } from '../../components-lib/live/audio-intent.js';
-import { getLifecycleNotification } from '../../components-lib/live/lifecycle-notification.js';
 import {
-  StreamLivenessController,
-  type StreamFailure,
-} from '../../components-lib/live/liveness/stream-liveness-controller.js';
-import { MediaLoadWatchdogController } from '../../components-lib/media-load-watchdog-controller.js';
-import { MediaLoadedInfoSinkController } from '../../components-lib/media-loaded-info-sink-controller.js';
-import { PreservedFrameCaptureController } from '../../components-lib/preserved-frame-capture-controller.js';
+  LiveProviderController,
+  type LiveProviderLoadingIndicator,
+} from '../../components-lib/live/provider-controller.js';
 import type {
   PartialZoomSettings,
   ZoomSettingsObserved,
 } from '../../components-lib/zoom/types.js';
+import type { ResolvedLiveProvider } from '../../config/schema/cameras.js';
 import type { LiveConfig } from '../../config/schema/live.js';
 import type { CardWideConfig } from '../../config/schema/types.js';
 import type { HomeAssistant } from '../../ha/types.js';
 import { localize } from '../../localize/localize.js';
 import liveProviderStyle from '../../scss/live-provider.scss?inline';
 import type {
-  MediaLoadedInfoEventDetail,
   MediaPlayer,
   MediaPlayerController,
   MediaPlayerElement,
 } from '../../types.js';
-import { onAbort } from '../../utils/abort-signal.js';
-import { isValidAspectRatio } from '../../utils/basic.js';
 import { fireAdvancedCameraCardEvent } from '../../utils/fire-advanced-camera-card-event.js';
 import { getResolvedLiveProvider } from '../../utils/live-provider.js';
 
 import '../icon.js';
 
 import { renderNotificationBlock } from '../notification/block.js';
-import { renderMediaNotification } from '../notification/media.js';
 
 import './../media-dimensions-container';
 
@@ -94,7 +84,7 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
   // zoomer falls back to the settings preserved with the camera's last frame
   // (if any).
   @property({ attribute: false })
-  public zoomSettingsObserved?: ZoomSettingsObserved | null;
+  public zoomSettingsObserved?: ZoomSettingsObserved;
 
   // Whether the user's gestures can zoom and pan (requests in `zoomSettings` always
   // apply).
@@ -120,53 +110,24 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
   @property({ attribute: false })
   public suppressLoadingImage = false;
 
-  private _mediaLoadedInfoSinkController = new MediaLoadedInfoSinkController(this, {
-    getTargetID: () => this.targetID ?? null,
-  });
-
-  private _streamLivenessController = new StreamLivenessController(this, {
-    getTargetID: () => this.targetID ?? null,
-    getHASS: () => this.hass ?? null,
-    getCamera: () => this.camera ?? null,
-    getStateWatcher: () => this.stateWatcher ?? null,
-  });
-
-  @state()
-  private _zoomed = false;
-
-  @state()
-  private _loadingImageLoaded = false;
+  private _controller = new LiveProviderController(this, () => ({
+    hass: this.hass,
+    camera: this.camera,
+    cameraLifecycleState: this.cameraLifecycleState,
+    stateWatcher: this.stateWatcher,
+    targetID: this.targetID,
+    liveConfig: this.liveConfig,
+    cameraTitle: this.cameraTitle,
+    preservedFrameManager: this.preservedFrameManager,
+    zoomSettingsObserved: this.zoomSettingsObserved,
+    zoomEnabled: this.zoomEnabled,
+    forceSelected: this.forceSelected,
+    locked: this.locked,
+    suppressLoadingImage: this.suppressLoadingImage,
+  }));
 
   private _refProvider: Ref<MediaPlayerElement> = createRef();
-  private _refLiveImage: Ref<HTMLElement> = createRef();
-
-  private _lazyLoadController: LazyLoadController = new LazyLoadController(this);
-
-  constructor() {
-    super();
-
-    // Watch for media that fails to load. The constructor registers it as a
-    // controller on this host.
-    new MediaLoadWatchdogController(this, {
-      getTargetID: () => this.targetID ?? null,
-      isLoadExpected: () =>
-        this._shouldLoad() &&
-        // Don't report media unavailable for configuration errors as retries
-        // cannot possible help, and a message is already rendered.
-        !this._getConfigurationError() &&
-        // Specific > generic: Don't replace existing failures flagged with
-        // liveness detectors.
-        !this._streamLivenessController.getFailure(),
-    });
-
-    // Preserve the last frame of the media this provider plays. The constructor
-    // registers it as a controller on this host.
-    new PreservedFrameCaptureController(this, {
-      getManager: () => this.preservedFrameManager ?? null,
-      getMediaLoadedInfo: () => this._mediaLoadedInfoSinkController.get(),
-      getZoomSettingsObserved: () => this.zoomSettingsObserved ?? null,
-    });
-  }
+  private _refLoadingImage: Ref<HTMLElement> = createRef();
 
   protected createRenderRoot(): HTMLElement | DocumentFragment {
     const root = super.createRenderRoot();
@@ -181,13 +142,8 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
   // late as possible: the image is still sized and zoomed, but never counted as
   // loaded media by this provider or anything above it.
   private _stopLoadingImageLoad = (ev: Event): void => {
-    const liveImage = this._refLiveImage.value;
-    if (
-      // With the image provider, the live image is the stream itself.
-      getResolvedLiveProvider(this.camera?.getConfig()) !== 'image' &&
-      liveImage &&
-      ev.composedPath().includes(liveImage)
-    ) {
+    const loadingImage = this._refLoadingImage.value;
+    if (loadingImage && ev.composedPath().includes(loadingImage)) {
       ev.stopPropagation();
     }
   };
@@ -209,36 +165,7 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
     return (await this._refProvider.value?.getMediaPlayerController()) ?? null;
   }
 
-  /**
-   * Determine if a camera image should be shown in lieu of the real stream
-   * while loading.
-   * @returns`true` if an image should be shown.
-   */
-  private _shouldShowImageDuringLoading(): boolean {
-    return (
-      !this.suppressLoadingImage &&
-      !this._mediaLoadedInfoSinkController.has() &&
-      // A preserved frame of the camera can be shown even without its entity.
-      (!!this.camera?.getConfig()?.camera_entity || this._hasPreservedFrame()) &&
-      !!this.hass &&
-      !!this.liveConfig?.show_image_during_load &&
-      this._streamLivenessController.isLive()
-    );
-  }
-
-  private _hasPreservedFrame(): boolean {
-    return !!this.targetID && !!this.preservedFrameManager?.has(this.targetID);
-  }
-
   protected willUpdate(changedProps: PropertyValues): void {
-    if (changedProps.has('liveConfig') || changedProps.has('forceSelected')) {
-      this._lazyLoadController.setConfiguration({
-        lazyLoad: this.liveConfig?.lazy_load,
-        lazyUnloadConditions: this.liveConfig?.lazy_unload,
-        forceSelected: this.forceSelected,
-      });
-    }
-
     if (changedProps.has('liveConfig')) {
       if (this.liveConfig?.show_image_during_load) {
         this._importPromises.push(import('./providers/image.js'));
@@ -249,9 +176,6 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
     }
 
     if (changedProps.has('camera')) {
-      this._streamLivenessController.reset();
-      this._loadingImageLoaded = false;
-
       const provider = getResolvedLiveProvider(this.camera?.getConfig());
       if (provider === 'jsmpeg') {
         this._importPromises.push(import('./providers/jsmpeg.js'));
@@ -269,33 +193,6 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
     }
   }
 
-  // Whether this provider should be loading media at all.
-  private _shouldLoad(): boolean {
-    return this._lazyLoadController.isLoaded();
-  }
-
-  // Returns the reason this camera cannot stream at all, or null when it can.
-  private _getConfigurationError(): string | null {
-    const cameraConfig = this.camera?.getConfig();
-    const provider = getResolvedLiveProvider(cameraConfig);
-
-    if (
-      provider !== 'ha' &&
-      provider !== 'image' &&
-      !(cameraConfig?.camera_entity && cameraConfig.always_error_if_entity_unavailable)
-    ) {
-      return null;
-    }
-
-    if (!cameraConfig?.camera_entity) {
-      return localize('error.no_live_camera');
-    }
-    if (!this.hass?.states[cameraConfig.camera_entity]) {
-      return localize('error.live_camera_not_found');
-    }
-    return null;
-  }
-
   override async getUpdateComplete(): Promise<boolean> {
     // See 'A note on dynamic imports' above for explanation of why this is
     // necessary.
@@ -303,22 +200,6 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
     await Promise.all(this._importPromises);
     this._importPromises = [];
     return result;
-  }
-
-  // Builtin (native) video controls require all four conditions:
-  // - controls.builtin: user config enables native controls.
-  // - zoomEnabled: Whether digital zoom/panning is allowed (this will be false
-  //   when a 'gesture' type PTZ control is active).
-  // - !_zoomed: the user has not actually digital zoomed in (when zoomed, we
-  //   want to hide the controls).
-  // - !locked: the UI lock is not active.
-  private _getEffectiveBuiltinControls(): boolean {
-    return (
-      !!this.liveConfig?.controls.builtin &&
-      this.zoomEnabled &&
-      !this._zoomed &&
-      !this.locked
-    );
   }
 
   private _renderContainer(template: TemplateResult): TemplateResult {
@@ -340,172 +221,106 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
               : undefined,
           )}
           .settings=${this.zoomSettings}
-          .startSettings=${this.zoomSettingsObserved ??
-          (this.targetID ? this.preservedFrameManager?.getZoom(this.targetID) : null)}
+          .startSettings=${this._controller.getZoomStartSettings()}
           .zoomEnabled=${this.zoomEnabled}
           .dimensionsConfig=${config?.dimensions}
-          @advanced-camera-card:zoom:zoomed=${() => (this._zoomed = true)}
-          @advanced-camera-card:zoom:unzoomed=${() => (this._zoomed = false)}
+          @advanced-camera-card:zoom:zoomed=${() => this._controller.setZoomed(true)}
+          @advanced-camera-card:zoom:unzoomed=${() => this._controller.setZoomed(false)}
         >
           ${intermediateTemplate}
         </advanced-camera-card-zoomer>`
       : intermediateTemplate}`;
   }
 
-  private _getNotification(failure: StreamFailure | null): TemplateResult | null {
-    // A camera that is still initializing or has failed to initialize renders a
-    // placeholder instead of its stream.
-    const lifecycleNotification = getLifecycleNotification(
-      this.cameraLifecycleState ?? null,
-      this.cameraTitle,
-    );
-    if (lifecycleNotification) {
-      return renderNotificationBlock(lifecycleNotification);
-    }
-
-    // If a card *re*-initializes (e.g. was already initialized and then there's
-    // a use of the editor to change the config), cameras will re-initialize in
-    // place, which means they might be asked to render (here) while not yet
-    // being initialized. This can cause spurious errors (e.g. lack of resolved
-    // endpoints). Instead, simply never render uninitialized cameras.
-    if (!this.camera?.isInitialized()) {
-      return renderMediaNotification({
-        icon: null,
-        title: localize('error.awaiting_live'),
-        targetTitle: this.cameraTitle,
-      });
-    }
-
-    const configurationError = this._getConfigurationError();
-    if (configurationError) {
-      return renderMediaNotification({
-        icon: 'mdi:camera',
-        title: localize('error.configuration_error'),
-        detail: configurationError,
-        targetTitle: this.cameraTitle,
-      });
-    }
-
-    // A detector reports the stream is silently lost (the camera entity is
-    // unavailable, or the stream stalled): render a reconnecting placeholder,
-    // which unmounts the provider and unloads it via the existing media-loaded
-    // abort. The message names the specific cause.
-    if (failure?.renderPlaceholder) {
-      const { localizationKey: textKey, icon } =
-        MEDIA_UNAVAILABLE_REASONS[failure.reason];
-      return renderMediaNotification({
-        icon,
-        title: localize(textKey),
-        targetTitle: this.cameraTitle,
-      });
-    }
-
-    return null;
-  }
-
   protected render(): TemplateResult | void {
-    const cameraConfig = this.camera?.getConfig();
-    if (
-      !this._shouldLoad() ||
-      !this.hass ||
-      !this.liveConfig ||
-      !this.camera ||
-      !cameraConfig
-    ) {
-      // Nothing is drawn at all, so nothing is filling the frame.
-      this.toggleAttribute('sized', false);
+    const notification = this._controller.getBlockingNotification();
+    const playerDetails = this._controller.getPlayerDetails();
+
+    // Players size the frame once their media, loading image or configured aspect
+    // ratio gives it a size, otherwise (e.g. for notifications) the provider falls
+    // back to a default aspect ratio.
+    this.toggleAttribute('sized', !!playerDetails?.isSized);
+
+    if (notification || playerDetails) {
+      // Set title and ariaLabel from the provided label property.
+      this.title = this.cameraTitle ?? '';
+      this.ariaLabel = this.cameraTitle ?? '';
+    }
+
+    if (notification) {
+      return renderNotificationBlock(notification);
+    }
+    if (!playerDetails) {
       return;
     }
 
-    // Set title and ariaLabel from the provided label property.
-    this.title = this.cameraTitle ?? '';
-    this.ariaLabel = this.cameraTitle ?? '';
-
-    const failure = this._streamLivenessController.getFailure();
-    const notification = this._getNotification(failure);
-
-    const shouldShowImageDuringLoading = this._shouldShowImageDuringLoading();
-    const mediaLoaded = this._mediaLoadedInfoSinkController.has();
-    const loadingImageLoaded = shouldShowImageDuringLoading && this._loadingImageLoaded;
-
-    // Mark the host `sized` when something gives the frame a size: loaded
-    // media, a loaded snapshot ("loading image"), or a camera aspect ratio that
-    // the media dimensions container applies to the media itself. A
-    // notification takes the place of the media, so it supplies no size at all.
-    // Absent a size CSS reserves a default aspect ratio so the frame (whose
-    // loading/error fill is absolutely positioned) doesn't collapse.
-    this.toggleAttribute(
-      'sized',
-      !notification &&
-        (mediaLoaded ||
-          loadingImageLoaded ||
-          isValidAspectRatio(cameraConfig.dimensions?.aspect_ratio)),
-    );
-
-    if (notification) {
-      return notification;
-    }
-
-    const provider = getResolvedLiveProvider(cameraConfig);
-
-    const classes = {
-      hidden: shouldShowImageDuringLoading,
-    };
+    const shouldShowLoadingImage =
+      playerDetails.loadingIndicator?.type === 'icon' &&
+      playerDetails.loadingIndicator.hasLoadingImage;
 
     return html`${this._renderContainer(html`
-      ${shouldShowImageDuringLoading || provider === 'image'
-        ? html` <advanced-camera-card-live-image
-            ${ref(this._refProvider)}
-            ${ref(this._refLiveImage)}
-            .hass=${this.hass}
-            .camera=${this.camera}
-            .targetID=${this.targetID}
-            .cameraTitle=${this.cameraTitle}
-            .preservedFrameManager=${this.preservedFrameManager}
-            class=${classMap({
-              ...classes,
-              // The image provider is providing the temporary loading image,
-              // so it should not be hidden.
-              hidden: false,
-            })}
-            @advanced-camera-card:media:loaded=${(
-              ev: CustomEvent<MediaLoadedInfoEventDetail>,
-            ) => {
-              if (provider !== 'image') {
-                this._loadingImageLoaded = true;
+      ${shouldShowLoadingImage ? this._renderLoadingImage() : html``}
+      ${this._renderPlayer(playerDetails.provider, shouldShowLoadingImage)}
+    `)}
+    ${this._renderLoadingIndicator(playerDetails.loadingIndicator)}`;
+  }
 
-                // Should the image unload, the provider returns to unsized.
-                onAbort(ev.detail.signal, () => (this._loadingImageLoaded = false));
-              }
-            }}
-          >
-          </advanced-camera-card-live-image>`
-        : html``}
-      ${provider === 'ha'
-        ? html` <advanced-camera-card-live-ha
+  private _renderLoadingImage(): TemplateResult {
+    return html`<advanced-camera-card-live-image
+      ${ref(this._refLoadingImage)}
+      .hass=${this.hass}
+      .camera=${this.camera}
+      .targetID=${this.targetID}
+      .cameraTitle=${this.cameraTitle}
+      .preservedFrameManager=${this.preservedFrameManager}
+      @advanced-camera-card:media:loaded=${this._controller.handleLoadingImageLoaded}
+    >
+    </advanced-camera-card-live-image>`;
+  }
+
+  private _renderPlayer(
+    provider: ResolvedLiveProvider,
+    isBehindLoadingImage: boolean,
+  ): TemplateResult {
+    const classes = { hidden: isBehindLoadingImage };
+    const controls = this._controller.shouldShowBuiltinControls();
+
+    return provider === 'ha'
+      ? html` <advanced-camera-card-live-ha
+          ${ref(this._refProvider)}
+          class=${classMap(classes)}
+          .hass=${this.hass}
+          .camera=${this.camera}
+          .targetID=${this.targetID}
+          .preferAudioStream=${this._controller.shouldPreferAudioStream()}
+          ?controls=${controls}
+        >
+        </advanced-camera-card-live-ha>`
+      : provider === 'go2rtc'
+        ? html`<advanced-camera-card-live-go2rtc
             ${ref(this._refProvider)}
             class=${classMap(classes)}
             .hass=${this.hass}
             .camera=${this.camera}
             .targetID=${this.targetID}
-            .preferAudioStream=${this.forceSelected &&
-            isAudioIntendedOnLoad(this.liveConfig?.auto_unmute ?? [])}
-            ?controls=${this._getEffectiveBuiltinControls()}
+            .cameraTitle=${this.cameraTitle}
+            ?controls=${controls}
           >
-          </advanced-camera-card-live-ha>`
-        : provider === 'go2rtc'
-          ? html`<advanced-camera-card-live-go2rtc
+          </advanced-camera-card-live-go2rtc>`
+        : provider === 'go2rtc-experimental'
+          ? html`<advanced-camera-card-live-go2rtc-experimental
               ${ref(this._refProvider)}
               class=${classMap(classes)}
               .hass=${this.hass}
               .camera=${this.camera}
               .targetID=${this.targetID}
               .cameraTitle=${this.cameraTitle}
-              ?controls=${this._getEffectiveBuiltinControls()}
+              .cardWideConfig=${this.cardWideConfig}
+              ?controls=${controls}
             >
-            </advanced-camera-card-live-go2rtc>`
-          : provider === 'go2rtc-experimental'
-            ? html`<advanced-camera-card-live-go2rtc-experimental
+            </advanced-camera-card-live-go2rtc-experimental>`
+          : provider === 'webrtc-card'
+            ? html`<advanced-camera-card-live-webrtc-card
                 ${ref(this._refProvider)}
                 class=${classMap(classes)}
                 .hass=${this.hass}
@@ -513,11 +328,11 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
                 .targetID=${this.targetID}
                 .cameraTitle=${this.cameraTitle}
                 .cardWideConfig=${this.cardWideConfig}
-                ?controls=${this._getEffectiveBuiltinControls()}
+                ?controls=${controls}
               >
-              </advanced-camera-card-live-go2rtc-experimental>`
-            : provider === 'webrtc-card'
-              ? html`<advanced-camera-card-live-webrtc-card
+              </advanced-camera-card-live-webrtc-card>`
+            : provider === 'jsmpeg'
+              ? html` <advanced-camera-card-live-jsmpeg
                   ${ref(this._refProvider)}
                   class=${classMap(classes)}
                   .hass=${this.hass}
@@ -525,33 +340,27 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
                   .targetID=${this.targetID}
                   .cameraTitle=${this.cameraTitle}
                   .cardWideConfig=${this.cardWideConfig}
-                  ?controls=${this._getEffectiveBuiltinControls()}
                 >
-                </advanced-camera-card-live-webrtc-card>`
-              : provider === 'jsmpeg'
-                ? html` <advanced-camera-card-live-jsmpeg
-                    ${ref(this._refProvider)}
-                    class=${classMap(classes)}
-                    .hass=${this.hass}
-                    .camera=${this.camera}
-                    .targetID=${this.targetID}
-                    .cameraTitle=${this.cameraTitle}
-                    .cardWideConfig=${this.cardWideConfig}
-                  >
-                  </advanced-camera-card-live-jsmpeg>`
-                : html``}
-    `)}
-    ${failure || mediaLoaded
-      ? ''
-      : this._renderLoadingOverlay(shouldShowImageDuringLoading)}`;
+                </advanced-camera-card-live-jsmpeg>`
+              : html`<advanced-camera-card-live-image
+                  ${ref(this._refProvider)}
+                  .hass=${this.hass}
+                  .camera=${this.camera}
+                  .targetID=${this.targetID}
+                  .cameraTitle=${this.cameraTitle}
+                  .preservedFrameManager=${this.preservedFrameManager}
+                >
+                </advanced-camera-card-live-image>`;
   }
 
-  // The loading status drawn on top of the mounted provider while its media has
-  // not loaded: a subtle corner spinner over a snapshot that is already filling
-  // the frame, or a full "waiting for live" state. The cases that render nothing
-  // (a failure, or media already loaded) are handled at the call site.
-  private _renderLoadingOverlay(showImageDuringLoading: boolean): TemplateResult {
-    if (showImageDuringLoading) {
+  private _renderLoadingIndicator(
+    loadingIndicator?: LiveProviderLoadingIndicator,
+  ): TemplateResult {
+    if (!loadingIndicator) {
+      return html``;
+    }
+
+    if (loadingIndicator.type === 'icon') {
       return html`<advanced-camera-card-icon
         title=${localize('error.awaiting_live')}
         .icon=${{ icon: 'mdi:progress-helper' }}
@@ -561,11 +370,7 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
     }
 
     return html`<div class="fill">
-      ${renderMediaNotification({
-        icon: null,
-        title: localize('error.awaiting_live'),
-        targetTitle: this.cameraTitle,
-      })}
+      ${renderNotificationBlock(loadingIndicator.notification)}
     </div>`;
   }
 
