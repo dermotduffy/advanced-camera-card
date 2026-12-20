@@ -68,14 +68,20 @@ export interface StreamFailure {
   renderPlaceholder: boolean;
 }
 
-// A prior detection can be invalidated for one of two reasons:
+// A prior detection can be invalidated for one of three reasons:
 // - `stream-changed`: the media underneath was replaced (e.g. a different camera or
 //   provider, or a retry rebuilding it), so nothing observed about the old one
 //   still applies.
+// - `stream-resumed`: as `stream-changed`, but the host returned to a stream that
+//   never stopped playing (e.g. the user switched back before the next stream
+//   loaded), so no `media-loaded` event will follow.
 // - `media-loaded`: media has loaded, which can disprove a failure to deliver
 //   it. Whether it does is each detector's own call, since the media that
 //   loaded is not always the media it was watching.
-export type LivenessInvalidationCause = 'stream-changed' | 'media-loaded';
+export type LivenessInvalidationCause =
+  | 'stream-changed'
+  | 'stream-resumed'
+  | 'media-loaded';
 
 export interface LivenessDetector {
   // Start observing the signal.
@@ -166,8 +172,8 @@ export class StreamLivenessController implements ReactiveController {
   }
 
   // Discard detector state on a stream change (e.g. a stream switch).
-  public reset(): void {
-    this._invalidate('stream-changed');
+  public reset(cause: 'stream-changed' | 'stream-resumed'): void {
+    this._invalidate(cause);
   }
 
   private _onMediaLoaded = (): void => this._invalidate('media-loaded');

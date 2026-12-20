@@ -1,5 +1,5 @@
 import type { LitElement } from 'lit';
-import { afterEach, assert, describe, expect, it, vi } from 'vitest';
+import { afterEach, assert, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { dispatchActionExecutionRequest } from '../../../src/card-controller/actions/utils/execution-request';
 import { MEDIA_UNAVAILABLE_REASONS } from '../../../src/card-controller/issues/issues/media-unavailable';
@@ -191,7 +191,7 @@ describe('AdvancedCameraCardLiveProvider', () => {
       expect(getReservedAspectRatio(provider)).toBe('auto');
     });
 
-    it('should size to the snapshot again after switching back from a substream', async () => {
+    it('should keep the size of the snapshot when switching to a substream and back', async () => {
       // The `ha` provider's player never loads in the harness, so the loading
       // image stays in its place.
       const camera = { camera_entity: CAMERA_ENTITY, live_provider: 'ha' as const };
@@ -224,19 +224,26 @@ describe('AdvancedCameraCardLiveProvider', () => {
         'the frame being sized by the snapshot of the main stream',
       );
 
-      await card.clickControlWithoutPointer('Substream(s)');
-      await card.waitForRender(
-        () => provider.camera?.getID() === 'sub' || null,
-        'the provider playing the substream',
-      );
-      await card.clickControlWithoutPointer('Substream(s)');
+      // Without the `sized` attribute the provider falls back to a 16:9 frame,
+      // so even a brief removal makes the card visibly change size. Watch for
+      // every change, as the provider may have set the attribute again by the
+      // time the card has switched streams.
+      const changes = vi.fn();
+      const observer = new MutationObserver(changes);
+      observer.observe(provider, { attributeFilter: ['sized'] });
+      onTestFinished(() => observer.disconnect());
 
-      await card.waitForRender(
-        () =>
-          (provider.camera?.getID() === 'main' && provider.hasAttribute('sized')) ||
-          null,
-        'the frame being sized by the snapshot of the main stream again',
-      );
+      for (const cameraID of ['sub', 'main']) {
+        await card.clickControlWithoutPointer('Substream(s)');
+        await card.waitForRender(
+          () => provider.camera?.getID() === cameraID || null,
+          `the provider playing ${cameraID}`,
+        );
+        await provider.updateComplete;
+      }
+
+      expect(provider.hasAttribute('sized')).toBe(true);
+      expect(changes).not.toHaveBeenCalled();
     });
 
     it('should size to a configured camera aspect ratio', async () => {

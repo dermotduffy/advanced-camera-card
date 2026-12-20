@@ -61,8 +61,8 @@ export class EntityAvailabilityDetector implements LivenessDetector {
   }
 
   public invalidate(cause: LivenessInvalidationCause): void {
-    if (cause !== 'stream-changed') {
-      // Only changing the entity under detection can invalidate the verdict.
+    if (cause === 'media-loaded') {
+      // Media loading is unrelated to the camera entity availablity.
       return;
     }
 

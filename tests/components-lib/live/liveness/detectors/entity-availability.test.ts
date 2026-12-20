@@ -205,19 +205,22 @@ describe('EntityAvailabilityDetector', () => {
     expect(detector.getVerdict()).toEqual({ state: 'unknown' });
   });
 
-  it('should discard the verdict on reset', () => {
-    const { detector, setEntityState, fireStateChange } = setup();
-    detector.subscribe();
-    fireStateChange('unavailable');
-    vi.advanceTimersByTime(GRACE_MS);
-    expect(detector.getVerdict().state).toBe('not_live');
+  it.each([['stream-changed' as const], ['stream-resumed' as const]])(
+    'should discard the verdict when invalidated by %s',
+    (cause) => {
+      const { detector, setEntityState, fireStateChange } = setup();
+      detector.subscribe();
+      fireStateChange('unavailable');
+      vi.advanceTimersByTime(GRACE_MS);
+      expect(detector.getVerdict().state).toBe('not_live');
 
-    // Re-point at the (now available) entity from a fresh state.
-    setEntityState('streaming');
-    detector.invalidate('stream-changed');
+      // Re-point at the (now available) entity from a fresh state.
+      setEntityState('streaming');
+      detector.invalidate(cause);
 
-    expect(detector.getVerdict()).toEqual({ state: 'unknown' });
-  });
+      expect(detector.getVerdict()).toEqual({ state: 'unknown' });
+    },
+  );
 
   it('should keep the verdict when media loads', () => {
     const { detector, fireStateChange } = setup();

@@ -234,7 +234,7 @@ describe('StreamLivenessController', () => {
     failViaProviderError();
     expect(controller.isLive()).toBe(false);
 
-    controller.reset();
+    controller.reset('stream-changed');
 
     expect(controller.isLive()).toBe(true);
   });
@@ -458,7 +458,7 @@ describe('StreamLivenessController', () => {
 
       // The stream this `live` describes is being torn down, so resetting must
       // not report it as recovered.
-      controller.reset();
+      controller.reset('stream-changed');
 
       expect(issueResolves).toEqual([]);
     });
@@ -485,7 +485,7 @@ describe('StreamLivenessController', () => {
       // Resetting clears them in turn. If any detector reported part-way
       // through, the cleared provider error would leave the stale `live`
       // unopposed and the card would report a recovery that never happened.
-      controller.reset();
+      controller.reset('stream-changed');
 
       expect(issueResolves).toEqual([]);
       expect(issueTriggers).toEqual([]);
@@ -496,7 +496,7 @@ describe('StreamLivenessController', () => {
       fireMediaPlayerLiveness(true);
       vi.mocked(host.requestUpdate).mockClear();
 
-      controller.reset();
+      controller.reset('stream-changed');
 
       // Anything the detectors say while being reset is ignored, so this is the
       // single read the controller makes once they are all done.

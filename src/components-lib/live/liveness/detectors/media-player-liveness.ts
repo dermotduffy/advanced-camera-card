@@ -77,9 +77,17 @@ export class MediaPlayerLivenessDetector implements LivenessDetector {
     // A stall is a failure of media that had already loaded, so an invalidation
     // with cause 'media-loaded' proves nothing as far as this detector is
     // concerned. Only a changed stream/camera discards the verdict.
-    if (cause === 'stream-changed') {
-      this._unwatch();
-      this._setVerdict({ state: 'unknown' });
+    if (cause === 'media-loaded') {
+      return;
+    }
+
+    this._unwatch();
+    this._setVerdict({ state: 'unknown' });
+
+    // The player of a resumed stream reports no new load, so start watching it
+    // immediately.
+    if (cause === 'stream-resumed') {
+      this._watch();
     }
   }
 

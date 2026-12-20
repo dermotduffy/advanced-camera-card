@@ -1,6 +1,7 @@
 import {
   html,
   LitElement,
+  nothing,
   unsafeCSS,
   type CSSResultGroup,
   type PropertyValues,
@@ -10,6 +11,7 @@ import { customElement, property } from 'lit/decorators.js';
 import { classMap } from 'lit/directives/class-map.js';
 import { guard } from 'lit/directives/guard.js';
 import { createRef, ref, type Ref } from 'lit/directives/ref.js';
+import { repeat } from 'lit/directives/repeat.js';
 
 import type { Camera } from '../../camera-manager/camera.js';
 import type { CameraLifecycleState } from '../../camera-manager/lifecycle.js';
@@ -17,13 +19,13 @@ import type { StateWatcherSubscriptionInterface } from '../../card-controller/ha
 import type { PreservedFrameManager } from '../../card-controller/preserved-frame-manager.js';
 import {
   LiveProviderController,
+  type CameraProvider,
   type LiveProviderLoadingIndicator,
 } from '../../components-lib/live/provider-controller.js';
 import type {
   PartialZoomSettings,
   ZoomSettingsObserved,
 } from '../../components-lib/zoom/types.js';
-import type { ResolvedLiveProvider } from '../../config/schema/cameras.js';
 import type { LiveConfig } from '../../config/schema/live.js';
 import type { CardWideConfig } from '../../config/schema/types.js';
 import type { HomeAssistant } from '../../ha/types.js';
@@ -135,6 +137,14 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
       'advanced-camera-card:media:loaded',
       this._stopLoadingImageLoad,
     );
+    root.addEventListener(
+      'advanced-camera-card:media:loaded',
+      this._stopCurrentPlayerEvent,
+    );
+    root.addEventListener(
+      'advanced-camera-card:live:error',
+      this._stopCurrentPlayerEvent,
+    );
     return root;
   }
 
@@ -144,6 +154,21 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
   private _stopLoadingImageLoad = (ev: Event): void => {
     const loadingImage = this._refLoadingImage.value;
     if (loadingImage && ev.composedPath().includes(loadingImage)) {
+      ev.stopPropagation();
+    }
+  };
+
+  private _stopCurrentPlayerEvent = (ev: Event): void => {
+    const player = this._refProvider.value;
+
+    // Stop propagation of the event if it's from the current player during a
+    // substream transition, as this provider would mistake it for an event from
+    // the next player.
+    if (
+      this._controller.isInSubstreamTransition() &&
+      player &&
+      ev.composedPath().includes(player)
+    ) {
       ev.stopPropagation();
     }
   };
@@ -202,28 +227,28 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
     return result;
   }
 
-  private _renderContainer(template: TemplateResult): TemplateResult {
-    const config = this.camera?.getConfig();
+  private _renderContainer(camera: Camera, template: TemplateResult): TemplateResult {
+    const { dimensions } = camera.getConfig();
     const intermediateTemplate = html` <advanced-camera-card-media-dimensions-container
-      .dimensionsConfig=${config?.dimensions}
+      .dimensionsConfig=${dimensions}
     >
       ${template}
     </advanced-camera-card-media-dimensions-container>`;
 
     return html` ${this.liveConfig?.zoomable
       ? html` <advanced-camera-card-zoomer
-          .defaultSettings=${guard([config?.dimensions?.layout], () =>
-            config?.dimensions?.layout
+          .defaultSettings=${guard([dimensions?.layout], () =>
+            dimensions?.layout
               ? {
-                  pan: config.dimensions.layout.pan,
-                  zoom: config.dimensions.layout.zoom,
+                  pan: dimensions.layout.pan,
+                  zoom: dimensions.layout.zoom,
                 }
               : undefined,
           )}
           .settings=${this.zoomSettings}
           .startSettings=${this._controller.getZoomStartSettings()}
           .zoomEnabled=${this.zoomEnabled}
-          .dimensionsConfig=${config?.dimensions}
+          .dimensionsConfig=${dimensions}
           @advanced-camera-card:zoom:zoomed=${() => this._controller.setZoomed(true)}
           @advanced-camera-card:zoom:unzoomed=${() => this._controller.setZoomed(false)}
         >
@@ -254,15 +279,41 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
       return;
     }
 
-    const shouldShowLoadingImage =
-      playerDetails.loadingIndicator?.type === 'icon' &&
-      playerDetails.loadingIndicator.hasLoadingImage;
+    const { currentCameraProvider, nextCameraProvider, loadingIndicator } =
+      playerDetails;
 
-    return html`${this._renderContainer(html`
-      ${shouldShowLoadingImage ? this._renderLoadingImage() : html``}
-      ${this._renderPlayer(playerDetails.provider, shouldShowLoadingImage)}
-    `)}
-    ${this._renderLoadingIndicator(playerDetails.loadingIndicator)}`;
+    // If there's a `nextCameraProvider` (i.e. during a substream transition) then
+    // render both players. The next player stays hidden until it loads, and has no
+    // `ref` so that media actions (e.g. pause) control the actual player that the
+    // user sees. Once the next player loads, the controller returns only its
+    // `CameraProvider`, and `repeat` keeps its element while removing the current
+    // player.
+    const cameraProviders = nextCameraProvider
+      ? [currentCameraProvider, nextCameraProvider]
+      : [currentCameraProvider];
+
+    const shouldShowLoadingImage =
+      loadingIndicator?.type === 'icon' && loadingIndicator.hasLoadingImage;
+
+    return html`${this._renderContainer(
+      currentCameraProvider.camera,
+      html`
+        ${shouldShowLoadingImage ? this._renderLoadingImage() : html``}
+        ${repeat(
+          cameraProviders,
+          ({ camera }) => camera.getID(),
+          (cameraProvider) =>
+            cameraProvider === currentCameraProvider
+              ? this._renderPlayer(
+                  cameraProvider,
+                  shouldShowLoadingImage,
+                  this._refProvider,
+                )
+              : this._renderPlayer(cameraProvider, true),
+        )}
+      `,
+    )}
+    ${this._renderLoadingIndicator(loadingIndicator)}`;
   }
 
   private _renderLoadingImage(): TemplateResult {
@@ -279,18 +330,20 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
   }
 
   private _renderPlayer(
-    provider: ResolvedLiveProvider,
-    isBehindLoadingImage: boolean,
+    { camera, provider }: CameraProvider,
+    isHidden: boolean,
+    playerRef?: Ref<MediaPlayerElement>,
   ): TemplateResult {
-    const classes = { hidden: isBehindLoadingImage };
+    const classes = { hidden: isHidden };
+    const refDirective = playerRef ? ref(playerRef) : nothing;
     const controls = this._controller.shouldShowBuiltinControls();
 
     return provider === 'ha'
       ? html` <advanced-camera-card-live-ha
-          ${ref(this._refProvider)}
+          ${refDirective}
           class=${classMap(classes)}
           .hass=${this.hass}
-          .camera=${this.camera}
+          .camera=${camera}
           .targetID=${this.targetID}
           .preferAudioStream=${this._controller.shouldPreferAudioStream()}
           ?controls=${controls}
@@ -298,10 +351,10 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
         </advanced-camera-card-live-ha>`
       : provider === 'go2rtc'
         ? html`<advanced-camera-card-live-go2rtc
-            ${ref(this._refProvider)}
+            ${refDirective}
             class=${classMap(classes)}
             .hass=${this.hass}
-            .camera=${this.camera}
+            .camera=${camera}
             .targetID=${this.targetID}
             .cameraTitle=${this.cameraTitle}
             ?controls=${controls}
@@ -309,10 +362,10 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
           </advanced-camera-card-live-go2rtc>`
         : provider === 'go2rtc-experimental'
           ? html`<advanced-camera-card-live-go2rtc-experimental
-              ${ref(this._refProvider)}
+              ${refDirective}
               class=${classMap(classes)}
               .hass=${this.hass}
-              .camera=${this.camera}
+              .camera=${camera}
               .targetID=${this.targetID}
               .cameraTitle=${this.cameraTitle}
               .cardWideConfig=${this.cardWideConfig}
@@ -321,10 +374,10 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
             </advanced-camera-card-live-go2rtc-experimental>`
           : provider === 'webrtc-card'
             ? html`<advanced-camera-card-live-webrtc-card
-                ${ref(this._refProvider)}
+                ${refDirective}
                 class=${classMap(classes)}
                 .hass=${this.hass}
-                .camera=${this.camera}
+                .camera=${camera}
                 .targetID=${this.targetID}
                 .cameraTitle=${this.cameraTitle}
                 .cardWideConfig=${this.cardWideConfig}
@@ -333,19 +386,20 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
               </advanced-camera-card-live-webrtc-card>`
             : provider === 'jsmpeg'
               ? html` <advanced-camera-card-live-jsmpeg
-                  ${ref(this._refProvider)}
+                  ${refDirective}
                   class=${classMap(classes)}
                   .hass=${this.hass}
-                  .camera=${this.camera}
+                  .camera=${camera}
                   .targetID=${this.targetID}
                   .cameraTitle=${this.cameraTitle}
                   .cardWideConfig=${this.cardWideConfig}
                 >
                 </advanced-camera-card-live-jsmpeg>`
               : html`<advanced-camera-card-live-image
-                  ${ref(this._refProvider)}
+                  ${refDirective}
+                  class=${classMap(classes)}
                   .hass=${this.hass}
-                  .camera=${this.camera}
+                  .camera=${camera}
                   .targetID=${this.targetID}
                   .cameraTitle=${this.cameraTitle}
                   .preservedFrameManager=${this.preservedFrameManager}

@@ -28,7 +28,8 @@ export class LiveLoadingImageController {
   private _host: ReactiveControllerHost;
   private _config: LiveLoadingImageControllerConfig;
 
-  private _loadedImage: { camera?: Camera } | null = null;
+  // Aborts when the last-loaded image goes away.
+  private _loadedImageSignal: AbortSignal | null = null;
 
   constructor(host: ReactiveControllerHost, config: LiveLoadingImageControllerConfig) {
     this._host = host;
@@ -50,26 +51,22 @@ export class LiveLoadingImageController {
   }
 
   public isImageLoaded(): boolean {
-    return (
-      !!this._loadedImage &&
-      this._loadedImage.camera === this._config.getOptions().camera
-    );
+    return !!this._loadedImageSignal;
   }
 
   public handleImageLoaded = (ev: CustomEvent<MediaLoadedInfoEventDetail>): void => {
+    const { signal } = ev.detail;
     const wasLoaded = this.isImageLoaded();
 
-    const loaded = { camera: this._config.getOptions().camera };
-    this._loadedImage = loaded;
-
+    this._loadedImageSignal = signal;
     if (!wasLoaded) {
       this._host.requestUpdate();
     }
 
-    onAbort(ev.detail.signal, () => {
+    onAbort(signal, () => {
       // The host may have loaded another image before this one went away.
-      if (this._loadedImage === loaded) {
-        this._loadedImage = null;
+      if (this._loadedImageSignal === signal) {
+        this._loadedImageSignal = null;
         this._host.requestUpdate();
       }
     });
