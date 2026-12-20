@@ -106,11 +106,9 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
   @property({ attribute: false })
   public locked?: boolean;
 
-  // When true, suppress the loading image (show_image_during_load). Set while
-  // the camera's failed media is being retried, so the loading image doesn't
-  // flash back in on every retry.
+  // Whether the card has reported the camera's media as unavailable.
   @property({ attribute: false })
-  public suppressLoadingImage = false;
+  public mediaFailed = false;
 
   private _controller = new LiveProviderController(this, () => ({
     hass: this.hass,
@@ -125,7 +123,7 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
     zoomEnabled: this.zoomEnabled,
     forceSelected: this.forceSelected,
     locked: this.locked,
-    suppressLoadingImage: this.suppressLoadingImage,
+    mediaFailed: this.mediaFailed,
   }));
 
   private _refProvider: Ref<MediaPlayerElement> = createRef();
@@ -295,6 +293,9 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
     const shouldShowLoadingImage =
       loadingIndicator?.type === 'icon' && loadingIndicator.hasLoadingImage;
 
+    const isCurrentPlayerHidden =
+      shouldShowLoadingImage || loadingIndicator?.type === 'notification';
+
     return html`${this._renderContainer(
       currentCameraProvider.camera,
       html`
@@ -306,7 +307,7 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
             cameraProvider === currentCameraProvider
               ? this._renderPlayer(
                   cameraProvider,
-                  shouldShowLoadingImage,
+                  isCurrentPlayerHidden,
                   this._refProvider,
                 )
               : this._renderPlayer(cameraProvider, true),
@@ -423,7 +424,9 @@ export class AdvancedCameraCardLiveProvider extends LitElement implements MediaP
       ></advanced-camera-card-icon>`;
     }
 
-    return html`<div class="fill">
+    return html`<div
+      class=${classMap({ fill: true, delayed: loadingIndicator.isDelayed })}
+    >
       ${renderNotificationBlock(loadingIndicator.notification)}
     </div>`;
   }

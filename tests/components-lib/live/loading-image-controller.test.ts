@@ -28,7 +28,7 @@ const createHarness = (initialState?: Partial<HarnessState>) => {
     targetID: 'office',
     camera: createEntityCamera(),
     liveConfig: createConfig().live,
-    suppressLoadingImage: false,
+    mediaFailed: false,
     isMediaLoaded: false,
     isStreamLive: true,
     ...initialState,
@@ -84,7 +84,7 @@ describe('LiveLoadingImageController', () => {
         'the config disables it',
         { liveConfig: createConfig({ live: { show_image_during_load: false } }).live },
       ],
-      ['the host suppresses it', { suppressLoadingImage: true }],
+      ['the media has failed', { mediaFailed: true }],
       ['media has loaded', { isMediaLoaded: true }],
       ['the stream has failed', { isStreamLive: false }],
       [

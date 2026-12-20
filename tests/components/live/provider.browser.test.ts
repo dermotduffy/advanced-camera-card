@@ -315,12 +315,12 @@ describe('AdvancedCameraCardLiveProvider', () => {
     },
   );
 
-  describe('should hide the loading image only while a failed camera is retried', () => {
+  describe('should hide the loading image while the camera has failed to load', () => {
     const RETRY_SECONDS = 1;
 
     // The `ha` provider's player never loads in the harness, so its load times
-    // out and the card retries it by rebuilding the provider.
-    const mountAndRetry = async (): Promise<{
+    // out.
+    const mountAndFail = async (): Promise<{
       card: MountedCard;
       provider: LitElement;
     }> => {
@@ -341,9 +341,18 @@ describe('AdvancedCameraCardLiveProvider', () => {
         createGenericCameraHASS(),
       );
       await card.waitForRender(() => getImage(card), 'the loading image');
-      const original = await getProvider(card);
+      const provider = await getProvider(card);
 
       await card.advanceSeconds(MEDIA_LOADING_TIMEOUT_SECONDS);
+      return { card, provider };
+    };
+
+    // The card retries a camera that fails to load by rebuilding the provider.
+    const mountAndRetry = async (): Promise<{
+      card: MountedCard;
+      provider: LitElement;
+    }> => {
+      const { card, provider: failedProvider } = await mountAndFail();
       await card.advanceSeconds(
         MEDIA_UNAVAILABLE_REASONS.not_loading.rebuildGraceSeconds + RETRY_SECONDS,
       );
@@ -353,14 +362,40 @@ describe('AdvancedCameraCardLiveProvider', () => {
           card.card,
           'advanced-camera-card-live-provider',
         );
-        return current && current !== original ? current : null;
+        return current && current !== failedProvider ? current : null;
       }, 'the provider being rebuilt to retry');
       await provider.updateComplete;
 
       return { card, provider };
     };
 
-    it('should hide the loading image while the camera is retried', async () => {
+    it('should hide the loading image when the load times out', async () => {
+      const { card, provider } = await mountAndFail();
+
+      await card.waitForRender(
+        () => !deepQuery(provider, 'advanced-camera-card-live-image') || null,
+        'the loading image being hidden',
+      );
+      expect(getBlockNotificationText(provider)).toContain(
+        'Waiting for live stream to load',
+      );
+
+      // The card hasn't retried yet, as it waits longer before restarting a
+      // slow stream.
+      expect(deepQuery(card.card, 'advanced-camera-card-live-provider')).toBe(provider);
+    });
+
+    it('should show the waiting notification immediately when the load times out', async () => {
+      const { card, provider } = await mountAndFail();
+
+      const notification = await card.waitForRender(
+        () => deepQuery<HTMLElement>(provider, '.fill') ?? null,
+        'the waiting notification',
+      );
+      expect(getComputedStyle(notification).opacity).toBe('1');
+    });
+
+    it('should keep the loading image hidden while the camera is retried', async () => {
       const { provider } = await mountAndRetry();
 
       expect(getBlockNotificationText(provider)).toContain(
@@ -376,6 +411,34 @@ describe('AdvancedCameraCardLiveProvider', () => {
 
       await card.waitForRender(() => getImage(card), 'the loading image showing again');
     });
+  });
+
+  it('should hide the player behind the waiting notification', async () => {
+    // The `ha` provider's player never loads in the harness.
+    const card = await mount({ live_provider: 'ha' }, { show_image_during_load: false });
+    const provider = await getProvider(card);
+    const player = await card.waitForSelector<HTMLElement>(
+      'advanced-camera-card-live-ha',
+    );
+
+    expect(getBlockNotificationText(provider)).toContain(
+      'Waiting for live stream to load',
+    );
+    expect(getComputedStyle(player).display).toBe('none');
+  });
+
+  it('should fade the waiting notification in after a delay when the stream may still load', async () => {
+    const card = await mount({ live_provider: 'ha' }, { show_image_during_load: false });
+    const provider = await getProvider(card);
+
+    const notification = deepQuery<HTMLElement>(provider, '.fill');
+    assert(notification);
+    expect(getComputedStyle(notification).opacity).toBe('0');
+
+    // The provider holds the notification back for 3 seconds before fading it in.
+    await expect
+      .poll(() => getComputedStyle(notification).opacity, { timeout: 5000 })
+      .toBe('1');
   });
 
   describe('should show the date of a preserved frame in the status bar', () => {

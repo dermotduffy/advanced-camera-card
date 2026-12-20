@@ -60,9 +60,9 @@ export interface MediaRetryState {
   // media element to retry loading.
   epoch: number;
 
-  // Set by the first retry of the target's failed media, and kept through the
-  // waits between retries until the failure is resolved.
-  retrying: boolean;
+  // Set when the target's media fails, and kept through the retries until the
+  // failure is resolved or the issue is reset.
+  failed: boolean;
 }
 
 declare module 'view' {
@@ -179,6 +179,7 @@ export class MediaUnavailableIssue implements Issue {
           ? existing.rebuildNotBefore
           : this._getRebuildDeadline(context.reason),
     });
+    this._setFailed(context.targetID);
   }
 
   private _getRebuildDeadline(reason: MediaUnavailableIssueReason): Date {
@@ -207,7 +208,7 @@ export class MediaUnavailableIssue implements Issue {
     }
 
     this._erroredTargets.delete(context.targetID);
-    this._endRetries([context.targetID]);
+    this._clearFailed([context.targetID]);
   }
 
   // =========================================================================
@@ -320,7 +321,7 @@ export class MediaUnavailableIssue implements Issue {
     const current = this._api.getViewManager().getView()?.context?.mediaRetry;
     const mediaRetry: Record<string, MediaRetryState> = {};
     for (const id of retryTargets.keys()) {
-      mediaRetry[id] = { epoch: (current?.[id]?.epoch ?? 0) + 1, retrying: true };
+      mediaRetry[id] = { epoch: (current?.[id]?.epoch ?? 0) + 1, failed: true };
     }
 
     for (const error of retryTargets.values()) {
@@ -341,7 +342,7 @@ export class MediaUnavailableIssue implements Issue {
   // =========================================================================
 
   public reset(): void {
-    this._endRetries([...this._erroredTargets.keys()]);
+    this._clearFailed([...this._erroredTargets.keys()]);
     this._erroredTargets.clear();
   }
 
@@ -349,13 +350,25 @@ export class MediaUnavailableIssue implements Issue {
   // Private helpers.
   // =========================================================================
 
-  private _endRetries(targetIDs: string[]): void {
+  // Set the target's `failed` flag in the view, so that the live provider hides
+  // its loading image.
+  private _setFailed(targetID: string): void {
+    const view = this._api.getViewManager().getView();
+    const retry = view?.context?.mediaRetry?.[targetID];
+    if (view && !retry?.failed) {
+      this._api.getViewManager().setViewWithMergedContext({
+        mediaRetry: { [targetID]: { epoch: retry?.epoch ?? 0, failed: true } },
+      });
+    }
+  }
+
+  private _clearFailed(targetIDs: string[]): void {
     const current = this._api.getViewManager().getView()?.context?.mediaRetry;
     const mediaRetry: Record<string, MediaRetryState> = {};
     for (const targetID of targetIDs) {
       const retry = current?.[targetID];
-      if (retry?.retrying) {
-        mediaRetry[targetID] = { ...retry, retrying: false };
+      if (retry?.failed) {
+        mediaRetry[targetID] = { ...retry, failed: false };
       }
     }
     if (Object.keys(mediaRetry).length) {

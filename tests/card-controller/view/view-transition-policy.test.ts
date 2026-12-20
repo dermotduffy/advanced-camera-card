@@ -49,7 +49,7 @@ describe('ViewTransitionPolicy', () => {
       epoch: number,
     ): ViewContext => ({
       zoom: { camera: { requested } },
-      mediaRetry: { camera: { epoch, retrying: false } },
+      mediaRetry: { camera: { epoch, failed: false } },
     });
     const modify = (previousView: View | null, view: View): void => {
       applyViewModifiers(
