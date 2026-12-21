@@ -10,7 +10,7 @@ import {
   sub,
 } from 'date-fns';
 import type { LitElement } from 'lit';
-import { orderBy } from 'lodash-es';
+import { isEqual, orderBy } from 'lodash-es';
 
 import type { CameraManager } from '../camera-manager/manager';
 import {
@@ -20,7 +20,10 @@ import {
   type ReviewQuery,
 } from '../camera-manager/types';
 import type { FoldersManager } from '../card-controller/folders/manager';
-import type { ViewManagerInterface } from '../card-controller/view/types';
+import type {
+  ViewManagerEpoch,
+  ViewManagerInterface,
+} from '../card-controller/view/types';
 import type { SelectOption, SelectValues } from '../components/select';
 import { localize } from '../localize/localize';
 import { SEVERITIES, type Severity } from '../severity';
@@ -31,6 +34,7 @@ import { formatMonth } from '../utils/date/localized';
 import type { DateRange, PartialDateRange } from '../utils/date/range';
 import { createLastSpan } from '../view/unified-query';
 import { UnifiedQueryBuilder } from '../view/unified-query-builder';
+import { UnifiedQueryTransformer } from '../view/unified-query-transformer';
 
 export interface MediaFilterCoreDefaults {
   cameraIDs?: string[];
@@ -193,6 +197,28 @@ export class MediaFilterController {
     this._viewManager = viewManager;
   }
 
+  /**
+   * Whether the filter should set its fields from the view's query, because
+   * that query is a different default query from the previous view's (e.g. the
+   * user opened another gallery). Changes to the time range and span, as the
+   * gallery loads more, do not count.
+   */
+  public shouldResetFields(viewManagerEpoch: ViewManagerEpoch): boolean {
+    const query = viewManagerEpoch.manager.getView()?.query;
+    if (!query?.getDefaultFor()) {
+      return false;
+    }
+
+    const oldQuery = viewManagerEpoch.oldView?.query;
+    return (
+      !oldQuery ||
+      !isEqual(query.getDefaultFor(), oldQuery.getDefaultFor()) ||
+      !UnifiedQueryTransformer.stripTimeRangeAndSpan(query).isEqual(
+        UnifiedQueryTransformer.stripTimeRangeAndSpan(oldQuery),
+      )
+    );
+  }
+
   public async valueChangeHandler(
     cameraManager: CameraManager,
     foldersManager: FoldersManager,
@@ -279,6 +305,10 @@ export class MediaFilterController {
     cameraManager: CameraManager,
     foldersManager: FoldersManager,
   ): void {
+    // Clear the defaults computed for the previous view first to ensure they get
+    // reset to null even if validation fails below (e.g. no cameras).
+    this._defaults = null;
+
     const view = this._viewManager?.getView();
     const query = view?.query;
     const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);

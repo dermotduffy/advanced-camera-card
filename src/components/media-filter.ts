@@ -25,7 +25,7 @@ import { AdvancedCameraCardDatePicker } from './date-picker';
 
 import './date-picker.js';
 
-import { AdvancedCameraCardSelect } from './select';
+import { AdvancedCameraCardSelect, type SelectValues } from './select';
 
 import './select.js';
 
@@ -80,9 +80,12 @@ class AdvancedCameraCardMediaFilter extends ScopedRegistryHost(LitElement) {
       void this._mediaFilterController.computeMetadataOptions(cameraManager);
     }
 
-    // The first time the viewManager is set, compute the initial default selections.
+    // Compute the default selections from the view's query whenever the view
+    // or the managers it depends on change.
     if (
-      (!changedProps.get('viewManager') || changedProps.has('foldersManager')) &&
+      (changedProps.has('viewManagerEpoch') ||
+        changedProps.has('cameraManagerEpoch') ||
+        changedProps.has('foldersManager')) &&
       this.viewManagerEpoch &&
       cameraManager &&
       this.foldersManager
@@ -91,7 +94,41 @@ class AdvancedCameraCardMediaFilter extends ScopedRegistryHost(LitElement) {
         cameraManager,
         this.foldersManager,
       );
+
+      // The gallery keeps this filter across its views, and each field keeps its
+      // value once set, so without a reset the fields would go on describing a
+      // query the gallery no longer shows. When the view's query becomes a
+      // different default query (e.g. the user opened another gallery, clicked
+      // the same gallery button again, or the card rebuilt the query as cameras
+      // became ready), set every field from that query. A query the filter
+      // built keeps the user's choices, as not every choice can be read back
+      // from a query (e.g. "Today", or an empty Camera field meaning all).
+      if (this._mediaFilterController.shouldResetFields(this.viewManagerEpoch)) {
+        this._resetFieldsToDefaults();
+      }
     }
+  }
+
+  private _resetFieldsToDefaults(): void {
+    const defaults = this._mediaFilterController.getDefaults();
+    const fields: [Ref<AdvancedCameraCardSelect>, SelectValues | undefined][] = [
+      [this._refMediaType, defaults?.mediaTypes],
+      [this._refWhen, defaults?.when],
+      [this._refCamera, defaults?.cameraIDs],
+      [this._refWhat, defaults?.what],
+      [this._refTags, defaults?.tags],
+      [this._refWhere, defaults?.where],
+      [this._refFavorite, defaults?.favorite],
+      [this._refReviewed, defaults?.reviewed],
+      [this._refSeverity, defaults?.severity],
+    ];
+    for (const [field, value] of fields) {
+      if (field.value) {
+        field.value.value = value ?? null;
+      }
+    }
+    this._refWhenFrom.value?.reset();
+    this._refWhenTo.value?.reset();
   }
 
   protected render(): TemplateResult | void {

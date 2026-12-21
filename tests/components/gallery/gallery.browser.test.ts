@@ -1,7 +1,12 @@
 import { addMinutes, format, getUnixTime, startOfDay, subDays } from 'date-fns';
+import { isEqual } from 'lodash-es';
 import { afterEach, assert, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import type { FrigateEvent } from '../../../src/camera-manager/frigate/types';
+import type {
+  AdvancedCameraCardSelect,
+  SelectValues,
+} from '../../../src/components/select';
 import type { AdvancedCameraCardThumbnail } from '../../../src/components/thumbnail/thumbnail';
 import type { HAFolderPathComponent } from '../../../src/config/schema/folders';
 import type { PartialAdvancedCameraCardConfig } from '../../../src/config/types';
@@ -10,6 +15,7 @@ import {
   BROWSE_MEDIA_CACHE_SECONDS,
   type BrowseMedia,
 } from '../../../src/ha/browse-media/types';
+import { View } from '../../../src/view/view';
 import {
   createFrontDoorFolderMedia,
   FRONT_DOOR_FOLDER_CONTENT_ID,
@@ -59,6 +65,7 @@ import {
   getStatusBarStrings,
   getThumbnails,
   holdThumbnail,
+  setMediaFilter,
   waitForThumbnails,
 } from '../../browser/test-utils';
 import { createBrowseMedia, createBrowseMediaFolder } from '../../test-utils';
@@ -434,6 +441,95 @@ describe('AdvancedCameraCardGallery', () => {
     // The gallery still renders, so a missing filter is not a missing gallery.
     expect(deepQuery(card.card, 'advanced-camera-card-gallery')).not.toBeNull();
     expect(deepQuery(card.card, 'advanced-camera-card-media-filter')).toBeNull();
+  });
+
+  describe('media filter', () => {
+    const getFilterValue = (card: MountedCard, label: string): SelectValues | null =>
+      deepQuery<AdvancedCameraCardSelect>(
+        card.card,
+        `advanced-camera-card-select[label="${label}"]`,
+      )?.value ?? null;
+
+    const waitForFilterValue = async (
+      card: MountedCard,
+      label: string,
+      value: SelectValues,
+    ): Promise<void> => {
+      await card.waitForRender(
+        () => (isEqual(getFilterValue(card, label), value) ? true : null),
+        `the ${label} filter showing ${JSON.stringify(value)}`,
+      );
+    };
+
+    const waitForEmptyFilter = async (
+      card: MountedCard,
+      label: string,
+    ): Promise<void> => {
+      await card.waitForRender(() => {
+        const value = getFilterValue(card, label);
+        return !value || (Array.isArray(value) && !value.length) ? true : null;
+      }, `the ${label} filter showing no selection`);
+    };
+
+    it('should show the media type of the gallery the user switches to', async () => {
+      const card = await mountCard([createTestFrigateEvent('newer', EVENT_TIME_NEWER)], {
+        view: { default: 'snapshots' },
+        menu: { style: 'outside', buttons: { clips: { enabled: true } } },
+      });
+      await waitForFilterValue(card, 'Media Type', ['snapshots']);
+
+      await card.clickControl('Clips gallery');
+
+      await waitForFilterValue(card, 'Media Type', ['clips']);
+    });
+
+    it('should not build a query of its own when the user switches view', async () => {
+      const card = await mountCard([createTestFrigateEvent('newer', EVENT_TIME_NEWER)], {
+        view: { default: 'snapshots' },
+        menu: { style: 'outside', buttons: { clips: { enabled: true } } },
+        debug: { logging: true },
+      });
+      await waitForFilterValue(card, 'Media Type', ['snapshots']);
+
+      await card.clickControl('Clips gallery');
+      await waitForFilterValue(card, 'Media Type', ['clips']);
+      await waitForThumbnails(card, 1);
+
+      // The card logs every view it sets, and only the filter builds queries
+      // that are not a view's default.
+      const queries = card.console
+        .getEntries('debug')
+        .map(({ args }) => args[1])
+        .filter((view): view is View => view instanceof View)
+        .map((view) => view.query)
+        .filter((query) => !!query);
+      expect(
+        queries.some((query) =>
+          query.isDefaultFor({ view: 'clips', camera: CAMERA_ENTITY }),
+        ),
+      ).toBe(true);
+      expect(queries.every((query) => !!query.getDefaultFor())).toBe(true);
+    });
+
+    it('should clear its fields when the user reopens the same view', async () => {
+      const card = await mountCard(
+        [
+          createTestFrigateEvent('favorite', EVENT_TIME_NEWER, {
+            retain_indefinitely: true,
+          }),
+          createTestFrigateEvent('plain', EVENT_TIME_OLDER),
+        ],
+        { menu: { style: 'outside', buttons: { clips: { enabled: true } } } },
+      );
+      await waitForThumbnails(card, 2);
+      await setMediaFilter(card, 'Favorite', 'favorite');
+      await waitForThumbnails(card, 1);
+
+      await card.clickControl('Clips gallery');
+
+      await waitForThumbnails(card, 2);
+      await waitForEmptyFilter(card, 'Favorite');
+    });
   });
 
   describe('paging', () => {
