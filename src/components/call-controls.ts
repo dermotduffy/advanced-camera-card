@@ -14,7 +14,10 @@ import { styleMap } from 'lit/directives/style-map.js';
 import { actionHandler } from '../action-handler-directive.js';
 import { dispatchActionExecutionRequest } from '../card-controller/actions/utils/execution-request.js';
 import type { MicrophoneState } from '../card-controller/types.js';
-import type { HalfDuplexStatus } from '../components-lib/live/half-duplex-controller.js';
+import {
+  getHalfDuplexStatusText,
+  type HalfDuplexStatus,
+} from '../components-lib/live/half-duplex-controller.js';
 import type { ActionConfig, Actions } from '../config/schema/actions/types.js';
 import type {
   CallButtonsConfig,
@@ -241,33 +244,16 @@ export class AdvancedCameraCardCallControls extends LitElement {
           },
         )}
         <span class=${classMap({ [phase]: true })} role="status"
-          >${this._getHalfDuplexStatusText(halfDuplex, talkLabel)}</span
+          >${getHalfDuplexStatusText({
+            status: halfDuplex.status,
+            connecting: this.connecting,
+            callActive: halfDuplex.callActive,
+            talkLabel,
+          })}</span
         >
         ${halfDuplex.callActive ? this._renderMuteButton() : nothing}
       </div>
     `;
-  }
-
-  private _getHalfDuplexStatusText(
-    halfDuplex: HalfDuplexCallControls,
-    talkLabel: string,
-  ): string {
-    const { phase, remainingSeconds } = halfDuplex.status;
-    if (this.connecting) {
-      return localize('config.live.controls.call.half_duplex.connecting');
-    }
-    if (remainingSeconds !== null) {
-      return localize(
-        'config.live.controls.call.half_duplex.talking_remaining',
-        '{seconds}',
-        String(remainingSeconds),
-      );
-    }
-    // Before the call is open there is no one to listen to yet.
-    if (!halfDuplex.callActive && phase === 'listening') {
-      return talkLabel;
-    }
-    return localize(`config.live.controls.call.half_duplex.${phase}`);
   }
 
   private _renderMuteButton(): TemplateResult {

@@ -1,7 +1,13 @@
 import type { ReactiveController, ReactiveControllerHost } from 'lit';
 
-import type { MicrophoneHalfDuplexConfig } from '../../config/schema/live.js';
+import type { CameraManagerReadOnlyConfigStore } from '../../camera-manager/store.js';
+import { dispatchActionExecutionRequest } from '../../card-controller/actions/utils/execution-request.js';
+import type { CallSession } from '../../card-controller/call/types.js';
+import type { MicrophoneState } from '../../card-controller/types.js';
+import type { LiveConfig } from '../../config/schema/live.js';
+import { localize } from '../../localize/localize.js';
 import type { MediaPlayerController } from '../../types.js';
+import { createGeneralAction } from '../../utils/action.js';
 import { Timer } from '../../utils/timer.js';
 import type { MediaActionsController } from '../media-actions-controller.js';
 
@@ -29,15 +35,14 @@ export interface HalfDuplexStatus {
  * talking, and restored a configurable delay after the user stops. The media
  * actions controller is held meanwhile, so that none of its automatic unmutes
  * plays the camera: a call answered as the user talks is unmuted (per
- * `live.auto_unmute`) once they listen. Talking is also limited in time, with a
- * countdown before the limit.
+ * `live.auto_unmute`) once they listen. Talking is also limited in time: the
+ * microphone is muted at the limit, after a countdown.
  */
 export class HalfDuplexController implements ReactiveController {
-  private _host: ReactiveControllerHost;
+  private _host: ReactiveControllerHost & HTMLElement;
   private _mediaActionsController: MediaActionsController;
-  private _talkLimitCallback: () => void;
 
-  private _config: MicrophoneHalfDuplexConfig | null = null;
+  private _config: LiveConfig['microphone'] | null = null;
   private _mediaPlayerController: MediaPlayerController | null = null;
 
   private _phase: HalfDuplexPhase = 'listening';
@@ -51,18 +56,50 @@ export class HalfDuplexController implements ReactiveController {
   private _countdownTimer = new Timer();
 
   constructor(
-    host: ReactiveControllerHost,
+    host: ReactiveControllerHost & HTMLElement,
     mediaActionsController: MediaActionsController,
-    talkLimitCallback: () => void,
   ) {
     this._host = host;
     this._mediaActionsController = mediaActionsController;
-    this._talkLimitCallback = talkLimitCallback;
     host.addController(this);
   }
 
-  public setConfig(config: MicrophoneHalfDuplexConfig): void {
+  public setConfig(config: LiveConfig['microphone'] | null): void {
     this._config = config;
+  }
+
+  // The talk button is offered on the selected two-way audio camera before any
+  // call, since the first press opens the call.
+  public isTalkAvailable(options: {
+    cameraID: string | null;
+    selectedCameraID: string | null;
+    call: CallSession | null;
+    store: CameraManagerReadOnlyConfigStore;
+  }): boolean {
+    return (
+      this._isHalfDuplex() &&
+      !options.call &&
+      !!options.cameraID &&
+      options.cameraID === options.selectedCameraID &&
+      !!options.store.getAllDependentCameras(options.cameraID, '2-way-audio').size
+    );
+  }
+
+  // The microphone mute state that drives the camera audio, or `null` outside
+  // half-duplex mode. In grid mode every carousel sees the call, but only the
+  // camera being spoken to has its audio muted.
+  public getMicrophoneMuted(options: {
+    cameraID: string | null;
+    call: CallSession | null;
+    microphoneState: MicrophoneState | null;
+  }): boolean | null {
+    if (!this._isHalfDuplex()) {
+      return null;
+    }
+    return (
+      options.call?.cameraID !== options.cameraID ||
+      (options.microphoneState?.muted ?? true)
+    );
   }
 
   public setMediaPlayerController(controller: MediaPlayerController | null): void {
@@ -91,6 +128,10 @@ export class HalfDuplexController implements ReactiveController {
     this._mediaActionsController.setAudioHeld(false);
   }
 
+  private _isHalfDuplex(): boolean {
+    return this._config?.mode === 'half_duplex';
+  }
+
   private async _startTalking(): Promise<void> {
     // Talking again while switching: the audio is still muted from the previous
     // talk, so what to restore was decided then.
@@ -115,7 +156,7 @@ export class HalfDuplexController implements ReactiveController {
     this._countdownTimer.stop();
     this._talkStart = null;
 
-    const delay = this._config?.listen_delay_seconds ?? 0;
+    const delay = this._config?.half_duplex.listen_delay_seconds ?? 0;
     if (delay > 0) {
       this._phase = 'switching';
       this._listenTimer.start(delay, () => void this._startListening());
@@ -138,18 +179,22 @@ export class HalfDuplexController implements ReactiveController {
   }
 
   private _startTalkLimit(): void {
-    const limit = this._config?.talk_limit_seconds ?? 0;
+    const limit = this._config?.half_duplex.talk_limit_seconds ?? 0;
     if (limit <= 0) {
       return;
     }
-    this._talkLimitTimer.start(limit, () => this._talkLimitCallback());
+    this._talkLimitTimer.start(limit, () =>
+      dispatchActionExecutionRequest(this._host, {
+        actions: createGeneralAction('microphone_mute'),
+      }),
+    );
 
     // Re-renders so that the countdown moves.
     this._countdownTimer.startRepeated(1, () => this._host.requestUpdate());
   }
 
   private _getCountdownSeconds(): number | null {
-    const limit = this._config?.talk_limit_seconds ?? 0;
+    const limit = this._config?.half_duplex.talk_limit_seconds ?? 0;
     if (!this._talkStart || limit <= 0) {
       return null;
     }
@@ -158,3 +203,27 @@ export class HalfDuplexController implements ReactiveController {
     return remaining <= TALK_LIMIT_COUNTDOWN_SECONDS ? remaining : null;
   }
 }
+
+// The talk status, most urgent first.
+export const getHalfDuplexStatusText = (options: {
+  status: HalfDuplexStatus;
+  connecting: boolean;
+  callActive: boolean;
+  talkLabel: string;
+}): string => {
+  if (options.connecting) {
+    return localize('config.live.controls.call.half_duplex.connecting');
+  }
+  if (options.status.remainingSeconds !== null) {
+    return localize(
+      'config.live.controls.call.half_duplex.talking_remaining',
+      '{seconds}',
+      String(options.status.remainingSeconds),
+    );
+  }
+  // Before the call is open there is no one to listen to yet.
+  if (!options.callActive && options.status.phase === 'listening') {
+    return options.talkLabel;
+  }
+  return localize(`config.live.controls.call.half_duplex.${options.status.phase}`);
+};

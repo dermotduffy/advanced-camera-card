@@ -12,7 +12,6 @@ import { createRef, ref, type Ref } from 'lit/directives/ref.js';
 
 import type { CameraManagerEpoch } from '../../camera-manager/lifecycle.js';
 import type { CameraManagerCameraMetadata } from '../../camera-manager/types.js';
-import { dispatchActionExecutionRequest } from '../../card-controller/actions/utils/execution-request.js';
 import type { CallSession } from '../../card-controller/call/types.js';
 import type { StateWatcherSubscriptionInterface } from '../../card-controller/hass/state-watcher.js';
 import type { PreservedFrameManager } from '../../card-controller/preserved-frame-manager.js';
@@ -38,10 +37,7 @@ import type { LiveConfig } from '../../config/schema/live.js';
 import { configDefaults, type CardWideConfig } from '../../config/schema/types.js';
 import type { HomeAssistant } from '../../ha/types.js';
 import liveCarouselStyle from '../../scss/live-carousel.scss?inline';
-import {
-  createGeneralAction,
-  stopEventFromActivatingCardWideActions,
-} from '../../utils/action.js';
+import { stopEventFromActivatingCardWideActions } from '../../utils/action.js';
 import type { CarouselSelected } from '../../utils/embla/carousel-controller.js';
 import { getTextDirection } from '../../utils/text-direction.js';
 import { getStreamCameraID } from '../../view/substream.js';
@@ -118,10 +114,6 @@ export class AdvancedCameraCardLiveCarousel extends LitElement {
   private _halfDuplexController = new HalfDuplexController(
     this,
     this._mediaActionsController,
-    () =>
-      dispatchActionExecutionRequest(this, {
-        actions: createGeneralAction('microphone_mute'),
-      }),
   );
   private _mediaHeightController = new MediaHeightController(this, '.embla__slide');
 
@@ -229,16 +221,18 @@ export class AdvancedCameraCardLiveCarousel extends LitElement {
             this.liveConfig.microphone.mute_after_microphone_mute_seconds,
         }),
       });
+      this._halfDuplexController.setConfig(this.liveConfig?.microphone ?? null);
     }
-    if (this.liveConfig?.microphone.mode === 'half_duplex') {
-      this._halfDuplexController.setConfig(this.liveConfig.microphone.half_duplex);
+    const halfDuplexMicrophoneMuted = this._halfDuplexController.getMicrophoneMuted({
+      cameraID: this._getCarouselCameraID(),
+      call: this.call ?? null,
+      microphoneState: this.microphoneState ?? null,
+    });
+    if (halfDuplexMicrophoneMuted !== null) {
       this._halfDuplexController.setMediaPlayerController(
         this._mediaLoadedInfoSinkController.get()?.mediaPlayerController ?? null,
       );
-      // In grid mode, only the camera being spoken to has its audio muted.
-      void this._halfDuplexController.setMicrophoneMuted(
-        !this._hasCall() || (this.microphoneState?.muted ?? true),
-      );
+      void this._halfDuplexController.setMicrophoneMuted(halfDuplexMicrophoneMuted);
     } else if (changedProps.has('microphoneState') && this.microphoneState) {
       this._mediaActionsController.setMicrophoneState(this.microphoneState);
     }
@@ -260,20 +254,6 @@ export class AdvancedCameraCardLiveCarousel extends LitElement {
 
   private _hasCall(): boolean {
     return !!this.call && this.call.cameraID === this._getCarouselCameraID();
-  }
-
-  // In half-duplex microphone mode the talk button is offered on the selected
-  // camera before any call, since the first press opens the call.
-  private _isHalfDuplexTalkAvailable(cameraID: string | null): boolean {
-    return (
-      !!cameraID &&
-      this.liveConfig?.microphone.mode === 'half_duplex' &&
-      !this.call &&
-      this.viewManagerEpoch?.manager.getView()?.camera === cameraID &&
-      !!this.cameraManagerEpoch?.manager
-        .getStore()
-        .getAllDependentCameras(cameraID, '2-way-audio').size
-    );
   }
 
   private _getSlides(): TemplateResult[] {
@@ -489,7 +469,13 @@ export class AdvancedCameraCardLiveCarousel extends LitElement {
 
     const isCallControlsActive =
       this.liveConfig.controls.call.enabled &&
-      (this._hasCall() || this._isHalfDuplexTalkAvailable(carouselCameraID));
+      (this._hasCall() ||
+        this._halfDuplexController.isTalkAvailable({
+          cameraID: carouselCameraID,
+          selectedCameraID: view.camera,
+          call: this.call ?? null,
+          store: cameraManager.getStore(),
+        }));
     const callMediaPlayerController =
       this._mediaLoadedInfoSinkController.get()?.mediaPlayerController ?? null;
 
