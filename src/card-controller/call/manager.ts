@@ -328,6 +328,7 @@ export class CallManager {
     }
 
     this._backchannel = backchannel;
+    backchannel.setSending(this._shouldSendAudio());
 
     try {
       await backchannel.start(stream);
@@ -358,6 +359,15 @@ export class CallManager {
     this._notifyBackchannelError(error);
     this._abandonConnect();
     this._end(true);
+  }
+
+  // A muted microphone still sends silence, which a half-duplex camera takes
+  // for the user talking -- and it cannot be heard meanwhile.
+  private _shouldSendAudio(): boolean {
+    return (
+      this._api.getConfigManager().getConfig()?.live.microphone.mode !== 'half_duplex' ||
+      !this._api.getMicrophoneManager().isMuted()
+    );
   }
 
   private _closeBackchannel(): void {
@@ -481,11 +491,16 @@ export class CallManager {
     return true;
   }
 
-  // Ends the call once it can no longer be conducted from where it started
-  // (e.g. view change). Only reacts to changes in view/camera/substream
+  // Keeps the backchannel's sending in step with the microphone, and ends the
+  // call once it can no longer be conducted from where it started (e.g. view
+  // change). The latter only reacts to changes in view/camera/substream
   // themselves -- not to unrelated state updates (e.g. `mediaLoadedInfo`)
   // that may arrive before the view-manager's own state update.
   private _handleConditionStateChange = (stateChange: ConditionStateChange): void => {
+    if (stateChange.change.microphone !== undefined) {
+      this._backchannel?.setSending(this._shouldSendAudio());
+    }
+
     const viewRelevantChange =
       stateChange.change.view !== undefined ||
       stateChange.change.camera !== undefined ||

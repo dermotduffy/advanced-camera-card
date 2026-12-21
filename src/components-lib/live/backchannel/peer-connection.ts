@@ -34,6 +34,7 @@ export abstract class PeerConnectionBackchannel implements Backchannel {
   private _errorCallback: BackchannelErrorCallback | null;
   private _connectTimer = new Timer();
   private _outboundTrack: MediaStreamTrack | null = null;
+  private _sending = true;
 
   // `start()` cannot determine its own outcome: the camera is only known to be
   // reachable once the peer connection reports `connected`, and the signaling
@@ -100,8 +101,11 @@ export abstract class PeerConnectionBackchannel implements Backchannel {
     const pc = createPeerConnection(configuration);
     this._pc = pc;
 
-    // This connection only sends audio.
-    this._transceiver = pc.addTransceiver(track, { direction: 'sendonly' });
+    // This connection only sends audio. Without a track the offer still
+    // claims the camera's backchannel, but not a single packet is sent.
+    this._transceiver = pc.addTransceiver(this._sending ? track : 'audio', {
+      direction: 'sendonly',
+    });
     this._watchTrack(track);
 
     pc.addEventListener('connectionstatechange', () =>
@@ -126,13 +130,35 @@ export abstract class PeerConnectionBackchannel implements Backchannel {
     }
 
     const generation = this._generation.current();
-    await transceiver.sender.replaceTrack(track);
+    if (this._sending) {
+      await transceiver.sender.replaceTrack(track);
+    }
 
     // The call may have ended or restarted while the track was being swapped,
     // and this track's `ended` event must not end a call it does not belong to.
     if (this._generation.isCurrent(generation)) {
       this._watchTrack(track);
     }
+  }
+
+  public setSending(sending: boolean): void {
+    if (sending === this._sending) {
+      return;
+    }
+    this._sending = sending;
+
+    // Before a connection exists `_createPeerConnection` applies this instead.
+    const transceiver = this._transceiver;
+    if (!transceiver) {
+      return;
+    }
+    const generation = this._generation.current();
+    transceiver.sender.replaceTrack(sending ? this._outboundTrack : null).catch(() => {
+      // A connection since closed has nothing left to lose.
+      if (this._generation.isCurrent(generation)) {
+        this._reportLost(generation, new BackchannelError('no_microphone'));
+      }
+    });
   }
 
   public stop(): void {

@@ -763,18 +763,20 @@ export class MenuButtonController {
     callManager?: CallManager | null,
   ): MenuItem | null {
     const streamCameraID = view ? getStreamCameraID(view) : null;
-    if (!streamCameraID) {
+    if (!view?.camera || !streamCameraID) {
       return null;
     }
 
-    // The microphone only transmits during an active call.
-    if (!callManager?.isActive()) {
-      return null;
-    }
+    // The microphone only transmits during an active call, on the stream that
+    // carries it. In half-duplex mode the microphone opens the call itself, on
+    // any two-way audio stream of the camera (as the talk button does).
+    const twoWayAudio = callManager?.isActive()
+      ? cameraManager.getCameraCapabilities(streamCameraID)?.has('2-way-audio')
+      : config.live.microphone.mode === 'half_duplex' &&
+        !!cameraManager.getStore().getAllDependentCameras(view.camera, '2-way-audio')
+          .size;
 
-    const capabilities = cameraManager.getCameraCapabilities(streamCameraID);
-
-    if (microphoneManager && capabilities?.has('2-way-audio')) {
+    if (microphoneManager && twoWayAudio) {
       const unavailable =
         microphoneManager.isForbidden() || !microphoneManager.isSupported();
       const muted = microphoneManager.isMuted();

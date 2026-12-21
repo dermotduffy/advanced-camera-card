@@ -154,6 +154,12 @@ describe('config defaults', () => {
           },
           auto_mute: [],
           auto_unmute: [],
+          half_duplex: {
+            listen_delay_seconds: 1.5,
+            talk_limit_seconds: 60,
+            type: 'momentary',
+          },
+          mode: 'full_duplex',
           mute_after_microphone_mute_seconds: 60,
         },
         preload: false,

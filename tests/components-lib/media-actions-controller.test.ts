@@ -962,4 +962,45 @@ describe('MediaActionsController', () => {
       expect(mediaPlayerController.unmute).toHaveBeenCalledTimes(1);
     });
   });
+
+  describe('should hold the target audio', () => {
+    it('should not unmute a held target', async () => {
+      const controller = createController();
+      controller.setOptions({
+        autoUnmuteConditions: ['selected' as const],
+        playerSelector: 'video',
+      });
+      const children = createPlayerSlideNodes();
+      controller.setRoot(createParent({ children: children }));
+
+      controller.setAudioHeld(true);
+      await controller.setTarget(0, true);
+
+      expect(
+        (await getPlayer(children[0], 'video')?.getMediaPlayerController())?.unmute,
+      ).not.toHaveBeenCalled();
+    });
+
+    it('should apply the call-answer unmute once the target is released', async () => {
+      const controller = createController();
+      controller.setOptions({
+        autoUnmuteConditions: ['call' as const],
+        playerSelector: 'video',
+      });
+      const children = createPlayerSlideNodes();
+      controller.setRoot(createParent({ children: children }));
+      await controller.setTarget(0, true);
+      const unmute = (await getPlayer(children[0], 'video')?.getMediaPlayerController())
+        ?.unmute;
+
+      controller.setAudioHeld(true);
+      controller.setCallAnswered(true);
+      await flushPromises();
+      expect(unmute).not.toHaveBeenCalled();
+
+      controller.setAudioHeld(false);
+      await flushPromises();
+      expect(unmute).toHaveBeenCalledTimes(1);
+    });
+  });
 });

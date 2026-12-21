@@ -46,6 +46,10 @@ export class MicrophoneManager {
   // newer connect or a release must not be installed.
   private _connectGeneration = new Generation();
 
+  // Advanced by every mute, so that an unmute which must first open a call can
+  // tell the user let go meanwhile.
+  private _muteGeneration = new Generation();
+
   constructor(api: CardMicrophoneAPI) {
     this._api = api;
   }
@@ -144,7 +148,12 @@ export class MicrophoneManager {
     return this._stream;
   }
 
+  public getMuteGeneration(): number {
+    return this._muteGeneration.current();
+  }
+
   public mute(): void {
+    this._muteGeneration.next();
     this._desireMute = true;
     this._reconcile();
     this._setState();

@@ -18,6 +18,7 @@ import type { PreservedFrameManager } from '../../card-controller/preserved-fram
 import type { MicrophoneState } from '../../card-controller/types.js';
 import type { ViewManagerEpoch } from '../../card-controller/view/types.js';
 import { resolveAutoHideState } from '../../components-lib/auto-hide.js';
+import { HalfDuplexController } from '../../components-lib/live/half-duplex-controller.js';
 import { MediaActionsController } from '../../components-lib/media-actions-controller.js';
 import { MediaHeightController } from '../../components-lib/media-height-controller.js';
 import { MediaLoadedInfoSinkController } from '../../components-lib/media-loaded-info-sink-controller.js';
@@ -107,6 +108,13 @@ export class AdvancedCameraCardLiveCarousel extends LitElement {
   private _refCarousel: Ref<HTMLElement> = createRef();
 
   private _mediaActionsController = new MediaActionsController();
+
+  // In half-duplex microphone mode, mutes the camera audio while the user talks
+  // and holds the media actions controller's unmutes meanwhile.
+  private _halfDuplexController = new HalfDuplexController(
+    this,
+    this._mediaActionsController,
+  );
   private _mediaHeightController = new MediaHeightController(this, '.embla__slide');
 
   private _ptzDragController = new PTZDragController(this);
@@ -213,8 +221,19 @@ export class AdvancedCameraCardLiveCarousel extends LitElement {
             this.liveConfig.microphone.mute_after_microphone_mute_seconds,
         }),
       });
+      this._halfDuplexController.setConfig(this.liveConfig?.microphone ?? null);
     }
-    if (changedProps.has('microphoneState') && this.microphoneState) {
+    const halfDuplexMicrophoneMuted = this._halfDuplexController.getMicrophoneMuted({
+      cameraID: this._getCarouselCameraID(),
+      call: this.call ?? null,
+      microphoneState: this.microphoneState ?? null,
+    });
+    if (halfDuplexMicrophoneMuted !== null) {
+      this._halfDuplexController.setMediaPlayerController(
+        this._mediaLoadedInfoSinkController.get()?.mediaPlayerController ?? null,
+      );
+      void this._halfDuplexController.setMicrophoneMuted(halfDuplexMicrophoneMuted);
+    } else if (changedProps.has('microphoneState') && this.microphoneState) {
       this._mediaActionsController.setMicrophoneState(this.microphoneState);
     }
     if (
@@ -228,9 +247,13 @@ export class AdvancedCameraCardLiveCarousel extends LitElement {
       // keeps `live.auto_unmute: ['call']` from unmuting the camera's audio
       // during the pre-answer ringing state.
       this._mediaActionsController.setCallAnswered(
-        this.call?.cameraID === this._getCarouselCameraID() && !!this.call?.answered,
+        this._hasCall() && !!this.call?.answered,
       );
     }
+  }
+
+  private _hasCall(): boolean {
+    return !!this.call && this.call.cameraID === this._getCarouselCameraID();
   }
 
   private _getSlides(): TemplateResult[] {
@@ -445,7 +468,14 @@ export class AdvancedCameraCardLiveCarousel extends LitElement {
       !this.locked;
 
     const isCallControlsActive =
-      this.liveConfig.controls.call.enabled && this.call?.cameraID === carouselCameraID;
+      this.liveConfig.controls.call.enabled &&
+      (this._hasCall() ||
+        this._halfDuplexController.isTalkAvailable({
+          cameraID: carouselCameraID,
+          selectedCameraID: view.camera,
+          call: this.call ?? null,
+          store: cameraManager.getStore(),
+        }));
     const callMediaPlayerController =
       this._mediaLoadedInfoSinkController.get()?.mediaPlayerController ?? null;
 
@@ -487,6 +517,13 @@ export class AdvancedCameraCardLiveCarousel extends LitElement {
         .muted=${callMediaPlayerController?.isMuted()}
         .buttonSize=${this.liveConfig.controls.call.button_size}
         .buttonsConfig=${this.liveConfig.controls.call.buttons}
+        .halfDuplex=${this.liveConfig.microphone.mode === 'half_duplex'
+          ? {
+              type: this.liveConfig.microphone.half_duplex.type,
+              status: this._halfDuplexController.getStatus(),
+              callActive: this._hasCall(),
+            }
+          : undefined}
         @advanced-camera-card:call:mute-toggle=${() => this._toggleMute()}
       >
       </advanced-camera-card-call-controls>
