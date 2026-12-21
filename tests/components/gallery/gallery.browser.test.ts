@@ -1,5 +1,5 @@
 import { addMinutes, format, getUnixTime, startOfDay, subDays } from 'date-fns';
-import { afterEach, assert, describe, expect, it, vi } from 'vitest';
+import { afterEach, assert, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import type { FrigateEvent } from '../../../src/camera-manager/frigate/types';
 import type { AdvancedCameraCardThumbnail } from '../../../src/components/thumbnail/thumbnail';
@@ -31,6 +31,8 @@ import {
   FakeFrigate,
   getTestFrigateCameraName,
   mountCardWithFrigate,
+  mountCardWithUnreachableCamera,
+  UNREACHABLE_CAMERA_TITLE,
   type CardWithFrigate,
 } from '../../browser/fake-frigate';
 import type { FakeHASS, WSCommandHandler } from '../../browser/fake-hass';
@@ -46,6 +48,7 @@ import {
 } from '../../browser/mounted-card';
 import {
   CAMERA_ENTITY,
+  CAMERA_NAME,
   clickThumbnail,
   createCameraHASS,
   createStillImageCameraConfig,
@@ -236,6 +239,28 @@ describe('AdvancedCameraCardGallery', () => {
     );
 
     expect(getThumbnails(card.card)).toHaveLength(0);
+  });
+
+  it('should name every camera that the gallery waits on', async () => {
+    const eventsAnswered = createPromiseWithResolvers();
+    onTestFinished(() => eventsAnswered.resolve());
+    const { card } = await mountCardWithUnreachableCamera(
+      { view: { default: 'clips' } },
+      undefined,
+      undefined,
+      // Hold every events request, so that the gallery keeps waiting.
+      (hass) =>
+        hass.registerCommand('frigate/events/get', async () => {
+          await eventsAnswered.promise;
+          return JSON.stringify([]);
+        }),
+    );
+
+    const text = `Waiting for media to load: ${CAMERA_NAME}, ${UNREACHABLE_CAMERA_TITLE}`;
+    await card.waitForRender(
+      () => getBlockNotificationText(card.card).includes(text) || null,
+      `the "${text}" notification`,
+    );
   });
 
   it('should open the clips gallery from the live view', async () => {
