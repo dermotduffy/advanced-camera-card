@@ -123,6 +123,7 @@
         "camera_name": "Frigate camera name (autodetected from entity)",
         "client_id": "Frigate client id (for >1 Frigate server)",
         "editor_label": "Frigate",
+        "exclude_sub_labels": "Frigate sub labels to exclude",
         "labels": "Frigate labels/object filters",
         "url": "Frigate server URL",
         "zones": "Frigate zones"

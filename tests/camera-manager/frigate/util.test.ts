@@ -234,6 +234,34 @@ describe('getReviewTitle', () => {
     ).toBe('John');
   });
 
+  it('should leave excluded sub_labels out', () => {
+    expect(
+      getReviewTitle(
+        createFrigateReview({
+          data: {
+            objects: ['person'],
+            sub_labels: ['false_positive', 'John'],
+          },
+        }),
+        new Set(['false_positive']),
+      ),
+    ).toBe('Person: John');
+  });
+
+  it('should leave excluded sub_labels out of comma-separated sub_labels', () => {
+    expect(
+      getReviewTitle(
+        createFrigateReview({
+          data: {
+            objects: ['person'],
+            sub_labels: ['John, false_positive'],
+          },
+        }),
+        new Set(['false_positive']),
+      ),
+    ).toBe('Person: John');
+  });
+
   it('should get in-progress review title', () => {
     vi.useFakeTimers();
     vi.setSystemTime(add(start, { seconds: 60 }));
