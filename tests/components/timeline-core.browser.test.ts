@@ -583,6 +583,34 @@ describe('AdvancedCameraCardTimelineCore', () => {
     });
   });
 
+  describe('when the timeline disconnects', () => {
+    it('should destroy the timeline when the user opens a gallery', async () => {
+      const card = await mountCardWithTimeline({
+        view: { default: 'timeline' },
+        menu: { style: 'outside', buttons: { clips: { enabled: true } } },
+      });
+      const timeline = await card.waitForSelector('.vis-timeline');
+
+      await card.clickControl('Clips gallery');
+      await waitForThumbnails(card, 1);
+
+      // vis-timeline takes its element out of its container when destroyed.
+      expect(timeline.parentNode).toBeNull();
+    });
+
+    it('should draw the timeline again when the card returns to the page', async () => {
+      const card = await mountCardWithReviews([
+        createTestFrigateReview('review', getRecentTime(600)),
+      ]);
+      await card.waitForSelector('.vis-item:not(.vis-background)');
+
+      card.detach();
+      card.attach();
+
+      await card.waitForSelector('.vis-item:not(.vis-background)');
+    });
+  });
+
   describe('moving to another time', () => {
     const waitForClipThumbnail = async (
       card: MountedCard,

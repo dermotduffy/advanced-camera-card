@@ -1,5 +1,5 @@
 import { add, sub } from 'date-fns';
-import type { LitElement } from 'lit';
+import type { LitElement, ReactiveController } from 'lit';
 import { isEqual, throttle } from 'lodash-es';
 import type { ViewContext } from 'view';
 import {
@@ -47,6 +47,7 @@ import {
 } from '../../view/timeline-window';
 import type { UnifiedQuery } from '../../view/unified-query';
 import { UnifiedQueryTransformer } from '../../view/unified-query-transformer';
+import type { View } from '../../view/view';
 import { setThumbnailDimensionsStyle } from '../thumbnail/dimensions';
 import { resolveThumbnailStyle } from '../thumbnail/resolve-style';
 import {
@@ -117,7 +118,7 @@ const TIMELINE_FORMAT: TimelineFormatOption = {
   majorLabels: (date, scale) => formatMajorLabel(new Date(date.valueOf()), scale),
 };
 
-export class TimelineController {
+export class TimelineController implements ReactiveController {
   private _host: LitElement;
   private _timelineElement: HTMLElement | null = null;
 
@@ -131,6 +132,10 @@ export class TimelineController {
 
   private _viewItemManager: ViewItemManager | null = null;
   private _viewManagerEpoch: ViewManagerEpoch | null = null;
+
+  // The view the timeline last applied, so that it moves to the view's window
+  // or selection only when it changes.
+  private _appliedView: Readonly<View> | null = null;
   private _timelineConfig: TimelineCoreComponentConfig | null = null;
 
   private _mini = false;
@@ -158,6 +163,18 @@ export class TimelineController {
 
   constructor(host: LitElement) {
     this._host = host;
+    host.addController(this);
+  }
+
+  public hostConnected(): void {
+    // Update to recreate timeline.
+    this._host.requestUpdate();
+  }
+
+  public hostDisconnected(): void {
+    // Avoid unintentional updates of the view when disconnected.
+    this.destroyTimeline();
+    this._viewManagerEpoch = null;
   }
 
   public setHass(hass: HomeAssistant | null): void {
@@ -169,6 +186,7 @@ export class TimelineController {
     this._timeline = null;
     this._targetBarVisible = false;
     this._pointerHeld = null;
+    this._appliedView = null;
   }
 
   /**
@@ -690,10 +708,13 @@ export class TimelineController {
 
     await this._source?.refresh(getTimelinePrefetchWindow(properties));
 
-    if (!view.query) {
+    // Apply the window to the view showing now, which may have changed during
+    // the refresh (the controller has no view once the host disconnects).
+    const currentView = this._viewManagerEpoch?.manager.getView();
+    if (!currentView?.query) {
       return;
     }
-    const query = this._applyWindowToQuery(view.query, properties);
+    const query = this._applyWindowToQuery(currentView.query, properties);
 
     if (this._alreadyHasAcceptableMediaQuery(query)) {
       const manager = this._viewManagerEpoch?.manager;
@@ -749,10 +770,10 @@ export class TimelineController {
     const timelineWindow = this._timeline.getWindow();
 
     // Calculate the timeline window to show. If there is a window set in the
-    // view context, always honor that. Otherwise, if there's a selected media
-    // item that is already within the current window (even if it's not
-    // perfectly positioned) -- leave it as is. Otherwise, change the window to
-    // perfectly center on the media.
+    // view context, move to it when it changed. Otherwise, if the selection
+    // changed to media outside the current window, change the window to center
+    // on it. An unchanged window or selection leaves the timeline where the
+    // user put it.
 
     let desiredWindow = timelineWindow;
     const item = view.queryResults?.getSelectedResult();
@@ -768,10 +789,17 @@ export class TimelineController {
           { start: mediaStartTime, end: mediaEndTime ?? mediaStartTime }
         : null;
     const context = view.context?.timeline;
+    const appliedView = this._appliedView;
 
     if (context && context.window) {
-      desiredWindow = context.window;
-    } else if (mediaWindow && !rangesOverlap(mediaWindow, timelineWindow)) {
+      if (!isEqual(context.window, appliedView?.context?.timeline?.window)) {
+        desiredWindow = context.window;
+      }
+    } else if (
+      item?.getID() !== appliedView?.queryResults?.getSelectedResult()?.getID() &&
+      mediaWindow &&
+      !rangesOverlap(mediaWindow, timelineWindow)
+    ) {
       const perfectMediaWindow = this._getPerfectWindowFromMediaStartAndEndTime(
         mediaIsEvent,
         mediaStartTime,
@@ -796,7 +824,13 @@ export class TimelineController {
       // blank until the refresh finishes). Add it again afterwards, since the
       // refresh may update the data.
       this._source.addMediaToDataset(view.query, view.queryResults);
+      const viewManagerEpoch = this._viewManagerEpoch;
       await this._source.refresh(prefetchedWindow);
+
+      // Drop the result if the view changed or the host disconnected.
+      if (this._viewManagerEpoch !== viewManagerEpoch) {
+        return;
+      }
       this._source.addMediaToDataset(view.query, view.queryResults);
     }
 
@@ -833,6 +867,8 @@ export class TimelineController {
     if (!this._pointerHeld && !isEqual(desiredWindow, timelineWindow)) {
       this._timeline.setWindow(desiredWindow.start, desiredWindow.end);
     }
+
+    this._appliedView = view;
 
     // Only generate thumbnails if the existing query is not an acceptable
     // match, to avoid getting stuck in a loop (the subsequent fetches will not
