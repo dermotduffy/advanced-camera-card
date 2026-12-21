@@ -1,10 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
+import type { CameraManagerStore } from '../../src/camera-manager/store';
+import { QueryType } from '../../src/camera-manager/types';
 import type { CardController } from '../../src/card-controller/controller';
 import { QueryStringManager } from '../../src/card-controller/query-string-manager';
+import { MergeContextViewModifier } from '../../src/card-controller/view/modifiers/merge-context';
 import { SubstreamViewModifier } from '../../src/card-controller/view/modifiers/substream';
-import { createConfig } from '../config/test-utils';
+import type { UnifiedQuery } from '../../src/view/unified-query';
+import { createCapabilities } from '../camera-manager/test-utils';
+import { createCameraConfig, createConfig } from '../config/test-utils';
 import { createCardAPI } from '../test-utils';
 
 const setQueryString = (qs: string): void => {
@@ -21,6 +26,28 @@ const setCardID = (api: CardController, cardID: string): void => {
     }),
   );
 };
+
+// Cameras that support recordings, for the queries a `recording=<time>` action
+// builds.
+const setRecordingCameras = (api: CardController, cameraIDs: string[]): void => {
+  const store = mock<CameraManagerStore>();
+  store.getCameraIDsWithCapability.mockReturnValue(new Set(cameraIDs));
+  store.getAllDependentCameras.mockImplementation(
+    (cameraID: string) => new Set(cameraIDs.includes(cameraID) ? [cameraID] : []),
+  );
+  store.getCameraConfig.mockReturnValue(createCameraConfig());
+
+  const cameraManager = vi.mocked(api.getCameraManager());
+  cameraManager.getStore.mockReturnValue(store);
+  cameraManager.getDefaultQueryParameters.mockReturnValue({});
+  cameraManager.getCameraCapabilities.mockReturnValue(
+    createCapabilities({ recordings: true }),
+  );
+};
+
+const getRecordingQuery = (api: CardController): UnifiedQuery | null | undefined =>
+  vi.mocked(api.getViewManager().setViewByParametersWithExistingQuery).mock.calls[0]?.[0]
+    ?.params?.query;
 
 // @vitest-environment jsdom
 describe('QueryStringManager', () => {
@@ -249,6 +276,186 @@ describe('QueryStringManager', () => {
         params: {
           view: viewName,
         },
+      });
+    });
+  });
+
+  describe('should open a recording at a time', () => {
+    const time = new Date('2026-12-18T16:39:00Z');
+
+    it('with a camera', async () => {
+      setQueryString(
+        '?advanced-camera-card-action.id.camera_select=camera.office' +
+          '&advanced-camera-card-action.id.recording=2026-12-18T16:39:00Z',
+      );
+      const api = createCardAPI();
+      setCardID(api, 'id');
+      setRecordingCameras(api, ['camera.office', 'camera.kitchen']);
+      vi.mocked(api.getCardElementManager().hasUpdated).mockReturnValue(true);
+      const manager = new QueryStringManager(api);
+
+      expect(manager.hasViewRelatedActionsToRun()).toBeTruthy();
+      await manager.executeIfNecessary();
+      expect(manager.hasViewRelatedActionsToRun()).toBeFalsy();
+
+      expect(
+        api.getViewManager().setViewByParametersWithExistingQuery,
+      ).toHaveBeenCalledWith({
+        params: {
+          view: 'recording',
+          query: expect.anything(),
+          camera: 'camera.office',
+        },
+        queryExecutorOptions: {
+          selectResult: { time: { time, favorCameraID: 'camera.office' } },
+        },
+        modifiers: [new MergeContextViewModifier({ mediaViewer: { seek: time } })],
+      });
+      expect(getRecordingQuery(api)?.getNodes()).toEqual([
+        expect.objectContaining({
+          type: QueryType.Recording,
+          cameraIDs: new Set(['camera.office']),
+          start: new Date('2026-12-18T15:39:00Z'),
+          end: new Date('2026-12-18T17:39:00Z'),
+        }),
+      ]);
+      expect(
+        api.getViewManager().setViewByParametersWithNewQuery,
+      ).not.toHaveBeenCalled();
+    });
+
+    it('without a camera', async () => {
+      setQueryString('?advanced-camera-card-action.id.recording=2026-12-18T16:39:00Z');
+      const api = createCardAPI();
+      setCardID(api, 'id');
+      setRecordingCameras(api, ['camera.office', 'camera.kitchen']);
+      vi.mocked(api.getCardElementManager().hasUpdated).mockReturnValue(true);
+      const manager = new QueryStringManager(api);
+
+      await manager.executeIfNecessary();
+
+      expect(
+        api.getViewManager().setViewByParametersWithExistingQuery,
+      ).toHaveBeenCalledWith({
+        params: { view: 'recording', query: expect.anything() },
+        queryExecutorOptions: { selectResult: { time: { time } } },
+        modifiers: [new MergeContextViewModifier({ mediaViewer: { seek: time } })],
+      });
+      expect(
+        getRecordingQuery(api)
+          ?.getNodes()
+          .flatMap((node) => [...(node as { cameraIDs: Set<string> }).cameraIDs]),
+      ).toEqual(['camera.office', 'camera.kitchen']);
+    });
+
+    it('with a substream', async () => {
+      setQueryString(
+        '?advanced-camera-card-action.id.camera_select=camera.office' +
+          '&advanced-camera-card-action.id.substream_on=camera.office_hd' +
+          '&advanced-camera-card-action.id.recording=2026-12-18T16:39:00Z',
+      );
+      const api = createCardAPI();
+      setCardID(api, 'id');
+      setRecordingCameras(api, ['camera.office']);
+      vi.mocked(api.getCardElementManager().hasUpdated).mockReturnValue(true);
+      const manager = new QueryStringManager(api);
+
+      await manager.executeIfNecessary();
+
+      expect(
+        api.getViewManager().setViewByParametersWithExistingQuery,
+      ).toHaveBeenCalledWith(
+        expect.objectContaining({
+          modifiers: [
+            new SubstreamViewModifier({ stream: 'camera.office_hd' }),
+            new MergeContextViewModifier({ mediaViewer: { seek: time } }),
+          ],
+        }),
+      );
+    });
+
+    it('as a recording view when no camera has recordings', async () => {
+      setQueryString(
+        '?advanced-camera-card-action.id.camera_select=camera.office' +
+          '&advanced-camera-card-action.id.recording=2026-12-18T16:39:00Z',
+      );
+      const api = createCardAPI();
+      setCardID(api, 'id');
+      setRecordingCameras(api, []);
+      vi.mocked(api.getCardElementManager().hasUpdated).mockReturnValue(true);
+      const manager = new QueryStringManager(api);
+
+      await manager.executeIfNecessary();
+
+      expect(
+        api.getViewManager().setViewByParametersWithExistingQuery,
+      ).not.toHaveBeenCalled();
+      expect(api.getViewManager().setViewByParametersWithNewQuery).toHaveBeenCalledWith({
+        params: { view: 'recording', camera: 'camera.office' },
+      });
+    });
+
+    it('as a recording view when the time is invalid', async () => {
+      const consoleSpy = vi.spyOn(global.console, 'warn').mockReturnValue(undefined);
+      setQueryString('?advanced-camera-card-action.id.recording=not-a-time');
+      const api = createCardAPI();
+      setCardID(api, 'id');
+      setRecordingCameras(api, ['camera.office']);
+      vi.mocked(api.getCardElementManager().hasUpdated).mockReturnValue(true);
+      const manager = new QueryStringManager(api);
+
+      await manager.executeIfNecessary();
+
+      expect(consoleSpy).toHaveBeenCalledWith(
+        'Advanced Camera Card received an invalid time in query string: not-a-time',
+      );
+      expect(
+        api.getViewManager().setViewByParametersWithExistingQuery,
+      ).not.toHaveBeenCalled();
+      expect(api.getViewManager().setViewByParametersWithNewQuery).toHaveBeenCalledWith({
+        params: { view: 'recording' },
+      });
+    });
+
+    it('unless a later view action replaces it', async () => {
+      setQueryString(
+        '?advanced-camera-card-action.id.recording=2026-12-18T16:39:00Z' +
+          '&advanced-camera-card-action.id.live=',
+      );
+      const api = createCardAPI();
+      setCardID(api, 'id');
+      setRecordingCameras(api, ['camera.office']);
+      vi.mocked(api.getCardElementManager().hasUpdated).mockReturnValue(true);
+      const manager = new QueryStringManager(api);
+
+      await manager.executeIfNecessary();
+
+      expect(
+        api.getViewManager().setViewByParametersWithExistingQuery,
+      ).not.toHaveBeenCalled();
+      expect(api.getViewManager().setViewByParametersWithNewQuery).toHaveBeenCalledWith({
+        params: { view: 'live' },
+      });
+    });
+
+    it('unless a later default action replaces it', async () => {
+      setQueryString(
+        '?advanced-camera-card-action.id.recording=2026-12-18T16:39:00Z' +
+          '&advanced-camera-card-action.id.default=',
+      );
+      const api = createCardAPI();
+      setCardID(api, 'id');
+      setRecordingCameras(api, ['camera.office']);
+      vi.mocked(api.getCardElementManager().hasUpdated).mockReturnValue(true);
+      const manager = new QueryStringManager(api);
+
+      await manager.executeIfNecessary();
+
+      expect(
+        api.getViewManager().setViewByParametersWithExistingQuery,
+      ).not.toHaveBeenCalled();
+      expect(api.getViewManager().setViewDefaultWithNewQuery).toHaveBeenCalledWith({
+        params: {},
       });
     });
   });
