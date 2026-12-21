@@ -176,6 +176,39 @@ describe('StatusBarController', () => {
         expect(controller.getRenderItems()).toEqual([insufficientItem, sufficientItem]);
         expect(controller.shouldRender()).toBeFalsy();
       });
+
+      describe('without sufficient item in a style that is not hidden', () => {
+        const insufficientItem = {
+          type: 'custom:advanced-camera-card-status-bar-icon' as const,
+          icon: 'mdi:webrtc',
+        };
+
+        it.each([
+          ['hover' as const],
+          ['hover-card' as const],
+          ['outside' as const],
+          ['overlay' as const],
+        ])('%s', (style) => {
+          const controller = new StatusBarController(createLitElement());
+          controller.setConfig(createConfig({ style }));
+          controller.setItems([insufficientItem]);
+          expect(controller.shouldRender()).toBeTruthy();
+        });
+
+        it('popup', () => {
+          const controller = new StatusBarController(createLitElement());
+          controller.setConfig(createConfig({ style: 'popup' }));
+          controller.setItems([insufficientItem]);
+          expect(controller.shouldRender()).toBeFalsy();
+        });
+
+        it('with only disabled items', () => {
+          const controller = new StatusBarController(createLitElement());
+          controller.setConfig(createConfig({ style: 'overlay' }));
+          controller.setItems([{ ...insufficientItem, enabled: false }]);
+          expect(controller.shouldRender()).toBeFalsy();
+        });
+      });
     });
 
     describe('should deal with popup styles correctly', () => {

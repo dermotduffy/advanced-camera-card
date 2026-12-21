@@ -4,7 +4,10 @@ import { isEqual, orderBy } from 'lodash-es';
 import { dispatchActionExecutionRequest } from '../card-controller/actions/utils/execution-request';
 import type { ActionsConfig, StatusBarItem } from '../config/schema/actions/types';
 import { STATUS_BAR_PRIORITY_DEFAULT } from '../config/schema/common/const';
-import type { StatusBarConfig } from '../config/schema/status-bar';
+import {
+  statusBarConfigDefault,
+  type StatusBarConfig,
+} from '../config/schema/status-bar';
 import { getActionConfigGivenAction } from '../utils/action';
 import { arrayify } from '../utils/basic';
 import { Timer } from '../utils/timer';
@@ -105,8 +108,11 @@ export class StatusBarController {
     ) {
       return false;
     }
+    // Only the popup style hides the status bar until an item is sufficient to
+    // show it. Any other style shows whatever items are enabled.
+    const popup = (this._config?.style ?? statusBarConfigDefault.style) === 'popup';
     return this._items.some(
-      (item) => item.enabled !== false && (item.sufficient || item.permanent),
+      (item) => item.enabled !== false && (!popup || item.sufficient || item.permanent),
     );
   }
 
