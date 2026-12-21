@@ -216,6 +216,7 @@ export class AdvancedCameraCardViews extends LitElement {
               .viewManagerEpoch=${this.viewManagerEpoch}
               .viewerConfig=${this.config.media_viewer}
               .cameraManagerEpoch=${this.cameraManagerEpoch}
+              .foldersManager=${this.foldersManager}
               .cardWideConfig=${this.cardWideConfig}
               .viewItemManager=${this.viewItemManager}
             >

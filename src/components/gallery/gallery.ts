@@ -250,10 +250,12 @@ export class AdvancedCameraCardGallery extends LitElement {
         ${!hasItems
           ? renderNoMediaNotification(
               {
-                cameraID: this.viewManagerEpoch?.manager.getView()?.camera ?? null,
+                query: this.viewManagerEpoch?.manager.getView()?.query,
+                cameraID: this.viewManagerEpoch?.manager.getView()?.camera,
                 inProgress: isLoading,
               },
               this.cameraManagerEpoch?.manager,
+              this.foldersManager,
             )
           : html`<advanced-camera-card-gallery-core
               .hass=${this.hass}

@@ -1,33 +1,46 @@
-import { afterEach, assert, describe, expect, it, vi } from 'vitest';
+import { afterEach, assert, describe, expect, it, onTestFinished, vi } from 'vitest';
 
+import { dispatchActionExecutionRequest } from '../../../src/card-controller/actions/utils/execution-request';
 import { MEDIA_LOADING_TIMEOUT_SECONDS } from '../../../src/components-lib/media-load-watchdog-controller';
 import type { PartialAdvancedCameraCardConfig } from '../../../src/config/types';
-import { clickElement, deepQuery } from '../../browser/dom';
+import { createSetReviewAction } from '../../../src/utils/action';
+import { clickElement, deepQuery, deepQueryAll } from '../../browser/dom';
 import {
+  createFrigateCameraDescription,
   createTestFrigateEvent,
+  createTestFrigateReview,
   EVENT_TIME_NEWER,
   EVENT_TIME_OLDER,
+  FakeFrigate,
   FRIGATE_CLIENT_ID,
   getTestFrigateCameraName,
   mountCardWithFrigate,
   mountCardWithUnreachableCamera,
   UNREACHABLE_CAMERA_ENTITY,
+  UNREACHABLE_CAMERA_TITLE,
 } from '../../browser/fake-frigate';
 import { CLIP_FIXTURE_FILENAME, createFixtureURL } from '../../browser/fixtures';
-import type { MountedCard } from '../../browser/mounted-card';
+import { MountedCardFactory, type MountedCard } from '../../browser/mounted-card';
 import { createFailingMediaURL, useTestMedia } from '../../browser/test-media';
 import {
+  CAMERA_NAME,
   clickNextPreviousMedia,
   clickThumbnail,
+  createCameraHASS,
+  createStillImageCameraConfig,
+  createStillImageCardConfig,
+  getBlockNotificationText,
   getMediaViewerMediaURLs,
   getSelectedThumbnail,
   getStatusBarItem,
   getStatusBarStrings,
   getThumbnails,
+  RESIZE_LOOP_CONSOLE_ERROR,
   waitForMediaViewerMedia,
   waitForThumbnails,
   wheelNextPreviousMedia,
 } from '../../browser/test-utils';
+import { createPromiseWithResolvers } from '../../utils/test-utils';
 
 const EVENTS = [
   createTestFrigateEvent('older', EVENT_TIME_OLDER),
@@ -362,6 +375,83 @@ describe('AdvancedCameraCardViewerCarousel', () => {
     hass.registerCommand(eventsCommand, answer);
     await card.clickControl('Retry');
     await waitForMediaViewerMedia(card, 'clip.webm?event=newer');
+  });
+
+  it('should name every camera that the viewer waits on', async () => {
+    const eventsAnswered = createPromiseWithResolvers();
+    onTestFinished(() => eventsAnswered.resolve());
+    const { card } = await mountCardWithUnreachableCamera(
+      { view: { default: 'clip' } },
+      undefined,
+      undefined,
+      // Hold every events request, so that the viewer keeps waiting.
+      (hass) =>
+        hass.registerCommand('frigate/events/get', async () => {
+          await eventsAnswered.promise;
+          return JSON.stringify([]);
+        }),
+    );
+
+    const text = `Waiting for media to load: ${CAMERA_NAME}, ${UNREACHABLE_CAMERA_TITLE}`;
+    await card.waitForRender(
+      () => getBlockNotificationText(card.card).includes(text) || null,
+      `the "${text}" notification`,
+    );
+  });
+
+  it('should name only its own camera in a grid cell left without media', async () => {
+    const hallway = 'camera.hallway';
+    const hass = createCameraHASS([
+      createFrigateCameraDescription(),
+      createFrigateCameraDescription(hallway),
+    ]);
+    new FakeFrigate(hass).setReviews([
+      createTestFrigateReview('office', EVENT_TIME_NEWER),
+      createTestFrigateReview('hallway', EVENT_TIME_OLDER, {
+        camera: getTestFrigateCameraName(hallway),
+      }),
+    ]);
+    const card = await MountedCardFactory.createFromSource(
+      createStillImageCardConfig({
+        cameras: [
+          {
+            ...createStillImageCameraConfig(),
+            title: CAMERA_NAME,
+            dependencies: { all_cameras: true },
+            media: { type: 'reviews' },
+          },
+          {
+            ...createStillImageCameraConfig(hallway),
+            title: 'Hallway',
+            media: { type: 'reviews' },
+          },
+        ],
+        view: { default: 'media' },
+        media_viewer: { display: { mode: 'grid' } },
+      }),
+      hass,
+
+      // The grid observes both its own size and its cells', so a cell resize
+      // can resize the grid and vice versa.
+      { toleratedConsoleErrors: [RESIZE_LOOP_CONSOLE_ERROR] },
+    );
+    await card.waitForRender(
+      () =>
+        deepQueryAll(card.card, 'advanced-camera-card-viewer-carousel').length === 2 ||
+        null,
+      'a grid cell for each camera',
+    );
+
+    // The viewer shows unreviewed reviews only, so marking the selected review
+    // as reviewed removes the only media of its camera.
+    dispatchActionExecutionRequest(card.card, { actions: createSetReviewAction(true) });
+
+    const text = `No media to display: ${CAMERA_NAME}`;
+    await card.waitForRender(
+      () => getBlockNotificationText(card.card).includes(text) || null,
+      `the "${text}" notification`,
+    );
+    expect(getBlockNotificationText(card.card)).not.toContain('Hallway');
   });
 
   it('should pause the media that is moved away from', async () => {

@@ -12,6 +12,7 @@ import { keyed } from 'lit/directives/keyed.js';
 import { createRef, ref, type Ref } from 'lit/directives/ref.js';
 
 import type { CameraManagerEpoch } from '../../camera-manager/lifecycle.js';
+import type { FoldersManager } from '../../card-controller/folders/manager.js';
 import type { ViewItemManager } from '../../card-controller/view/item-manager.js';
 import { RemoveContextPropertyViewModifier } from '../../card-controller/view/modifiers/remove-context-property.js';
 import type { ViewManagerEpoch } from '../../card-controller/view/types.js';
@@ -80,6 +81,9 @@ export class AdvancedCameraCardViewerCarousel extends LitElement {
 
   @property({ attribute: false })
   public cameraManagerEpoch?: CameraManagerEpoch;
+
+  @property({ attribute: false })
+  public foldersManager?: FoldersManager;
 
   @property({ attribute: false })
   public viewItemManager?: ViewItemManager;
@@ -333,14 +337,13 @@ export class AdvancedCameraCardViewerCarousel extends LitElement {
   protected render(): TemplateResult | void {
     const mediaCount = this._media?.length ?? 0;
     if (!this._media || !mediaCount) {
+      const view = this.viewManagerEpoch?.manager.getView();
       return renderNoMediaNotification(
-        {
-          cameraID:
-            this.viewFilterCameraID ??
-            this.viewManagerEpoch?.manager.getView()?.camera ??
-            null,
-        },
+        this.viewFilterCameraID
+          ? { cameraID: this.viewFilterCameraID }
+          : { query: view?.query, cameraID: view?.camera },
         this.cameraManagerEpoch?.manager,
+        this.foldersManager,
       );
     }
 

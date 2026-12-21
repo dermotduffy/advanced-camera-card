@@ -10,6 +10,7 @@ import { customElement, property } from 'lit/decorators.js';
 import { ifDefined } from 'lit/directives/if-defined.js';
 
 import type { CameraManagerEpoch } from '../../camera-manager/lifecycle.js';
+import type { FoldersManager } from '../../card-controller/folders/manager.js';
 import type { ViewItemManager } from '../../card-controller/view/item-manager.js';
 import type { ViewManagerEpoch } from '../../card-controller/view/types.js';
 import type { MediaGridSelected } from '../../components-lib/media-grid-controller.js';
@@ -42,6 +43,9 @@ export class AdvancedCameraCardViewerGrid extends LitElement {
   public cameraManagerEpoch?: CameraManagerEpoch;
 
   @property({ attribute: false })
+  public foldersManager?: FoldersManager;
+
+  @property({ attribute: false })
   public viewItemManager?: ViewItemManager;
 
   private _renderCarousel(filterCamera?: string): TemplateResult {
@@ -63,6 +67,7 @@ export class AdvancedCameraCardViewerGrid extends LitElement {
         .autoHeight=${!filterCamera}
         .viewerConfig=${this.viewerConfig}
         .cameraManagerEpoch=${this.cameraManagerEpoch}
+        .foldersManager=${this.foldersManager}
         .cardWideConfig=${this.cardWideConfig}
         .showControls=${!filterCamera || selectedCameraID === filterCamera}
         .viewItemManager=${this.viewItemManager}

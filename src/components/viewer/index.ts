@@ -9,6 +9,7 @@ import {
 import { customElement, property } from 'lit/decorators.js';
 
 import type { CameraManagerEpoch } from '../../camera-manager/lifecycle.js';
+import type { FoldersManager } from '../../card-controller/folders/manager.js';
 import type { ViewItemManager } from '../../card-controller/view/item-manager.js';
 import type { ViewManagerEpoch } from '../../card-controller/view/types.js';
 import type { CardWideConfig } from '../../config/schema/types.js';
@@ -48,6 +49,9 @@ export class AdvancedCameraCardViewer extends LitElement {
   public cameraManagerEpoch?: CameraManagerEpoch;
 
   @property({ attribute: false })
+  public foldersManager?: FoldersManager;
+
+  @property({ attribute: false })
   public cardWideConfig?: CardWideConfig;
 
   @property({ attribute: false })
@@ -82,10 +86,12 @@ export class AdvancedCameraCardViewer extends LitElement {
       // media.
       return renderNoMediaNotification(
         {
-          cameraID: this.viewManagerEpoch.manager.getView()?.camera ?? null,
+          query: this.viewManagerEpoch.manager.getView()?.query,
+          cameraID: this.viewManagerEpoch.manager.getView()?.camera,
           inProgress: !!this.viewManagerEpoch.manager.getView()?.context?.loading?.query,
         },
         this.cameraManagerEpoch.manager,
+        this.foldersManager,
       );
     }
 
@@ -94,6 +100,7 @@ export class AdvancedCameraCardViewer extends LitElement {
       .viewManagerEpoch=${this.viewManagerEpoch}
       .viewerConfig=${this.viewerConfig}
       .cameraManagerEpoch=${this.cameraManagerEpoch}
+      .foldersManager=${this.foldersManager}
       .cardWideConfig=${this.cardWideConfig}
       .viewItemManager=${this.viewItemManager}
     >

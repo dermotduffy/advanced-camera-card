@@ -1,6 +1,7 @@
 import { isEqual, uniq, uniqWith } from 'lodash-es';
 
 import { getErrorText } from '../../../components-lib/notification/factory.js';
+import { getQuerySourceTitle } from '../../../components-lib/notification/source-title.js';
 import type {
   Notification,
   NotificationContextItem,
@@ -129,7 +130,12 @@ export class MediaQueryIssue implements Issue {
     const details = this._failures.flatMap((failure) => {
       const error = failure.error == null ? null : getErrorText(failure.error);
       return Array.from(failure.ids, (id) => {
-        const name = this._getName(failure.source, id);
+        const name = getQuerySourceTitle(
+          failure.source,
+          id,
+          this._api.getCameraManager(),
+          this._api.getFoldersManager(),
+        );
         return {
           icon: FAILURE_ICONS[failure.source],
           text: error === null ? name : `${name}: ${error}`,
@@ -137,14 +143,6 @@ export class MediaQueryIssue implements Issue {
       });
     });
     return uniqWith(details, isEqual);
-  }
-
-  private _getName(source: QuerySource, id: string): string {
-    const title =
-      source === QuerySource.Camera
-        ? this._api.getCameraManager().getCameraMetadata(id)?.title
-        : this._api.getFoldersManager().getFolder(id)?.title;
-    return title ?? id;
   }
 
   private _buildDescription(): IssueDescription {
