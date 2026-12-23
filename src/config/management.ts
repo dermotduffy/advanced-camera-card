@@ -1,4 +1,4 @@
-import { cloneDeep, get, isEqual, set, unset } from 'lodash-es';
+import { cloneDeep, get, isEqual, set, toPath, unset } from 'lodash-es';
 
 import { arrayify, arrayMove, isRecord } from '../utils/basic';
 import {
@@ -208,8 +208,8 @@ export const isConfigUpgradeable = function (obj: RawAdvancedCameraCardConfig): 
  */
 export const moveConfigValue = (
   obj: RawAdvancedCameraCardConfig,
-  oldPath: string,
-  newPath: string,
+  oldPath: string | (string | number)[],
+  newPath: string | (string | number)[],
   options?: {
     transform?: (valueIn: unknown) => unknown;
     keepOriginal?: boolean;
@@ -220,7 +220,7 @@ export const moveConfigValue = (
     return false;
   }
   const outValue = options?.transform ? options.transform(inValue) : inValue;
-  if (oldPath === newPath && isEqual(inValue, outValue)) {
+  if (isEqual(oldPath, newPath) && isEqual(inValue, outValue)) {
     return false;
   }
   if (outValue === null) {
@@ -276,25 +276,40 @@ export const upgradeMoveToWithOverrides = function (
     keepOriginal?: boolean;
   },
 ): (obj: RawAdvancedCameraCardConfig) => boolean {
+  // The keys of `merge` and `set` are themselves configuration paths, so a
+  // dot-separated key may hold only the start of `oldPath`.
+  const upgradeOverride = (obj: RawAdvancedCameraCardConfig): boolean => {
+    let modified = upgradeMoveTo(oldPath, newPath, options)(obj);
+    Object.keys(obj)
+      .filter((key) => key.includes('.') && oldPath.startsWith(`${key}.`))
+      .forEach((key) => {
+        const prefix = `${key}.`;
+        modified =
+          moveConfigValue(
+            obj,
+            [key, ...toPath(oldPath.slice(prefix.length))],
+            newPath.startsWith(prefix)
+              ? [key, ...toPath(newPath.slice(prefix.length))]
+              : [newPath],
+            options,
+          ) || modified;
+      });
+    return modified;
+  };
+
   return function (obj: RawAdvancedCameraCardConfig): boolean {
     let modified = upgradeMoveTo(oldPath, newPath, options)(obj);
     modified =
-      upgradeArrayOfObjects(
-        CONF_OVERRIDES,
-        upgradeMoveTo(oldPath, newPath, options),
-        (obj) =>
-          obj.merge && typeof obj.merge === 'object'
-            ? (obj.merge as RawAdvancedCameraCardConfig | undefined)
-            : undefined,
+      upgradeArrayOfObjects(CONF_OVERRIDES, upgradeOverride, (obj) =>
+        obj.merge && typeof obj.merge === 'object'
+          ? (obj.merge as RawAdvancedCameraCardConfig | undefined)
+          : undefined,
       )(obj) || modified;
     modified =
-      upgradeArrayOfObjects(
-        CONF_OVERRIDES,
-        upgradeMoveTo(oldPath, newPath, options),
-        (obj) =>
-          obj.set && typeof obj.set === 'object'
-            ? (obj.set as RawAdvancedCameraCardConfig | undefined)
-            : undefined,
+      upgradeArrayOfObjects(CONF_OVERRIDES, upgradeOverride, (obj) =>
+        obj.set && typeof obj.set === 'object'
+          ? (obj.set as RawAdvancedCameraCardConfig | undefined)
+          : undefined,
       )(obj) || modified;
     return modified;
   };
