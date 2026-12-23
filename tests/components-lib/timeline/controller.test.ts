@@ -62,10 +62,11 @@ customElements.define(
 const createTimelineConfig = (
   panMode: TimelinePanMode,
   style: 'ribbon' | 'stack' = 'ribbon',
+  showRecordings = false,
 ): TimelineCoreComponentConfig => ({
   clustering_threshold: 3,
   window_seconds: 60 * 60,
-  show_recordings: false,
+  show_recordings: showRecordings,
   style,
   pan_mode: panMode,
 });
@@ -85,6 +86,8 @@ const createHarness = async (options?: {
   style?: 'ribbon' | 'stack';
   span?: QuerySpan;
   loading?: boolean;
+  cameraIDs?: string[];
+  showRecordings?: boolean;
 }): Promise<TestHarness> => {
   stubMatchMedia().mockReturnValue({ matches: true });
 
@@ -107,15 +110,19 @@ const createHarness = async (options?: {
     return timeline;
   });
 
-  const cameraManager = createCameraManager(createStore([{ cameraID: CAMERA_ID }]));
+  const cameraIDs = options?.cameraIDs ?? [CAMERA_ID];
+  const cameraManager = createCameraManager(
+    createStore(cameraIDs.map((cameraID) => ({ cameraID }))),
+  );
   vi.mocked(cameraManager.getCameraMetadata).mockReturnValue({
     title: 'Camera Title',
     icon: { icon: 'mdi:camera' },
   });
   vi.mocked(cameraManager.executeMediaQueries).mockResolvedValue([]);
+  vi.mocked(cameraManager.getRecordingSegments).mockResolvedValue(new Map());
 
   const query = new UnifiedQuery({
-    nodes: [createReviewQuery(CAMERA_ID)],
+    nodes: cameraIDs.map((cameraID) => createReviewQuery(cameraID)),
     span: options?.span,
   });
 
@@ -125,7 +132,11 @@ const createHarness = async (options?: {
     cameraManager,
     foldersManager: mock<FoldersManager>(),
     conditionStateManager: mock<ConditionStateManagerReadonlyInterface>(),
-    timelineConfig: createTimelineConfig(options?.panMode ?? 'pan', options?.style),
+    timelineConfig: createTimelineConfig(
+      options?.panMode ?? 'pan',
+      options?.style,
+      options?.showRecordings,
+    ),
     mini: options?.mini ?? true,
     query,
   });
@@ -565,6 +576,55 @@ describe('TimelineController', () => {
       parameters?.modifiers?.forEach((modifier) => modifier.modify(view));
 
       expect(view.context?.mediaViewer?.seek).toBeUndefined();
+    });
+  });
+
+  describe('should handle a click on the background', () => {
+    const clickTime = add(WINDOW.start, { minutes: 30 });
+
+    it("should favor recordings from the clicked row's camera", async () => {
+      const harness = await createHarness({
+        cameraIDs: ['camera-1', 'camera-2'],
+        showRecordings: true,
+      });
+
+      harness.trigger('click', {
+        what: 'background',
+        item: null,
+        group: 'camera/camera-2',
+        time: clickTime,
+        event: new Event('click'),
+      });
+
+      expect(harness.manager.setViewByParametersWithExistingQuery).toHaveBeenCalledWith(
+        expect.objectContaining({
+          params: expect.objectContaining({ view: 'recording' }),
+          queryExecutorOptions: {
+            selectResult: { time: { time: clickTime, favorCameraID: 'camera-2' } },
+          },
+        }),
+      );
+    });
+
+    it('should not favor a camera when the time axis is clicked', async () => {
+      const harness = await createHarness({
+        cameraIDs: ['camera-1', 'camera-2'],
+        showRecordings: true,
+      });
+
+      harness.trigger('click', {
+        what: 'axis',
+        item: null,
+        group: null,
+        time: clickTime,
+        event: new Event('click'),
+      });
+
+      expect(harness.manager.setViewByParametersWithExistingQuery).toHaveBeenCalledWith(
+        expect.objectContaining({
+          queryExecutorOptions: { selectResult: { time: { time: clickTime } } },
+        }),
+      );
     });
   });
 });

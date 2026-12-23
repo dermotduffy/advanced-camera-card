@@ -560,6 +560,12 @@ export class TimelineController {
         getTimelineQueryRange(this._timeline.getWindow()),
       );
       if (query) {
+        // The query covers every camera on the timeline, so without this the
+        // longest recording at that time is chosen, whichever camera it is from.
+        const clickedCameraID = properties.group
+          ? this._source.getCameraIDForGroup(properties.group)
+          : null;
+
         await this._viewManagerEpoch?.manager.setViewByParametersWithExistingQuery({
           baseView: view,
           params: { view: 'recording', query: query },
@@ -567,6 +573,7 @@ export class TimelineController {
             selectResult: {
               time: {
                 time: properties.time,
+                ...(clickedCameraID && { favorCameraID: clickedCameraID }),
               },
             },
           },

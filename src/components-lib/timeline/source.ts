@@ -139,6 +139,14 @@ export class TimelineDataSource {
     return `camera/${cameraID}`;
   }
 
+  public getCameraIDForGroup(groupID: IdType): string | null {
+    return (
+      [...this._shape.getAllCameraIDs()].find(
+        (cameraID) => this._getGroupIDForCamera(cameraID) === groupID,
+      ) ?? null
+    );
+  }
+
   private _getGroupIDForFolder(folderConfig: FolderConfig): string {
     return `folder/${folderConfig.id}`;
   }

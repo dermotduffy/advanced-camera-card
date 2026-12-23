@@ -1149,6 +1149,32 @@ describe('TimelineDataSource', () => {
     });
   });
 
+  describe('getCameraIDForGroup', () => {
+    it('should return the camera a timeline row belongs to', () => {
+      const source = createSource(
+        createTestCameraManager(),
+        mock<FoldersManager>(),
+        mock<ConditionStateManagerReadonlyInterface>(),
+        cameraEventsQuery,
+        true,
+      );
+
+      expect(source.getCameraIDForGroup(`camera/${CAMERA_ID}`)).toBe(CAMERA_ID);
+    });
+
+    it('should return null for a row that is not a camera', () => {
+      const source = createSource(
+        createTestCameraManager(),
+        mock<FoldersManager>(),
+        mock<ConditionStateManagerReadonlyInterface>(),
+        cameraEventsQuery,
+        true,
+      );
+
+      expect(source.getCameraIDForGroup('folder/folder-1')).toBeNull();
+    });
+  });
+
   describe('buildRecordingsWindowedQuery', () => {
     it('should build recordings query with window', () => {
       const source = createSource(
