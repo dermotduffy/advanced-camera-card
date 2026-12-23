@@ -419,6 +419,54 @@ describe('upgrade functions', () => {
     expect(config).toEqual({ c: '10', overrides: [{ merge: { c: '10' } }] });
   });
 
+  describe('should upgrade dot-separated override keys', () => {
+    it.each(['merge', 'set'])('should move within a %s key', (action) => {
+      const config = { overrides: [{ [action]: { 'a.b': { c: { d: 10 } } } }] };
+
+      expect(upgradeMoveToWithOverrides('a.b.c.d', 'a.b.c.e')(config)).toBeTruthy();
+      expect(config).toEqual({
+        overrides: [{ [action]: { 'a.b': { c: { e: 10 } } } }],
+      });
+    });
+
+    it('should move out of a key that does not contain the new path', () => {
+      const config = { overrides: [{ merge: { 'a.b': { c: 10, d: 11 } } }] };
+
+      expect(upgradeMoveToWithOverrides('a.b.c', 'e.f')(config)).toBeTruthy();
+      expect(config).toEqual({
+        overrides: [{ merge: { 'a.b': { d: 11 }, 'e.f': 10 } }],
+      });
+    });
+
+    it('should upgrade a legacy key in a dot-separated override', () => {
+      const config = {
+        overrides: [
+          { merge: { 'media_gallery.controls.thumbnails': { show_details: false } } },
+        ],
+      };
+
+      expect(upgradeConfig(config)).toBeTruthy();
+      expect(config).toEqual({
+        overrides: [
+          {
+            merge: {
+              'media_gallery.controls.thumbnails': { style: 'plain' },
+            },
+          },
+        ],
+      });
+    });
+
+    it('should transform in-place only when the value changes', () => {
+      const config = { overrides: [{ merge: { 'a.b': { c: 10 } } }] };
+      const upgrade = upgradeWithOverrides('a.b.c', (val) => String(val));
+
+      expect(upgrade(config)).toBeTruthy();
+      expect(config).toEqual({ overrides: [{ merge: { 'a.b': { c: '10' } } }] });
+      expect(upgrade(config)).toBeFalsy();
+    });
+  });
+
   describe('should upgrade array', () => {
     it('should handle a non-array', () => {
       const config = { c: 10 };
