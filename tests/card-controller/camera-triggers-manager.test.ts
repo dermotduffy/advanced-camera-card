@@ -1702,9 +1702,21 @@ describe('CameraTriggersManager', () => {
       });
     });
 
-    it('should not trigger a camera that has not finished initializing', async () => {
+    it('should not trigger a camera that has not subscribed to its trigger entities', async () => {
       const api = createTriggerAPI();
-      vi.mocked(api.getCameraManager().isCameraReady).mockReturnValue(false);
+      vi.mocked(api.getCameraManager().getStore).mockReturnValue(
+        createStore([
+          {
+            cameraID: 'camera_1',
+            subscribed: false,
+            config: createCameraConfig({
+              triggers: {
+                entities: ['binary_sensor.motion'],
+              },
+            }),
+          },
+        ]),
+      );
       vi.mocked(api.getHASSManager().getHASS).mockReturnValue(
         createHASS({
           'binary_sensor.motion': createStateEntity({ state: 'on' }),

@@ -123,13 +123,12 @@ export class CameraTriggersManager {
   private async _getInitialTriggersForCamera(
     cameraID: string,
   ): Promise<InitialTriggerResult> {
-    const cameraManager = this._api.getCameraManager();
-    const camera = cameraManager.getStore().getCamera(cameraID);
+    const camera = this._api.getCameraManager().getStore().getCamera(cameraID);
 
-    // A camera that has not finished initializing has not subscribed to its
-    // trigger entities, so its already-on entities must not synthesize a
-    // trigger (yet).
-    if (!camera || !cameraManager.isCameraReady(cameraID)) {
+    // A camera that has not subscribed to its trigger entities (e.g. it has not
+    // finished initializing, or the user is on another dashboard tab) must not
+    // synthesize a trigger from its already-on entities (yet).
+    if (!camera?.isSubscribed()) {
       return { actionEvent: null, triggered: false };
     }
 

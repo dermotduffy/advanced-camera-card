@@ -1,4 +1,4 @@
-import { format, subDays, subMinutes } from 'date-fns';
+import { format, getUnixTime, subDays, subMinutes } from 'date-fns';
 import { assert, describe, expect, it } from 'vitest';
 
 // The card imports the timeline component lazily, and `card.waitForSelector`
@@ -38,14 +38,20 @@ import type { FakeHASS } from '../browser/fake-hass';
 import { MountedCardFactory, type MountedCard } from '../browser/mounted-card';
 import {
   CAMERA_NAME,
+  CARD_INITIALIZED_MESSAGE,
   clickThumbnail,
   createCameraHASS,
   createGenericCameraHASS,
+  createInitializedAutomation,
   createStillImageCameraConfig,
   createStillImageCardConfig,
+  reconnectCard,
   RESIZE_LOOP_CONSOLE_ERROR,
+  waitForThumbnailIDs,
   waitForThumbnails,
 } from '../browser/test-utils';
+
+const CAMERA_WITHOUT_MEDIA = 'camera.garden';
 
 const MEDIA_QUERY_ISSUE_TITLE = 'Media query failed';
 
@@ -583,6 +589,42 @@ describe('AdvancedCameraCardTimelineCore', () => {
     });
   });
 
+  it('should remove the timeline for a camera that cannot have media and show it again for one that can', async () => {
+    const hass = createCameraHASS([
+      createFrigateCameraDescription(),
+      { entityID: CAMERA_WITHOUT_MEDIA, entity: { state: 'idle' }, registry: {} },
+    ]);
+    const frigate = new FakeFrigate(hass);
+    frigate.setReviews([createTestFrigateReview('review', getRecentTime(600))]);
+    const card = await MountedCardFactory.createFromSource(
+      createStillImageCardConfig({
+        cameras: [
+          createStillImageCameraConfig(),
+          createStillImageCameraConfig(CAMERA_WITHOUT_MEDIA),
+        ],
+        live: { controls: { timeline: { mode: 'below' } } },
+      }),
+      hass,
+      { toleratedConsoleErrors: [RESIZE_LOOP_CONSOLE_ERROR] },
+    );
+    await card.waitForSelector('.vis-item:not(.vis-background)');
+    const timeline = deepQuery(card.card, '.vis-timeline');
+    assert(timeline);
+
+    await card.clickNextPreviousControl('right');
+
+    // vis-timeline takes its element out of its container when destroyed.
+    await card.waitForRender(
+      () => timeline.parentNode === null || null,
+      'the timeline to be destroyed',
+    );
+    expect(deepQuery(card.card, '.vis-timeline')).toBeNull();
+
+    await card.clickNextPreviousControl('left');
+
+    await card.waitForSelector('.vis-item:not(.vis-background)');
+  });
+
   describe('when the timeline disconnects', () => {
     it('should destroy the timeline when the user opens a gallery', async () => {
       const card = await mountCardWithTimeline({
@@ -608,6 +650,78 @@ describe('AdvancedCameraCardTimelineCore', () => {
       card.attach();
 
       await card.waitForSelector('.vis-item:not(.vis-background)');
+    });
+
+    it('should not fetch media again when the user returns to the dashboard tab', async () => {
+      const { card, hass } = await mountCardWithFrigate(
+        [],
+        {
+          view: { default: 'timeline' },
+          automations: [createInitializedAutomation()],
+        },
+        [createTestFrigateReview('review', getRecentTime(600))],
+        { toleratedConsoleErrors: [RESIZE_LOOP_CONSOLE_ERROR] },
+      );
+      await card.waitForSelector('.vis-item.vis-selected');
+      await card.console.waitForMessage(CARD_INITIALIZED_MESSAGE);
+      const commandCount = hass.getCommandLog().length;
+
+      card.detach();
+      card.attach();
+
+      await card.console.waitForMessage(CARD_INITIALIZED_MESSAGE, { count: 2 });
+      await card.waitForSelector('.vis-item.vis-selected');
+      expect(hass.getCommandLog().length).toBe(commandCount);
+    });
+
+    it('should persist time and allow change when the user returns to the dashboard tab', async () => {
+      const now = new Date();
+      const recentTime = subMinutes(now, 20);
+      const olderTime = subDays(now, 3);
+      const moveTo = (card: MountedCard, time: Date): void => {
+        const datePicker = deepQuery<HTMLInputElement>(
+          card.card,
+          'input[type="datetime-local"]',
+        );
+        assert(datePicker);
+
+        // Set the date directly, as the calendar icon opens the browser's own
+        // date picker, which a test cannot use.
+        datePicker.value = format(time, "yyyy-MM-dd'T'HH:mm");
+        datePicker.dispatchEvent(new Event('change'));
+      };
+      const { card } = await mountCardWithFrigate(
+        [],
+        { view: { default: 'timeline' }, automations: [createInitializedAutomation()] },
+        [
+          createTestFrigateReview('recent', getUnixTime(recentTime)),
+          createTestFrigateReview('older', getUnixTime(olderTime)),
+        ],
+        { toleratedConsoleErrors: [RESIZE_LOOP_CONSOLE_ERROR] },
+      );
+      await waitForThumbnailIDs(card, ['recent']);
+      await card.waitForSelector('.vis-item.vis-selected');
+      const oldTimeline = deepQuery(card.card, '.vis-timeline');
+      moveTo(card, olderTime);
+      await waitForThumbnailIDs(card, ['older']);
+
+      await reconnectCard(card);
+
+      // Wait until the new timeline is visible, as vis-timeline hides it until
+      // it has applied its first window.
+      await card.waitForRender(() => {
+        const timeline = deepQuery(card.card, '.vis-timeline');
+        return (
+          (timeline &&
+            timeline !== oldTimeline &&
+            getComputedStyle(timeline).visibility === 'visible') ||
+          null
+        );
+      }, 'a new timeline that has drawn itself');
+      await card.waitForSelector('.vis-item.vis-selected');
+      await waitForThumbnailIDs(card, ['older']);
+      moveTo(card, recentTime);
+      await waitForThumbnailIDs(card, ['recent']);
     });
   });
 

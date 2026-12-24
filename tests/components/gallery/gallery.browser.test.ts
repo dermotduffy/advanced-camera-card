@@ -57,6 +57,8 @@ import {
   CAMERA_NAME,
   clickThumbnail,
   createCameraHASS,
+  createGenericCameraHASS,
+  createInitializedAutomation,
   createStillImageCameraConfig,
   createStillImageCardConfig,
   getBlockNotificationText,
@@ -65,7 +67,9 @@ import {
   getStatusBarStrings,
   getThumbnails,
   holdThumbnail,
+  reconnectCard,
   setMediaFilter,
+  waitForThumbnailIDs,
   waitForThumbnails,
 } from '../../browser/test-utils';
 import { createBrowseMedia, createBrowseMediaFolder } from '../../test-utils';
@@ -530,6 +534,25 @@ describe('AdvancedCameraCardGallery', () => {
       await waitForThumbnails(card, 2);
       await waitForEmptyFilter(card, 'Favorite');
     });
+
+    it('should persist filter and allow change when the user returns to the dashboard tab', async () => {
+      const { card } = await mountCardWithFrigate(
+        [
+          createTestFrigateEvent('car', EVENT_TIME_NEWER, { label: 'car' }),
+          createTestFrigateEvent('person', EVENT_TIME_OLDER, { label: 'person' }),
+        ],
+        { view: { default: 'clips' }, automations: [createInitializedAutomation()] },
+      );
+      await waitForThumbnailIDs(card, ['car', 'person']);
+      await setMediaFilter(card, 'What', ['car']);
+      await waitForThumbnailIDs(card, ['car']);
+
+      await reconnectCard(card);
+
+      await waitForThumbnailIDs(card, ['car']);
+      await setMediaFilter(card, 'What', ['person']);
+      await waitForThumbnailIDs(card, ['person']);
+    });
   });
 
   describe('paging', () => {
@@ -932,6 +955,30 @@ describe('AdvancedCameraCardGallery', () => {
         () => (getStatusBarItem(card.card, ISSUE_TITLE) ? null : true),
         'the issue to clear',
       );
+    });
+
+    it('should persist scroll position and allow loading older media when the user returns to the dashboard tab', async () => {
+      const { card } = await mountCardWithFrigate(
+        createEvents(CHUNK_SIZE + 1),
+        { view: { default: 'clips' }, automations: [createInitializedAutomation()] },
+        [],
+        { height: '400px' },
+      );
+      await waitForThumbnails(card, CHUNK_SIZE);
+      const gallery = await card.waitForSelector('advanced-camera-card-gallery-core');
+      const scrolled = new Promise((resolve) =>
+        gallery.addEventListener('scroll', resolve, { once: true }),
+      );
+      gallery.scrollTop = gallery.scrollHeight / 2;
+      await scrolled;
+      const scrollTop = gallery.scrollTop;
+      expect(scrollTop).toBeGreaterThan(0);
+
+      await reconnectCard(card);
+
+      expect(gallery.scrollTop).toBe(scrollTop);
+      gallery.scrollTop = gallery.scrollHeight;
+      await waitForThumbnails(card, CHUNK_SIZE + 1);
     });
   });
 
@@ -1649,5 +1696,47 @@ describe('AdvancedCameraCardGallery with a folder', () => {
         clipIDs.slice(viewed - CHUNK_SIZE).reverse(),
       );
     });
+  });
+
+  it('should persist folder and allow going up when the user returns to the dashboard tab', async () => {
+    const waitForTitles = async (card: MountedCard, titles: string[]): Promise<void> => {
+      await card.waitForRender(
+        () =>
+          isEqual(
+            getThumbnails(card.card).map((thumbnail) => thumbnail.ariaLabel),
+            titles,
+          ) || null,
+        `the thumbnails ${titles.join(', ')}`,
+      );
+    };
+
+    const hass = createGenericCameraHASS();
+    const folder = {
+      ...createFrontDoorFolderMedia('Folder', 'directory'),
+      can_play: false,
+      can_expand: true,
+    };
+    registerFrontDoorFolder(hass, [folder]);
+    hass.registerBrowsableMedia({
+      ...folder,
+      children: [createFrontDoorFolderMedia('clip.mp4', 'video')],
+    });
+    const card = await MountedCardFactory.createFromSource(
+      createStillImageCardConfig({
+        automations: [createInitializedAutomation()],
+        view: { default: 'folders' },
+        folders: [{ type: 'ha', ha: { path: [{ id: FRONT_DOOR_FOLDER_CONTENT_ID }] } }],
+      }),
+      hass,
+    );
+    await waitForTitles(card, ['Folder']);
+    await clickThumbnail(card, 0);
+    await waitForTitles(card, ['Up', 'clip.mp4']);
+
+    await reconnectCard(card);
+
+    await waitForTitles(card, ['Up', 'clip.mp4']);
+    await clickThumbnail(card, 0);
+    await waitForTitles(card, ['Folder']);
   });
 });

@@ -56,13 +56,13 @@ describe('InitializedTrigger', () => {
     expect(callback).toHaveBeenCalledTimes(1);
   });
 
-  it('should stop triggering after destroy', () => {
+  it('should stop triggering after unsubscribing', () => {
     const { initializedTrigger, stateManager, callback } = create({
       trigger: 'initialized',
       ever: false,
     });
     initializedTrigger.subscribe(callback);
-    initializedTrigger.destroy();
+    initializedTrigger.unsubscribe();
 
     stateManager.setState({ initialized: true });
     expect(callback).not.toHaveBeenCalled();

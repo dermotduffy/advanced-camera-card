@@ -7,8 +7,8 @@ import {
 } from '../../../sandbox/setup/const';
 import type { RawAdvancedCameraCardConfig } from '../../../src/config/types';
 import { test } from '../fixtures';
-import { showCard } from '../test-utils';
-import { expectLiveToPlay } from './test-utils';
+import { showCard, switchDashboardTabAndReturn } from '../test-utils';
+import { expectLiveToPlay, getNextCameraButton } from './test-utils';
 
 const CARD_CONFIG: RawAdvancedCameraCardConfig = {
   type: 'custom:advanced-camera-card',
@@ -26,4 +26,16 @@ test('should play every camera at once in a grid', async ({ page }) => {
     expectLiveToPlay(card, 'parking_lot', VIDEO_SIZE_PARKING_LOT, 'video'),
     expectLiveToPlay(card, 'stairwell', VIDEO_SIZE_STAIRWELL, 'video'),
   ]);
+});
+
+test('should persist camera and play it when the user returns to the dashboard tab', async ({
+  page,
+}) => {
+  const card = await showCard(page, CARD_CONFIG);
+  await getNextCameraButton(card).click();
+  await expectLiveToPlay(card, 'stairwell', VIDEO_SIZE_STAIRWELL, 'video');
+
+  await switchDashboardTabAndReturn(card);
+
+  await expectLiveToPlay(card, 'stairwell', VIDEO_SIZE_STAIRWELL, 'video');
 });

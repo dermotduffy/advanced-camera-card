@@ -92,6 +92,10 @@ export class Camera {
     return this._initialized;
   }
 
+  public isSubscribed(): boolean {
+    return this._subscribed;
+  }
+
   public isDegraded(): boolean {
     return this._degraded;
   }

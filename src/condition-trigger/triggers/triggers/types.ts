@@ -21,5 +21,5 @@ export type TriggerOfType<T extends string> = Extract<Trigger, { trigger: T }>;
  */
 export interface TriggerEvaluator {
   subscribe(callback: TriggerCallback): void;
-  destroy(): void;
+  unsubscribe(): void;
 }

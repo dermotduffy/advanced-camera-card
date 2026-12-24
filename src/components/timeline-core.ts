@@ -290,7 +290,13 @@ export class AdvancedCameraCardTimelineCore extends LitElement {
 
   protected updated(changedProperties: PropertyValues): void {
     super.updated(changedProperties);
-    if (this._controller.setTimelineElement(this._refTimeline.value)) {
+
+    const element = this._refTimeline.value;
+    const view = this.viewManagerEpoch?.manager.getView();
+
+    if (!element || !view) {
+      this._controller.destroyTimeline();
+    } else if (this._controller.createTimelineIfNecessary(element, view)) {
       // If the timeline was just created, give it one frame to draw itself.
       // Failure to do so may result in subsequent calls to
       // `this._timeline.setwindow()` being entirely ignored. Example case:
@@ -298,9 +304,10 @@ export class AdvancedCameraCardTimelineCore extends LitElement {
       window.requestAnimationFrame(() =>
         this._controller.setView(this.viewManagerEpoch ?? null),
       );
-    } else {
-      void this._controller.setView(this.viewManagerEpoch ?? null);
+      return;
     }
+
+    void this._controller.setView(this.viewManagerEpoch ?? null);
   }
 
   static get styles(): CSSResultGroup {

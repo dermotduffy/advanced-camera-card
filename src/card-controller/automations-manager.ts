@@ -55,13 +55,13 @@ export class AutomationsManager {
       triggers.addListener((data) => this._execute(automation, conditions, data));
       this._automations.set(automation, triggers);
 
-      // When the card is already initialized (e.g. a runtime automation
-      // addition via configuration override), subscribe immediately. For
-      // "static" automations the InitializationManager subscribes every
-      // automation once initialization completes so that the trigger evaluators
-      // baseline their initial pre-trigger value against a card whose template
-      // renderer has loaded.
-      if (this._api.getInitializationManager().areMandatoryAspectsInitialized()) {
+      // When the card is ready (e.g. a runtime automation addition via
+      // configuration override), subscribe immediately. For "static"
+      // automations the InitializationManager subscribes every automation once
+      // initialization completes so that the trigger evaluators baseline their
+      // initial pre-trigger value against a card whose template renderer has
+      // loaded.
+      if (this._api.getInitializationManager().isReady()) {
         triggers.subscribe();
       }
     }
@@ -78,6 +78,16 @@ export class AutomationsManager {
     }
   }
 
+  /**
+   * Unsubscribe every registered automation's triggers. This loses any `for`
+   * duration that has started, and any change before the next `subscribe()`.
+   */
+  public unsubscribe(): void {
+    for (const triggers of this._automations.values()) {
+      triggers.unsubscribe();
+    }
+  }
+
   private _execute(
     automation: Automation,
     conditions: ConditionEvaluator[],
@@ -85,10 +95,9 @@ export class AutomationsManager {
   ): void {
     if (
       !this._api.getHASSManager().hasHASS() ||
-      // Never execute automations if the card hasn't finished initializing, as
-      // it could cause a view change when camera loads are not finished.
+      // Never execute automations if the card isn't ready to handle them.
       // See: https://github.com/dermotduffy/advanced-camera-card/issues/1407
-      !this._api.getInitializationManager().areMandatoryAspectsInitialized() ||
+      !this._api.getInitializationManager().isReady() ||
       // Never execute automations if there's an error (as our automation loop
       // avoidance -- which shows as an error -- would not work!).
       this._api.getIssueManager().getStateManager().hasFullCardIssue()

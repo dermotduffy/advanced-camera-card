@@ -541,7 +541,7 @@ describe('StateTrigger', () => {
       expect(callback).not.toHaveBeenCalled();
     });
 
-    it('should clear a pending for: timer on destroy', () => {
+    it('should clear a pending for: timer when unsubscribing', () => {
       const { trigger, stateManager, callback } = create({
         trigger: 'state',
         entity_id: ENTITY,
@@ -554,7 +554,7 @@ describe('StateTrigger', () => {
 
       // Arms the for: timer.
       setHass(stateManager, { [ENTITY]: { state: 'on' } });
-      trigger.destroy();
+      trigger.unsubscribe();
       vi.advanceTimersByTime(5000);
       expect(callback).not.toHaveBeenCalled();
     });
@@ -621,14 +621,14 @@ describe('StateTrigger', () => {
     });
   });
 
-  it('should stop triggering after destroy', () => {
+  it('should stop triggering after unsubscribing', () => {
     const { trigger, stateManager, callback } = create({
       trigger: 'state',
       entity_id: ENTITY,
       to: 'on',
     });
     trigger.subscribe(callback);
-    trigger.destroy();
+    trigger.unsubscribe();
 
     setHass(stateManager, { [ENTITY]: { state: 'off' } });
     setHass(stateManager, { [ENTITY]: { state: 'on' } });

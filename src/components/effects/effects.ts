@@ -9,6 +9,13 @@ export class AdvancedCameraCardEffects extends LitElement {
   @property({ attribute: false })
   public effectsManager?: EffectsManager;
 
+  public connectedCallback(): void {
+    super.connectedCallback();
+
+    // Needed to set the container on reconnect.
+    this.requestUpdate();
+  }
+
   protected willUpdate(changedProperties: PropertyValues): void {
     if (changedProperties.has('effectsManager')) {
       const previousManager: EffectsManager | undefined =

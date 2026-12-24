@@ -87,10 +87,10 @@ describe('ConfigTrigger', () => {
     });
   });
 
-  it('should stop triggering after destroy', () => {
+  it('should stop triggering after unsubscribing', () => {
     const { configTrigger, stateManager, callback } = create({ trigger: 'config' });
     configTrigger.subscribe(callback);
-    configTrigger.destroy();
+    configTrigger.unsubscribe();
 
     stateManager.setState({ config: createConfig() });
     expect(callback).not.toHaveBeenCalled();

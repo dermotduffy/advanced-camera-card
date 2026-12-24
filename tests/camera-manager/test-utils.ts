@@ -40,14 +40,24 @@ export const createCapabilities = (capabilities?: CapabilitiesRaw): Capabilities
 
 export class TestCamera extends Camera {
   private _overriddenCapabilities: Capabilities | null = null;
+  private _overriddenSubscribed: boolean | null = null;
 
   public setCapabilities(capabilities?: Capabilities): this {
     this._overriddenCapabilities = capabilities ?? null;
     return this;
   }
 
+  public setSubscribed(subscribed: boolean): this {
+    this._overriddenSubscribed = subscribed;
+    return this;
+  }
+
   public override getCapabilities(): Capabilities {
     return this._overriddenCapabilities ?? super.getCapabilities();
+  }
+
+  public override isSubscribed(): boolean {
+    return this._overriddenSubscribed ?? super.isSubscribed();
   }
 
   protected override async _buildCapabilities(
@@ -106,6 +116,9 @@ export const createStore = (
     config?: CameraConfig;
     capabilities?: Capabilities | null;
     eventCallback?: CameraEventCallback;
+
+    // Whether the camera is subscribed (default: `true`, as for a ready camera).
+    subscribed?: boolean;
   }[],
 ): CameraManagerStore => {
   const store = new CameraManagerStore();
@@ -126,7 +139,9 @@ export const createStore = (
         ),
       { hassManager: createHASSManager() },
       { eventCallback },
-    ).setCapabilities(capabilities);
+    )
+      .setCapabilities(capabilities)
+      .setSubscribed(cameraProps.subscribed ?? true);
     camera.setID(cameraProps.cameraID);
     built.push(camera);
   }

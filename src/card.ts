@@ -372,7 +372,7 @@ export class AdvancedCameraCard extends LitElement {
   }
 
   protected updated(): void {
-    if (this._controller.getInitializationManager().areMandatoryAspectsInitialized()) {
+    if (this._controller.getInitializationManager().isReady()) {
       void this._controller.getQueryStringManager().executeIfNecessary();
     }
   }

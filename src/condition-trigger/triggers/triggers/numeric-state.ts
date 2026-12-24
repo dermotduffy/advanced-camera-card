@@ -41,7 +41,7 @@ export class NumericStateTrigger extends EntityStateTriggerBase<
     }
   }
 
-  protected _onDestroy(): void {
+  protected _onUnsubscribe(): void {
     this._armedEntities.clear();
   }
 

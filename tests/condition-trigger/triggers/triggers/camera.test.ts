@@ -144,13 +144,13 @@ describe('CameraTrigger', () => {
     });
   });
 
-  it('should stop triggering after destroy', () => {
+  it('should stop triggering after unsubscribing', () => {
     const { cameraTrigger, stateManager, callback } = create({
       trigger: 'camera',
       cameras: ['front'],
     });
     cameraTrigger.subscribe(callback);
-    cameraTrigger.destroy();
+    cameraTrigger.unsubscribe();
 
     stateManager.setState({ camera: 'front' });
     expect(callback).not.toHaveBeenCalled();

@@ -39,6 +39,7 @@ import {
   type DefaultQueryTarget,
   type QuerySpan,
 } from '../../../src/view/unified-query';
+import type { View } from '../../../src/view/view';
 import { createCameraManager, createStore } from '../../camera-manager/test-utils';
 import { createHASS, stubDateTimeLocale, stubMatchMedia } from '../../test-utils';
 import {
@@ -105,6 +106,7 @@ interface TestHarness {
   timeline: ExtendedTimeline;
   timelineElement: HTMLElement;
   manager: ViewManagerInterface;
+  view: View;
   viewManagerEpoch: ViewManagerEpoch;
   trigger: (event: string, ...args: unknown[]) => unknown;
 }
@@ -173,25 +175,25 @@ const createHarness = async (options?: {
     query,
   };
   controller.setOptions(controllerOptions);
+
+  const view = createView({
+    view: 'live',
+    camera: CAMERA_ID,
+    query: query,
+    queryResults: new QueryResults({
+      results: options?.media ?? [],
+      selectedIndex: 0,
+    }),
+    context: {
+      ...(options?.loading && { loading: { query: 1 } }),
+      ...(options?.window && { timeline: { window: options.window } }),
+    },
+  });
   const timelineElement = document.createElement('div');
-  controller.setTimelineElement(timelineElement);
+  controller.createTimelineIfNecessary(timelineElement, view);
 
   const manager = mock<ViewManagerInterface>();
-  manager.getView.mockReturnValue(
-    createView({
-      view: 'live',
-      camera: CAMERA_ID,
-      query: query,
-      queryResults: new QueryResults({
-        results: options?.media ?? [],
-        selectedIndex: 0,
-      }),
-      context: {
-        ...(options?.loading && { loading: { query: 1 } }),
-        ...(options?.window && { timeline: { window: options.window } }),
-      },
-    }),
-  );
+  manager.getView.mockReturnValue(view);
   const viewManagerEpoch = mock<ViewManagerEpoch>({ manager: manager });
   await controller.setView(viewManagerEpoch);
 
@@ -203,6 +205,7 @@ const createHarness = async (options?: {
     timeline,
     timelineElement,
     manager,
+    view,
     viewManagerEpoch,
     trigger: (event: string, ...args: unknown[]): unknown =>
       handlers.get(event)?.(...args),
@@ -240,6 +243,12 @@ const getTimelineData = (): {
   const [, dataset, groups] = args;
   assert(dataset instanceof DataSet);
   return { dataset, groups: groups instanceof DataSet ? groups : null };
+};
+
+// The window that the controller created its newest timeline with.
+const getTimelineStartWindow = (): TimelineWindow => {
+  const { start, end } = timelineConstructor.mock.lastCall?.at(-1);
+  return { start, end };
 };
 
 // Make the camera manager hold its next fetch until the test resolves it.
@@ -587,17 +596,19 @@ describe('TimelineController', () => {
       expect(harness.timeline.setWindow).toHaveBeenCalledWith(window.start, window.end);
     });
 
-    it('should move a recreated timeline to the selected media', async () => {
-      const harness = await createHarness({ media: [createReviewMedia()] });
-      vi.mocked(harness.timeline.getWindow).mockReturnValue(UNFETCHED_WINDOW);
+    it('should recreate the timeline around the selected media when the host is reconnected', async () => {
+      const harness = await createHarness({ media: [createEventMedia()] });
       harness.host.remove();
       document.body.append(harness.host);
-      vi.mocked(harness.timeline.setWindow).mockClear();
 
-      harness.controller.setTimelineElement(harness.timelineElement);
-      await harness.controller.setView(harness.viewManagerEpoch);
+      harness.controller.createTimelineIfNecessary(
+        harness.timelineElement,
+        harness.view,
+      );
 
-      expect(harness.timeline.setWindow).toHaveBeenCalled();
+      // Expect `WINDOW`, as it is as long as the configured window and has the
+      // media in the middle.
+      expect(getTimelineStartWindow()).toEqual(WINDOW);
     });
   });
 
@@ -906,7 +917,10 @@ describe('TimelineController', () => {
         ...harness.controllerOptions,
         cameraManagerEpoch: { manager: cameraManager },
       });
-      harness.controller.setTimelineElement(document.createElement('div'));
+      harness.controller.createTimelineIfNecessary(
+        document.createElement('div'),
+        harness.view,
+      );
       const updated = harness.controller.setView(
         mock<ViewManagerEpoch>({ manager: harness.manager }),
       );
@@ -954,11 +968,12 @@ describe('TimelineController', () => {
       ...harness.controllerOptions,
       cameraManagerEpoch: { manager: createCameraManager() },
     });
-    harness.controller.setTimelineElement(document.createElement('div'));
-
-    expect(timelineConstructor.mock.lastCall?.at(-1)).toEqual(
-      expect.objectContaining(window),
+    harness.controller.createTimelineIfNecessary(
+      document.createElement('div'),
+      harness.view,
     );
+
+    expect(getTimelineStartWindow()).toEqual(window);
   });
 
   describe('when its element leaves the page', () => {
@@ -1023,17 +1038,20 @@ describe('TimelineController', () => {
       const harness = await createHarness({ window });
       const requestUpdate = vi.spyOn(harness.host, 'requestUpdate');
       harness.host.remove();
-      vi.mocked(harness.timeline.setWindow).mockClear();
 
       document.body.append(harness.host);
 
       expect(requestUpdate).toHaveBeenCalled();
 
       // The host's update restores the timeline element and view.
-      expect(harness.controller.setTimelineElement(harness.timelineElement)).toBe(true);
-      await harness.controller.setView(harness.viewManagerEpoch);
+      expect(
+        harness.controller.createTimelineIfNecessary(
+          harness.timelineElement,
+          harness.view,
+        ),
+      ).toBe(true);
 
-      expect(harness.timeline.setWindow).toHaveBeenCalledWith(window.start, window.end);
+      expect(getTimelineStartWindow()).toEqual(window);
     });
   });
 

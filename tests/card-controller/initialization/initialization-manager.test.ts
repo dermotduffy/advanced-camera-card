@@ -81,6 +81,33 @@ describe('InitializationManager', () => {
     });
   });
 
+  describe('should report whether the card is ready', () => {
+    const createReadyManager = async (): Promise<InitializationManager> => {
+      const manager = new InitializationManager(createReadyAPI());
+      expect(manager.isReady()).toBe(false);
+      await manager.initializeMandatory();
+      expect(manager.isReady()).toBe(true);
+      return manager;
+    };
+
+    it('should not report the card as ready once the session ends', async () => {
+      const manager = await createReadyManager();
+
+      manager.getSessionManager().end();
+
+      expect(manager.areMandatoryAspectsInitialized()).toBe(true);
+      expect(manager.isReady()).toBe(false);
+    });
+
+    it('should not report the card as ready while an aspect needs initializing again', async () => {
+      const manager = await createReadyManager();
+
+      manager.invalidateAspect(InitializationAspect.CAMERAS);
+
+      expect(manager.isReady()).toBe(false);
+    });
+  });
+
   describe('should initialize mandatory', () => {
     it('should handle without hass', async () => {
       const manager = new InitializationManager(createCardAPI());
@@ -236,12 +263,14 @@ describe('InitializationManager', () => {
 
       const manager = new InitializationManager(api);
 
-      // Home Assistant stops being ready midway through, which ends the session
-      // without invalidating any aspect. The run carries on to initialize
-      // everything, then declines because its session is gone.
-      vi.mocked(api.getViewManager().initialize).mockImplementation(async () => {
+      // Home Assistant stops being ready during the last step, which ends the
+      // session without invalidating any aspect. The run has then initialized
+      // everything, but declines because its session is gone.
+      vi.mocked(
+        api.getCameraTriggersManager().handleInitialTriggers,
+      ).mockImplementationOnce(async () => {
         manager.getSessionManager().end();
-        return true;
+        return false;
       });
 
       await manager.initializeMandatory();
@@ -433,6 +462,24 @@ describe('InitializationManager', () => {
       expect(order).toEqual(['subscribe', 'report']);
     });
 
+    it('should resume the cameras of an initialized card only after reporting that it started', async () => {
+      const api = createReadyAPI();
+      const stateManager = new ConditionStateManager();
+      vi.mocked(api.getConditionStateManager).mockReturnValue(stateManager);
+      const manager = new InitializationManager(api);
+      await manager.initializeMandatory();
+      manager.getSessionManager().end();
+
+      const initializedOnResume: unknown[] = [];
+      vi.mocked(api.getCameraManager().resume).mockImplementation(() => {
+        initializedOnResume.push(stateManager.getState().initialized);
+      });
+
+      manager.triggerInitialization();
+
+      await vi.waitFor(() => expect(initializedOnResume).toEqual([true]));
+    });
+
     it('should read the config when reporting the card started', async () => {
       const api = createReadyAPI();
       const stateManager = new ConditionStateManager();
@@ -548,8 +595,6 @@ describe('InitializationManager', () => {
       // The card leaves the page while the first initialization awaits the
       // cameras and the second attempt waits in the queue.
       vi.mocked(api.getCardElementManager().isConnected).mockReturnValue(false);
-      manager.invalidateAspect(InitializationAspect.CAMERAS);
-      manager.invalidateAspect(InitializationAspect.INITIAL_TRIGGER);
       manager.getSessionManager().end();
 
       blockedCameras.resolve();
@@ -559,6 +604,22 @@ describe('InitializationManager', () => {
       expect(setCamerasFromConfig).toHaveBeenCalledTimes(1);
       expect(stateManager.getState().initialized).toBeUndefined();
       expect(manager.getSessionManager().wasEverInitialized()).toBeFalsy();
+    });
+
+    it('should not initialize cameras when the session ended during an earlier step', async () => {
+      const api = createReadyAPI();
+      const manager = new InitializationManager(api);
+
+      // The user leaves the dashboard tab while the card is loading its languages.
+      vi.mocked(loadLanguages).mockImplementationOnce(async () => {
+        manager.getSessionManager().end();
+      });
+
+      await manager.initializeMandatory();
+
+      expect(loadLanguages).toHaveBeenCalled();
+      expect(api.createCameraManager).not.toHaveBeenCalled();
+      expect(setCamerasFromConfig).not.toHaveBeenCalled();
     });
 
     it('should not raise an issue when a superseded initialization fails', async () => {
@@ -573,16 +634,12 @@ describe('InitializationManager', () => {
       const attempt = manager.initializeMandatory();
       await vi.waitFor(() => expect(setCamerasFromConfig).toHaveBeenCalled());
 
-      // The card leaves the page, and the in-flight camera work then fails
-      // because of that very teardown. An error from a card state that no
-      // longer exists must not become a full-card issue that greets the card
-      // when it returns.
+      // The user leaves the dashboard tab, and initializing the cameras then fails.
+      // An error from a session that has ended must not trigger an issue.
       vi.mocked(api.getCardElementManager().isConnected).mockReturnValue(false);
-      manager.invalidateAspect(InitializationAspect.CAMERAS);
-      manager.invalidateAspect(InitializationAspect.INITIAL_TRIGGER);
       manager.getSessionManager().end();
 
-      blockedCameras.reject(new Error('cameras torn down'));
+      blockedCameras.reject(new Error('cameras failed'));
       await attempt;
 
       expect(api.getIssueManager().trigger).not.toHaveBeenCalled();

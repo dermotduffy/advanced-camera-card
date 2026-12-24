@@ -33,6 +33,7 @@ import {
   createHASS,
   createHASSManager,
   createRegistryEntity,
+  flushPromises,
 } from '../test-utils.js';
 import { createPromiseWithResolvers } from '../utils/test-utils';
 import {
@@ -2193,6 +2194,180 @@ describe('CameraManager', () => {
         endTime: endTime,
       });
       expect(await manager.getMediaSeekTime(media, middleTime)).toBeNull();
+    });
+  });
+
+  describe('should suspend and resume', () => {
+    const createWatchedCamera = (): {
+      camera: Camera;
+      stateWatcher: MockProxy<StateWatcherSubscriptionInterface>;
+    } => {
+      const stateWatcher = mock<StateWatcherSubscriptionInterface>();
+      return {
+        camera: buildCamera(
+          { capabilities: createCapabilities({ trigger: true }), stateWatcher },
+          mock<CameraManagerEngine>(),
+        ),
+        stateWatcher,
+      };
+    };
+
+    // Create a suspended manager with a camera that finished initializing only
+    // after the manager was suspended.
+    const createManagerHoldingBackCamera = async (
+      api: CardController,
+      lifecycleCallback?: () => void,
+    ): Promise<{
+      manager: CameraManager;
+      stateWatcher: MockProxy<StateWatcherSubscriptionInterface>;
+    }> => {
+      const stateWatcher = mock<StateWatcherSubscriptionInterface>();
+      const slowCamera = buildSlowInitializingCamera(
+        { capabilities: createCapabilities({ trigger: true }), stateWatcher },
+        mock<CameraManagerEngine>(),
+      );
+      const initialize = vi.spyOn(slowCamera.camera, 'initialize');
+
+      const manager = new CameraManager(api);
+      await manager.setCameras([slowCamera.camera], { lifecycleCallback });
+      await slowCamera.hasStarted;
+
+      manager.suspend();
+      slowCamera.releaseInitialization();
+      await initialize.mock.results[0].value;
+      await flushPromises();
+
+      return { manager, stateWatcher };
+    };
+
+    it('should unsubscribe but keep the cameras when suspended', async () => {
+      const { camera, stateWatcher } = createWatchedCamera();
+      const manager = new CameraManager(createCardAPI());
+      await manager.setCameras([camera]);
+      await waitForCameraInitialization(manager);
+      expect(stateWatcher.subscribe).toHaveBeenCalledTimes(1);
+
+      manager.suspend();
+
+      expect(stateWatcher.unsubscribe).toHaveBeenCalledTimes(1);
+      expect(manager.getStore().getCamera('id')).toBe(camera);
+      expect(manager.isCameraReady('id')).toBe(true);
+    });
+
+    it('should subscribe a ready camera again and report it as ready when resumed', async () => {
+      const { camera, stateWatcher } = createWatchedCamera();
+      const lifecycleCallback = vi.fn();
+      const manager = new CameraManager(createCardAPI());
+      await manager.setCameras([camera], { lifecycleCallback });
+      await waitForCameraInitialization(manager);
+      manager.suspend();
+      lifecycleCallback.mockClear();
+
+      manager.resume();
+
+      expect(stateWatcher.subscribe).toHaveBeenCalledTimes(2);
+      expect(lifecycleCallback).toHaveBeenCalledExactlyOnceWith('id', {
+        status: CameraLifecycleStatus.Ready,
+      });
+    });
+
+    it('should not report a camera as ready again when resumed without having been suspended', async () => {
+      const { camera } = createWatchedCamera();
+      const lifecycleCallback = vi.fn();
+      const manager = new CameraManager(createCardAPI());
+      await manager.setCameras([camera], { lifecycleCallback });
+      await waitForCameraInitialization(manager);
+      lifecycleCallback.mockClear();
+
+      manager.resume();
+
+      expect(lifecycleCallback).not.toHaveBeenCalled();
+    });
+
+    it('should subscribe a camera only when resumed, if it finished initializing while suspended', async () => {
+      const lifecycleCallback = vi.fn();
+      const { manager, stateWatcher } = await createManagerHoldingBackCamera(
+        createCardAPI(),
+        lifecycleCallback,
+      );
+      expect(manager.isCameraReady('id')).toBe(true);
+      expect(stateWatcher.subscribe).not.toHaveBeenCalled();
+      lifecycleCallback.mockClear();
+
+      manager.resume();
+
+      expect(stateWatcher.subscribe).toHaveBeenCalledTimes(1);
+      expect(lifecycleCallback).toHaveBeenCalledExactlyOnceWith('id', {
+        status: CameraLifecycleStatus.Ready,
+      });
+    });
+
+    it('should initialize a camera that was added while suspended and subscribe it when resumed', async () => {
+      const { camera, stateWatcher } = createWatchedCamera();
+      const manager = new CameraManager(createCardAPI());
+      manager.suspend();
+
+      await manager.setCameras([camera]);
+      await waitForCameraInitialization(manager);
+      expect(manager.isCameraReady('id')).toBe(true);
+      expect(stateWatcher.subscribe).not.toHaveBeenCalled();
+
+      manager.resume();
+
+      expect(stateWatcher.subscribe).toHaveBeenCalledTimes(1);
+    });
+
+    it('should trigger an issue for a camera that fails to subscribe when resumed', async () => {
+      const { camera, stateWatcher } = createWatchedCamera();
+      const api = createCardAPI();
+      const manager = new CameraManager(api);
+      await manager.setCameras([camera]);
+      await waitForCameraInitialization(manager);
+      manager.suspend();
+
+      const error = new Error('subscribe failed');
+      stateWatcher.subscribe.mockImplementation(() => {
+        throw error;
+      });
+      manager.resume();
+
+      expect(manager.getCameraLifecycleState('id')).toEqual({
+        status: CameraLifecycleStatus.Failed,
+        error,
+      });
+      expect(api.getIssueManager().trigger).toHaveBeenCalledWith(
+        'camera_initialization',
+        { cameraID: 'id', state: 'failed', error },
+      );
+    });
+
+    it('should not subscribe a failed camera when resumed', async () => {
+      const { camera, stateWatcher } = createWatchedCamera();
+      stateWatcher.subscribe.mockImplementationOnce(() => {
+        throw new Error('subscribe failed');
+      });
+      const manager = new CameraManager(createCardAPI());
+      await manager.setCameras([camera]);
+      await waitForCameraInitialization(manager);
+      expect(stateWatcher.subscribe).toHaveBeenCalledTimes(1);
+
+      manager.suspend();
+      manager.resume();
+
+      expect(stateWatcher.subscribe).toHaveBeenCalledTimes(1);
+      expect(manager.getCameraLifecycleState('id')?.status).toBe(
+        CameraLifecycleStatus.Failed,
+      );
+    });
+
+    it('should discard a camera when destroyed, if it finished initializing while suspended', async () => {
+      const { manager, stateWatcher } =
+        await createManagerHoldingBackCamera(createCardAPI());
+
+      await manager.destroy();
+
+      expect(manager.getStore().getCameraCount()).toBe(0);
+      expect(stateWatcher.subscribe).not.toHaveBeenCalled();
     });
   });
 

@@ -42,11 +42,11 @@ export abstract class EntityStateTriggerBase<
     this._context.stateManager.addListener(this._stateChangehandler);
   }
 
-  public destroy(): void {
+  public unsubscribe(): void {
     this._context.stateManager.removeListener(this._stateChangehandler);
     this._forTimers.forEach((timer) => timer.stop());
     this._forTimers.clear();
-    this._onDestroy();
+    this._onUnsubscribe();
     this._callback = null;
   }
 
@@ -57,7 +57,7 @@ export abstract class EntityStateTriggerBase<
   ): void;
 
   protected _onSubscribe(): void {}
-  protected _onDestroy(): void {}
+  protected _onUnsubscribe(): void {}
 
   protected _entityIDs(): readonly string[] {
     return arrayify(this._trigger.entity_id ?? this._trigger.entity);

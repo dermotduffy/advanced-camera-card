@@ -80,6 +80,10 @@ export class CameraManager {
   // one at a time and cannot observe each other half-applied.
   private _storeCommits = new PQueue({ concurrency: 1 });
 
+  // Whether to keep every camera unsubscribed (e.g. while the user is on another
+  // dashboard tab).
+  private _suspended = false;
+
   private _lifecycleStates = new Map<string, CameraLifecycleState>();
   private _epoch: CameraManagerEpoch = { manager: this };
 
@@ -180,33 +184,38 @@ export class CameraManager {
     await this._commitInitializedCamera(camera, generation);
   }
 
-  // The manager still serves a camera that could not initialize fully, but marks
-  // a camera that throws while subscribing as failed and leaves it unsubscribed.
+  // The manager still serves a camera that could not initialize fully.
   private async _commitInitializedCamera(
     camera: Camera,
     generation: number,
   ): Promise<void> {
     await this._storeCommits.add(() => {
-      if (!this._generation.isCurrent(generation)) {
-        return;
+      if (this._generation.isCurrent(generation) && this._subscribeCamera(camera)) {
+        this._triggerOrResolveCameraInitializationIssue(camera);
       }
-
-      try {
-        camera.subscribe();
-      } catch (error) {
-        camera.unsubscribe();
-        this._setCameraLifecycleState(camera.getID(), {
-          status: CameraLifecycleStatus.Failed,
-          error,
-        });
-        this._triggerCameraInitializationIssue(camera.getID(), 'failed', error);
-        return;
-      }
-      this._setCameraLifecycleState(camera.getID(), {
-        status: CameraLifecycleStatus.Ready,
-      });
-      this._triggerOrResolveCameraInitializationIssue(camera);
     });
+  }
+
+  // Subscribe the camera (unless suspended) and mark it ready. Returns `true` if
+  // successful.
+  private _subscribeCamera(camera: Camera): boolean {
+    try {
+      if (!this._suspended) {
+        camera.subscribe();
+      }
+    } catch (error) {
+      camera.unsubscribe();
+      this._setCameraLifecycleState(camera.getID(), {
+        status: CameraLifecycleStatus.Failed,
+        error,
+      });
+      this._triggerCameraInitializationIssue(camera.getID(), 'failed', error);
+      return false;
+    }
+    this._setCameraLifecycleState(camera.getID(), {
+      status: CameraLifecycleStatus.Ready,
+    });
+    return true;
   }
 
   private _triggerOrResolveCameraInitializationIssue(camera: Camera): void {
@@ -299,9 +308,37 @@ export class CameraManager {
     });
   }
 
+  /**
+   * Unsubscribe every camera, but keep the cameras initialized. A camera that
+   * becomes ready while suspended is not subscribed until `resume()`.
+   */
+  public suspend(): void {
+    this._suspended = true;
+    this._store.getCameras().forEach((camera) => camera.unsubscribe());
+  }
+
+  /**
+   * Subscribe the ready cameras (again). Reports each camera as ready, so that the
+   * card checks their trigger entities for changes that it missed. Does nothing
+   * unless suspended.
+   */
+  public resume(): void {
+    if (!this._suspended) {
+      return;
+    }
+    this._suspended = false;
+
+    for (const camera of this._store.getCameras().values()) {
+      if (this.isCameraReady(camera.getID())) {
+        this._subscribeCamera(camera);
+      }
+    }
+  }
+
   public async destroy(): Promise<void> {
     this._generation.invalidate();
     this._api.getIssueManager().reset('camera_initialization');
+
     await this._storeCommits.add(() => {
       this._store.reset().forEach((camera) => camera.unsubscribe());
       this._lifecycleStates.clear();
