@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
+import type { ZoomSettingsObserved } from '../../../src/components-lib/zoom/types';
 import { ZoomController } from '../../../src/components-lib/zoom/zoom-controller';
 import { waitForFrame } from '../../browser/dom';
 import { flushPromises } from '../../browser/test-utils';
@@ -50,6 +51,19 @@ const resizeAndGetTransform = async (
 // side, in the element's unscaled pixels.
 const TOP_LEFT_AT_TWICE_SIZE = { zoom: 2, pan: { x: 0, y: 0 } };
 
+const recordReports = (element: HTMLElement): ZoomSettingsObserved[] => {
+  const reports: ZoomSettingsObserved[] = [];
+  element.addEventListener('advanced-camera-card:zoom:change', (ev) => {
+    reports.push((ev as CustomEvent<ZoomSettingsObserved>).detail);
+  });
+  return reports;
+};
+
+// The controller passes on at most one report each 50 ms. Waiting past that
+// makes it pass on the next report at once.
+const waitForThrottleToEnd = async (): Promise<void> =>
+  await new Promise((resolve) => setTimeout(resolve, 100));
+
 describe('ZoomController', () => {
   it('should apply a configured pan for a new size in the frame of the resize', async () => {
     const element = createElement(400, 300);
@@ -67,6 +81,56 @@ describe('ZoomController', () => {
     expect(await resizeAndGetTransform(element, 400, 300)).toBe(
       'scale(2) translate(100px, 75px)',
     );
+  });
+
+  it('should report only the configured pan after a resize while zoomed', async () => {
+    const element = createElement(500, 250);
+    const settings = { zoom: 3, pan: { x: 20, y: 20 } };
+    const controller = new ZoomController(element, { config: settings });
+
+    const reports = recordReports(element);
+    activate(controller);
+    await expect.poll(() => reports.at(-1)?.pan).toEqual(settings.pan);
+
+    await waitForThrottleToEnd();
+    reports.length = 0;
+
+    // A clip's metadata gives its picture a new shape like this: the element
+    // grows while the scale stays the same.
+    element.style.height = '375px';
+    await expect.poll(() => reports.length).toBeGreaterThan(0);
+
+    // A viewer left before the next report would keep the first one.
+    expect(reports[0]).toMatchObject(settings);
+  });
+
+  it('should apply a configured zoom close to the current one', async () => {
+    const element = createElement(500, 250);
+    const controller = new ZoomController(element, { config: { zoom: 2 } });
+    activate(controller);
+    await expect.poll(() => getDrawnScale(element)).toBeCloseTo(2);
+
+    controller.setSettings({ zoom: 2.2 });
+    await expect.poll(() => getDrawnScale(element)).toBeCloseTo(2.2);
+  });
+
+  it('should report only the new pan for a zoom within the precision of the current one', async () => {
+    const element = createElement(500, 250);
+    const controller = new ZoomController(element, { config: { zoom: 3.00001 } });
+
+    const reports = recordReports(element);
+    activate(controller);
+    await expect.poll(() => reports.at(-1)?.zoom).toBe(3.00001);
+
+    await waitForThrottleToEnd();
+    reports.length = 0;
+
+    // The zoom counts as unchanged, so only the pan is applied.
+    controller.setSettings({ zoom: 3, pan: { x: 20, y: 20 } });
+    await expect.poll(() => reports.length).toBeGreaterThan(0);
+
+    expect(reports[0].pan.x).toBeCloseTo(20);
+    expect(reports[0].pan.y).toBeCloseTo(20);
   });
 
   it('should apply a configured zoom and pan in the frame an element gets a size', async () => {
