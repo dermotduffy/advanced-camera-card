@@ -94,14 +94,14 @@ describe('ScreenTrigger', () => {
     expect(callback).not.toHaveBeenCalled();
   });
 
-  it('should stop listening after destroy', () => {
+  it('should stop listening after unsubscribing', () => {
     mockMatchMedia();
     const { screenTrigger } = subscribe({
       trigger: 'screen',
       media_query: '(orientation: landscape)',
     });
 
-    screenTrigger.destroy();
+    screenTrigger.unsubscribe();
     expect(removeEventListener).toHaveBeenCalledWith('change', expect.anything());
   });
 

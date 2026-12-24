@@ -184,6 +184,7 @@ export class TimelineController implements ReactiveController {
   public destroyTimeline(): void {
     this._timeline?.destroy();
     this._timeline = null;
+    this._timelineElement = null;
     this._targetBarVisible = false;
     this._pointerHeld = null;
     this._appliedView = null;
@@ -312,26 +313,27 @@ export class TimelineController implements ReactiveController {
     return this._mini;
   }
 
-  public setTimelineElement(element?: HTMLElement): boolean {
+  /**
+   * Create the timeline in an element if it wasn't already created, on the time
+   * window the view requests. Returns `true` if the timeline was created.
+   */
+  public createTimelineIfNecessary(element: HTMLElement, view: Readonly<View>): boolean {
     if (
       !this._source ||
       !this._timelineConfig ||
-      (this._timeline && this._timelineElement === (element ?? null))
+      (this._timeline && this._timelineElement === element)
     ) {
       return false;
     }
 
     this.destroyTimeline();
-    this._timelineElement = element ?? null;
 
-    if (!this._timelineElement) {
-      return false;
-    }
-
-    const options = this._getOptions();
+    const options = this._getOptions(view);
     if (!options) {
       return false;
     }
+
+    this._timelineElement = element;
 
     if (this._shouldShowGroups()) {
       this._timeline = new Timeline(
@@ -761,21 +763,19 @@ export class TimelineController implements ReactiveController {
     );
   }
 
-  private async _updateTimelineFromView(): Promise<void> {
-    const view = this._viewManagerEpoch?.manager.getView();
-    if (!view || !this._timelineConfig || !this._source || !this._timeline) {
-      return;
-    }
-
-    const timelineWindow = this._timeline.getWindow();
-
-    // Calculate the timeline window to show. If there is a window set in the
-    // view context, move to it when it changed. Otherwise, if the selection
-    // changed to media outside the current window, change the window to center
-    // on it. An unchanged window or selection leaves the timeline where the
-    // user put it.
-
-    let desiredWindow = timelineWindow;
+  /**
+   * Get the window that the timeline should show for a view:
+   * - The window in the view context, if it changed since the timeline last
+   *   applied a view.
+   * - If the view context has no window, one around the selected media, if the
+   *   selection changed to media outside the current window.
+   * - Otherwise the current window, so that the timeline stays where the user
+   *   moved it.
+   */
+  private _getDesiredWindow(
+    view: Readonly<View>,
+    currentWindow: TimelineWindow,
+  ): TimelineWindow {
     const item = view.queryResults?.getSelectedResult();
     const media = item && ViewItemClassifier.isMedia(item) ? item : null;
     const mediaStartTime = media?.getStartTime() ?? null;
@@ -793,12 +793,12 @@ export class TimelineController implements ReactiveController {
 
     if (context && context.window) {
       if (!isEqual(context.window, appliedView?.context?.timeline?.window)) {
-        desiredWindow = context.window;
+        return context.window;
       }
     } else if (
       item?.getID() !== appliedView?.queryResults?.getSelectedResult()?.getID() &&
       mediaWindow &&
-      !rangesOverlap(mediaWindow, timelineWindow)
+      !rangesOverlap(mediaWindow, currentWindow)
     ) {
       const perfectMediaWindow = this._getPerfectWindowFromMediaStartAndEndTime(
         mediaIsEvent,
@@ -806,9 +806,21 @@ export class TimelineController implements ReactiveController {
         mediaEndTime,
       );
       if (perfectMediaWindow) {
-        desiredWindow = perfectMediaWindow;
+        return perfectMediaWindow;
       }
     }
+
+    return currentWindow;
+  }
+
+  private async _updateTimelineFromView(): Promise<void> {
+    const view = this._viewManagerEpoch?.manager.getView();
+    if (!view || !this._timelineConfig || !this._source || !this._timeline) {
+      return;
+    }
+
+    const timelineWindow = this._timeline.getWindow();
+    const desiredWindow = this._getDesiredWindow(view, timelineWindow);
     const prefetchedWindow = getTimelinePrefetchWindow(desiredWindow);
 
     if (!this._pointerHeld && view.query) {
@@ -1021,16 +1033,12 @@ export class TimelineController implements ReactiveController {
     );
   }
 
-  private _getOptions(): TimelineOptions | null {
+  private _getOptions(view: Readonly<View>): TimelineOptions | null {
     if (!this._timelineConfig) {
       return null;
     }
 
-    // Open on the view's window, as the user may have moved the timeline before
-    // the card recreated it.
-    const initialWindow =
-      this._viewManagerEpoch?.manager.getView()?.context?.timeline?.window ??
-      this._getDefaultStartEnd();
+    const initialWindow = this._getDesiredWindow(view, this._getDefaultStartEnd());
     const stack = this._timelineConfig.style === 'stack';
     // Configuration for the Timeline, see:
     // https://visjs.github.io/vis-timeline/docs/timeline/#Configuration_Options
@@ -1067,6 +1075,9 @@ export class TimelineController implements ReactiveController {
       },
       selectable: true,
       stack: stack,
+
+      // vis-timeline moves back to this window on its first draw, so it must
+      // already be the one that the view requests.
       start: initialWindow.start,
       end: initialWindow.end,
       groupHeightMode: 'auto',

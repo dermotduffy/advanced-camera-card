@@ -670,9 +670,7 @@ describe('setRemoteControlEntityFromConfig', () => {
         .calls[0][0];
 
       vi.mocked(api.getHASSManager().hasHASS).mockReturnValue(true);
-      vi.mocked(
-        api.getInitializationManager().areMandatoryAspectsInitialized,
-      ).mockReturnValue(true);
+      vi.mocked(api.getInitializationManager().isReady).mockReturnValue(true);
       const stateManager = new ConditionStateManager();
       vi.mocked(api.getConditionStateManager).mockReturnValue(stateManager);
 

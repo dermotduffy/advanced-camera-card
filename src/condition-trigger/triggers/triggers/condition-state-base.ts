@@ -57,7 +57,7 @@ export abstract class ConditionStateTriggerBase<T extends Trigger>
     this._context.stateManager.addListener(this._handler);
   }
 
-  public destroy(): void {
+  public unsubscribe(): void {
     this._context.stateManager.removeListener(this._handler);
     this._callback = null;
   }

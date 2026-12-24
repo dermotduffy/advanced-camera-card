@@ -829,6 +829,20 @@ describe('Camera', () => {
       ]);
     });
 
+    it('should report the camera as subscribed only between subscribing and unsubscribing', async () => {
+      const camera = await createInitializedCamera(
+        createCameraConfig(),
+        new GenericCameraManagerEngine(createHASSManager()),
+      );
+      expect(camera.isSubscribed()).toBe(false);
+
+      camera.subscribe();
+      expect(camera.isSubscribed()).toBe(true);
+
+      camera.unsubscribe();
+      expect(camera.isSubscribed()).toBe(false);
+    });
+
     it('should not register subscriptions again when subscribed twice', async () => {
       const stateWatcher = mock<StateWatcherSubscriptionInterface>();
       const camera = await createSubscribedCamera(

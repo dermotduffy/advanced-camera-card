@@ -29,7 +29,7 @@ export class ScreenTrigger implements TriggerEvaluator {
     this._unsubscribeCallback = this._watcher.subscribe(this._handler);
   }
 
-  public destroy(): void {
+  public unsubscribe(): void {
     this._unsubscribeCallback?.();
     this._unsubscribeCallback = null;
     this._watcher = null;

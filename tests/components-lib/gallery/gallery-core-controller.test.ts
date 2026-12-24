@@ -180,6 +180,9 @@ describe('GalleryCoreController', () => {
     expect(vi.mocked(ResizeObserver).mock.results[0].value.observe).toHaveBeenCalledWith(
       host,
     );
+    expect(host.addEventListener).toHaveBeenCalledWith('scroll', expect.anything(), {
+      passive: true,
+    });
     expect(host.addEventListener).toHaveBeenCalledWith('wheel', expect.anything(), {
       passive: true,
     });
@@ -203,12 +206,31 @@ describe('GalleryCoreController', () => {
     expect(
       vi.mocked(IntersectionObserver).mock.results[0].value.disconnect,
     ).toHaveBeenCalled();
+    expect(host.removeEventListener).toHaveBeenCalledWith('scroll', expect.anything());
     expect(host.removeEventListener).toHaveBeenCalledWith('wheel', expect.anything());
     expect(host.removeEventListener).toHaveBeenCalledWith(
       'touchstart',
       expect.anything(),
     );
     expect(host.removeEventListener).toHaveBeenCalledWith('touchend', expect.anything());
+  });
+
+  it('should restore the scroll position when the host is reconnected', () => {
+    const host = createLitElement();
+    const controller = createController({ host });
+    controller.hostConnected();
+    expect(host.scrollTop).toBe(0);
+
+    host.scrollTop = 100;
+    host.dispatchEvent(new Event('scroll'));
+    controller.hostDisconnected();
+
+    // Clear the scroll position (as a browser does) when an element is removed
+    // from the DOM.
+    host.scrollTop = 0;
+
+    controller.hostConnected();
+    expect(host.scrollTop).toBe(100);
   });
 
   describe('should set the number of columns', () => {
@@ -395,7 +417,6 @@ describe('GalleryCoreController', () => {
 
         it('should not extend up with wheel event when not at top of component', async () => {
           const host = createLitElement();
-          host.scrollTop = 100;
           const showLoaderTop = vi.fn();
           const controller = createController({
             host,
@@ -404,6 +425,7 @@ describe('GalleryCoreController', () => {
 
           controller.setOptions({ extendUp: true });
           controller.hostConnected();
+          host.scrollTop = 100;
 
           host.dispatchEvent(new WheelEvent('wheel', { deltaY: -100 }));
 
@@ -494,7 +516,6 @@ describe('GalleryCoreController', () => {
 
         it('should not extend up with touch when when not at top of component', async () => {
           const host = createLitElement();
-          host.scrollTop = 100;
           const showLoaderTop = vi.fn();
           const controller = createController({
             host,
@@ -503,6 +524,7 @@ describe('GalleryCoreController', () => {
 
           controller.setOptions({ extendUp: true });
           controller.hostConnected();
+          host.scrollTop = 100;
 
           host.dispatchEvent(
             createTouchEvent('touchstart', {

@@ -4,6 +4,7 @@ import {
   type HassConfig,
   type HassEntities,
   type HassEntity,
+  type HassEvent,
   type MessageBase,
 } from 'home-assistant-js-websocket';
 import { mock } from 'vitest-mock-extended';
@@ -17,6 +18,7 @@ import type {
 } from '../../src/ha/types';
 import {
   createDisplayEntities,
+  createHASSEvent,
   createLocale,
   createRegistryEntity,
   createStateEntity,
@@ -35,6 +37,11 @@ export type PathHandler = (path: string) => Promise<Response> | Response;
 export type MediaSourceHandler = (
   contentID: string,
 ) => Promise<ResolvedMedia> | ResolvedMedia;
+
+interface EventSubscription {
+  eventType?: string;
+  callback: (event: HassEvent) => void;
+}
 
 export interface FakeEntityOptions {
   state?: string;
@@ -129,7 +136,7 @@ export class FakeHASS {
   private _mediaSources: { pattern: RegExp; handler: MediaSourceHandler }[] = [];
   private _browsableMedia = new Map<string, BrowseMedia>();
   private _commandLog: MessageBase[] = [];
-  private _openEventSubscriptions = 0;
+  private _eventSubscriptions = new Set<EventSubscription>();
 
   constructor(options?: FakeHASSOptions) {
     this._language = options?.language ?? 'en';
@@ -195,7 +202,19 @@ export class FakeHASS {
    * Number of event subscriptions not yet released.
    */
   public getOpenEventSubscriptionCount(): number {
-    return this._openEventSubscriptions;
+    return this._eventSubscriptions.size;
+  }
+
+  /**
+   * Send an event to everything subscribed to its type.
+   */
+  public fireEvent(eventType: string): void {
+    const event = createHASSEvent(eventType);
+    for (const subscription of this._eventSubscriptions) {
+      if (!subscription.eventType || subscription.eventType === eventType) {
+        subscription.callback(event);
+      }
+    }
   }
 
   /**
@@ -279,10 +298,11 @@ export class FakeHASS {
   private _createConnection(): Connection {
     const connection = mock<Connection>();
     connection.subscribeMessage.mockResolvedValue(() => Promise.resolve());
-    connection.subscribeEvents.mockImplementation(async () => {
-      this._openEventSubscriptions++;
+    connection.subscribeEvents.mockImplementation(async (callback, eventType) => {
+      const subscription = { callback, eventType };
+      this._eventSubscriptions.add(subscription);
       return () => {
-        this._openEventSubscriptions--;
+        this._eventSubscriptions.delete(subscription);
         return Promise.resolve();
       };
     });

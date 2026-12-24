@@ -14,6 +14,8 @@ import type { Size } from '../../src/utils/basic';
 export const RECORD = !!process.env.E2E_RECORD;
 
 const VIEW_PATH = 'test';
+const CARD_TAB_TITLE = 'Advanced Camera Card';
+const OTHER_TAB_TITLE = 'Other';
 
 interface Dashboard {
   url_path: string;
@@ -23,7 +25,9 @@ interface CardInDashboard {
   // Users can specify both ACC and any other stock cards that HA can render.
   card: LovelaceCardConfig | RawAdvancedCameraCardConfig;
 
+  cardTabTitle: string;
   dashboardURLPath: string;
+  otherTabTitle: string;
   viewPath: string;
 }
 
@@ -100,9 +104,12 @@ export const showCard = async (
           views: [
             {
               path: cardInDashboard.viewPath,
-              title: 'Advanced Camera Card',
+              title: cardInDashboard.cardTabTitle,
               cards: [cardInDashboard.card],
             },
+
+            // An empty tab, so that a test can switch away from the card.
+            { title: cardInDashboard.otherTabTitle },
           ],
         },
       });
@@ -112,7 +119,9 @@ export const showCard = async (
       card: additionalCards.length
         ? { type: 'vertical-stack', cards: [config, ...additionalCards] }
         : config,
+      cardTabTitle: CARD_TAB_TITLE,
       dashboardURLPath,
+      otherTabTitle: OTHER_TAB_TITLE,
       viewPath: VIEW_PATH,
     },
   );
@@ -122,6 +131,19 @@ export const showCard = async (
   const card = page.locator('advanced-camera-card');
   await expect(card).toBeVisible();
   return card;
+};
+
+/**
+ * Switch to another dashboard tab, then return to the card's tab.
+ */
+export const switchDashboardTabAndReturn = async (card: Locator): Promise<void> => {
+  const page = card.page();
+
+  await page.getByRole('tab', { name: OTHER_TAB_TITLE }).click();
+  await expect(card).toBeHidden();
+
+  await page.getByRole('tab', { name: CARD_TAB_TITLE }).click();
+  await expect(card).toBeVisible();
 };
 
 /**

@@ -37,6 +37,7 @@ export class GalleryCoreController implements ReactiveController {
 
   private _options: GalleryCoreOptions | null = null;
   private _touchScrollYPosition: number | null = null;
+  private _scrollTop = 0;
   private _observedSentinel: HTMLElement | null = null;
 
   // Wheel / touch events may be voluminous, throttle extension calls.
@@ -110,6 +111,12 @@ export class GalleryCoreController implements ReactiveController {
   public hostConnected(): void {
     this._resizeObserver.observe(this._host);
 
+    // Retain where in the media the user had scrolled to so that the gallery
+    // can remember its position if the DOM is re-attached (e.g. the user
+    // switches dashboard tabs).
+    this._host.scrollTop = this._scrollTop;
+    this._host.addEventListener('scroll', this._scrollHandler, { passive: true });
+
     // Since the scroll event does not fire if the user is already at the top of
     // the container, instead we manually use the wheel and touchstart/end
     // events to detect "top upwards scrolling" (to trigger an extension of the
@@ -126,6 +133,7 @@ export class GalleryCoreController implements ReactiveController {
   }
 
   public hostDisconnected(): void {
+    this._host.removeEventListener('scroll', this._scrollHandler);
     this._host.removeEventListener('wheel', this._wheelHandler);
     this._host.removeEventListener('touchstart', this._touchStartHandler);
     this._host.removeEventListener('touchend', this._touchEndHandler);
@@ -192,6 +200,10 @@ export class GalleryCoreController implements ReactiveController {
       spacer.style.gridColumn = `span ${span}`;
     }
   }
+
+  private _scrollHandler = (): void => {
+    this._scrollTop = this._host.scrollTop;
+  };
 
   private _touchStartHandler = (ev: TouchEvent): void => {
     // Remember the Y touch position on touch start, so that we can calculate if

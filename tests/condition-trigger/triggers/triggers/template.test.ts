@@ -179,13 +179,13 @@ describe('TemplateTrigger', () => {
     });
   });
 
-  it('should stop triggering after destroy', () => {
+  it('should stop triggering after unsubscribing', () => {
     const { trigger, stateManager, callback } = create({
       trigger: 'template',
       value_template: ENTITY_ONE_ON_TEMPLATE,
     });
     trigger.subscribe(callback);
-    trigger.destroy();
+    trigger.unsubscribe();
 
     setSensor(stateManager, 'on');
     expect(callback).not.toHaveBeenCalled();

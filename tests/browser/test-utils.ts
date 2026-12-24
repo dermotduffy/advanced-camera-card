@@ -1,4 +1,5 @@
 import { ReactiveElement } from 'lit';
+import { isEqual } from 'lodash-es';
 import { assert, vi } from 'vitest';
 
 import type { ZoomSettingsObserved } from '../../src/components-lib/zoom/types';
@@ -6,6 +7,7 @@ import type {
   AdvancedCameraCardSelect,
   SelectValues,
 } from '../../src/components/select';
+import type { AdvancedCameraCardThumbnail } from '../../src/components/thumbnail/thumbnail';
 import type {
   PartialAdvancedCameraCardConfig,
   RawAdvancedCameraCardConfig,
@@ -51,6 +53,45 @@ export const createStillImageCameraConfig = (
     refresh_seconds: 0,
   },
 });
+
+const getCameraPictureURL = (cameraEntity: string): string =>
+  `${STILL_FIXTURE_URL}?camera=${cameraEntity}`;
+
+/**
+ * Configure cameras that each show a picture with a URL of its own, so that
+ * `waitForCameraPicture` can tell them apart.
+ */
+export const createPictureCameraConfigs = (
+  cameraEntities: string[],
+): RawAdvancedCameraCardConfig[] =>
+  cameraEntities.map((cameraEntity) =>
+    createStillImageCameraConfig(cameraEntity, getCameraPictureURL(cameraEntity)),
+  );
+
+/**
+ * Wait for the picture of a camera from `createPictureCameraConfigs` to be in
+ * view, as a carousel also renders cameras that are scrolled out of view.
+ */
+export const waitForCameraPicture = async (
+  card: MountedCard,
+  cameraEntity: string,
+): Promise<void> => {
+  await card.waitForRender(() => {
+    const box = card.card.getBoundingClientRect();
+    return (
+      deepQueryAll<HTMLImageElement>(card.card, 'img').some((image) => {
+        const center =
+          image.getBoundingClientRect().left + image.getBoundingClientRect().width / 2;
+        return (
+          image.src.includes(`?camera=${cameraEntity}`) &&
+          image.naturalWidth > 0 &&
+          center > box.left &&
+          center < box.right
+        );
+      }) || null
+    );
+  }, `the picture of ${cameraEntity}`);
+};
 
 export interface FakeCameraDescription {
   entityID: string;
@@ -154,6 +195,28 @@ export const createInitializedAutomation = (): RawAdvancedCameraCardConfig => ({
   triggers: [{ trigger: 'initialized' }],
   actions: [createLogAction(CARD_INITIALIZED_MESSAGE.source)],
 });
+
+/**
+ * Disconnect the card from the page and connect it again, as Home Assistant does
+ * when the user switches to another dashboard tab and returns. The card must be
+ * configured with `createInitializedAutomation()`, which shows when it has started
+ * again.
+ */
+export const reconnectCard = async (card: MountedCard): Promise<void> => {
+  await card.console.waitForMessage(CARD_INITIALIZED_MESSAGE);
+  const count = card.console.countMessages(CARD_INITIALIZED_MESSAGE);
+
+  card.detach();
+
+  // Let every element finish reacting to leaving the page.
+  await flushPromises();
+
+  // Give the card the current state only after it is back on the page.
+  card.attach();
+  card.renewHASS();
+
+  await card.console.waitForMessage(CARD_INITIALIZED_MESSAGE, { count: count + 1 });
+};
 
 const isMediaLoadedInfoEventDetail = (
   detail: unknown,
@@ -286,13 +349,9 @@ export const setMediaFilter = async (
   label: string,
   value: SelectValues,
 ): Promise<void> => {
-  const select = deepQuery<AdvancedCameraCardSelect>(
-    card.card,
+  const select = await card.waitForSelector<AdvancedCameraCardSelect>(
     `advanced-camera-card-select[label="${label}"]`,
   );
-  if (!select) {
-    throw new Error(`There is no media filter selector labelled: ${label}`);
-  }
   select.value = value;
   fireAdvancedCameraCardEvent(select, 'select:change', value);
   await card.updateComplete;
@@ -375,6 +434,23 @@ export const waitForThumbnails = async (
   await card.waitForRender(
     () => (getThumbnails(card.card).length === count ? true : null),
     `${count} thumbnail(s)`,
+  );
+};
+
+export const waitForThumbnailIDs = async (
+  card: MountedCard,
+  ids: string[],
+): Promise<void> => {
+  await card.waitForRender(
+    () =>
+      isEqual(
+        deepQueryAll<AdvancedCameraCardThumbnail>(
+          card.card,
+          'advanced-camera-card-thumbnail',
+        ).map((thumbnail) => thumbnail.item?.getID()),
+        ids,
+      ) || null,
+    `the thumbnails ${ids.join(', ')}`,
   );
 };
 

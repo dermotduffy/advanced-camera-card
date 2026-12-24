@@ -6,9 +6,13 @@ import { MountedCardFactory, type MountedCard } from '../../browser/mounted-card
 import {
   CAMERA_ENTITY,
   createGenericCameraHASS,
+  createInitializedAutomation,
+  createPictureCameraConfigs,
   createStillImageCameraConfig,
   createStillImageCardConfig,
+  reconnectCard,
   RESIZE_LOOP_CONSOLE_ERROR,
+  waitForCameraPicture,
 } from '../../browser/test-utils';
 
 // Enough cameras to fill a 2-column grid beyond a single row.
@@ -173,5 +177,47 @@ describe('AdvancedCameraCardLiveGrid', () => {
     expect(getCells(card).map((cell) => cell.style.maxHeight)).toEqual(
       CAMERA_ENTITIES.map(() => ''),
     );
+  });
+
+  it('should persist selected camera and allow change when the user returns to the dashboard tab', async () => {
+    const otherCameraEntity = CAMERA_ENTITIES[1];
+    const waitForSelectedCell = async (
+      card: MountedCard,
+      cameraEntity: string,
+    ): Promise<void> => {
+      await card.waitForRender(
+        () => getCell(card, cameraEntity)?.hasAttribute('selected') || null,
+        `the grid with ${cameraEntity} selected`,
+      );
+    };
+    const selectCell = async (
+      card: MountedCard,
+      cameraEntity: string,
+    ): Promise<void> => {
+      const cell = getCell(card, cameraEntity);
+      assert(cell);
+      await clickElement(cell);
+      await waitForSelectedCell(card, cameraEntity);
+    };
+
+    const card = await MountedCardFactory.createFromSource(
+      createStillImageCardConfig({
+        cameras: createPictureCameraConfigs([CAMERA_ENTITY, otherCameraEntity]),
+        live: { display: { mode: 'grid' } },
+        automations: [createInitializedAutomation()],
+      }),
+      createGenericCameraHASS({ cameras: [otherCameraEntity] }),
+      { toleratedConsoleErrors: [RESIZE_LOOP_CONSOLE_ERROR] },
+    );
+    await waitForCameraPicture(card, CAMERA_ENTITY);
+    await waitForCameraPicture(card, otherCameraEntity);
+    await selectCell(card, otherCameraEntity);
+
+    await reconnectCard(card);
+
+    await waitForSelectedCell(card, otherCameraEntity);
+    await waitForCameraPicture(card, CAMERA_ENTITY);
+    await waitForCameraPicture(card, otherCameraEntity);
+    await selectCell(card, CAMERA_ENTITY);
   });
 });

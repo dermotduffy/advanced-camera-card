@@ -25,7 +25,7 @@ import {
  */
 function createConfigManagerTestSetup(options?: {
   hasHASS?: boolean;
-  areMandatoryAspectsInitialized?: boolean;
+  isReady?: boolean;
 }) {
   const api = createCardAPI();
   const stateManager = new ConditionStateManager();
@@ -34,9 +34,9 @@ function createConfigManagerTestSetup(options?: {
   const automationsManager = new AutomationsManager(api);
   vi.mocked(api.getAutomationsManager).mockReturnValue(automationsManager);
   vi.mocked(api.getHASSManager().hasHASS).mockReturnValue(options?.hasHASS ?? true);
-  vi.mocked(
-    api.getInitializationManager().areMandatoryAspectsInitialized,
-  ).mockReturnValue(options?.areMandatoryAspectsInitialized ?? true);
+  vi.mocked(api.getInitializationManager().isReady).mockReturnValue(
+    options?.isReady ?? true,
+  );
 
   const manager = new ConfigManager(api);
   vi.mocked(api.getConfigManager).mockReturnValue(manager);
@@ -198,6 +198,12 @@ describe('ConfigManager', () => {
     expect(api.getIssueManager().reset).toHaveBeenCalledWith('config_error');
     expect(api.getMediaLoadedInfoManager().clear).toHaveBeenCalled();
     expect(api.getViewManager().reset).toHaveBeenCalled();
+    expect(api.getInitializationManager().invalidateAspect).toHaveBeenCalledWith(
+      InitializationAspect.VIEW,
+    );
+    expect(api.getInitializationManager().invalidateAspect).toHaveBeenCalledWith(
+      InitializationAspect.INITIAL_TRIGGER,
+    );
     expect(api.getAutomationsManager().addAutomations).toHaveBeenCalled();
     expect(api.getStyleManager().updateFromConfig).toHaveBeenCalled();
     expect(api.getCardElementManager().update).toHaveBeenCalled();
@@ -511,9 +517,7 @@ describe('ConfigManager', () => {
           expect.objectContaining({ change: { config: expect.anything() } }),
         );
 
-        vi.mocked(
-          api.getInitializationManager().areMandatoryAspectsInitialized,
-        ).mockReturnValue(true);
+        vi.mocked(api.getInitializationManager().isReady).mockReturnValue(true);
         stateManager.setState({ fullscreen: true });
 
         await flushPromises();
@@ -527,6 +531,35 @@ describe('ConfigManager', () => {
         expect(listener).toHaveBeenCalledWith(
           expect.objectContaining({ change: { config: expect.anything() } }),
         );
+      });
+
+      it('should not set the config condition state when the card is initialized but not started', async () => {
+        const { api, manager, stateManager } = createConfigManagerTestSetup({
+          isReady: false,
+        });
+        vi.mocked(
+          api.getInitializationManager().areMandatoryAspectsInitialized,
+        ).mockReturnValue(true);
+
+        manager.setConfig(
+          createConfig({
+            overrides: [
+              {
+                conditions: [TEST_CONDITIONS.FULLSCREEN_ON],
+                set: { 'menu.style': 'none' },
+              },
+            ],
+          }),
+        );
+        await flushPromises();
+
+        expect(stateManager.getState().config).toBeUndefined();
+
+        vi.mocked(api.getInitializationManager().isReady).mockReturnValue(true);
+        stateManager.setState({ fullscreen: true });
+        await flushPromises();
+
+        expect(stateManager.getState().config?.menu.style).toBe('none');
       });
     });
 

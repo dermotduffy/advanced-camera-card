@@ -27,6 +27,7 @@ import {
   clickNextPreviousMedia,
   clickThumbnail,
   createCameraHASS,
+  createInitializedAutomation,
   createStillImageCameraConfig,
   createStillImageCardConfig,
   getBlockNotificationText,
@@ -35,8 +36,10 @@ import {
   getStatusBarItem,
   getStatusBarStrings,
   getThumbnails,
+  reconnectCard,
   RESIZE_LOOP_CONSOLE_ERROR,
   waitForMediaViewerMedia,
+  waitForThumbnailIDs,
   waitForThumbnails,
   wheelNextPreviousMedia,
 } from '../../browser/test-utils';
@@ -565,6 +568,32 @@ describe('AdvancedCameraCardViewerCarousel', () => {
 
     await card.waitForSelector('advanced-camera-card-gallery');
     expect(deepQuery(card.card, 'advanced-camera-card-viewer-carousel')).toBeNull();
+  });
+
+  it('should persist clip and allow navigation when the user returns to the dashboard tab', async () => {
+    const { card } = await mountCardWithFrigate(
+      ['event-0', 'event-1', 'event-2'].map((id, index) =>
+        createTestFrigateEvent(id, EVENT_TIME_NEWER - index * 60),
+      ),
+      {
+        automations: [createInitializedAutomation()],
+        menu: { style: 'outside', buttons: { clips: { enabled: true } } },
+        view: { default: 'clips' },
+      },
+      [],
+      { toleratedConsoleErrors: [RESIZE_LOOP_CONSOLE_ERROR] },
+    );
+    await waitForThumbnails(card, 3);
+    await clickThumbnail(card, 1);
+    await waitForMediaViewerMedia(card, 'event=event-1');
+
+    await reconnectCard(card);
+
+    await waitForMediaViewerMedia(card, 'event=event-1');
+    await clickNextPreviousMedia(card, 'right');
+    await waitForMediaViewerMedia(card, 'event=event-0');
+    await card.clickControl('Clips gallery');
+    await waitForThumbnailIDs(card, ['event-0', 'event-1', 'event-2']);
   });
 
   it('should cap its own height to fit the media it shows', async () => {
