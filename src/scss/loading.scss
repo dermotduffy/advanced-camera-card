@@ -1,7 +1,4 @@
 :host {
-  width: intrinsic;
-  height: intrinsic;
-
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -25,8 +22,10 @@
 }
 
 :host([loaded]) advanced-camera-card-icon {
-  display: none;
-  transition: display 0s 1.5s allow-discrete;
+  // Stop the logo at the end of its first turn, as rotating it while invisible can
+  // still use CPU. A turn takes 8s, so the logo keeps turning throughout the 1.5s
+  // fade unless the card took longer than 6.5s to load.
+  animation-iteration-count: 1;
 }
 
 advanced-camera-card-icon {
@@ -36,7 +35,6 @@ advanced-camera-card-icon {
 
   margin-bottom: 20px;
   height: 25%;
-  aspect-ratio: 1;
   animation: rotate 8s linear infinite;
 }
 
