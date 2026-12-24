@@ -151,6 +151,16 @@ describe('loadLanguages', () => {
     );
   });
 
+  it('should load and use Dutch translations', async () => {
+    const { loadLanguages, localize } = await importFresh();
+    const hass = mock<HomeAssistant>();
+    hass.language = 'nl';
+
+    await loadLanguages(hass);
+
+    expect(localize('actions.abort')).toBe('Actie afgebroken');
+  });
+
   it('should load and use Polish translations', async () => {
     const { loadLanguages, localize } = await importFresh();
     const hass = mock<HomeAssistant>();

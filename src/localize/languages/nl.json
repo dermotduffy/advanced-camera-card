@@ -1,0 +1,1020 @@
+{
+  "actions": {
+    "abort": "Actie afgebroken",
+    "confirmation": "Weet je zeker dat je deze actie wilt uitvoeren"
+  },
+  "common": {
+    "advanced_camera_card": "Advanced Camera Card",
+    "advanced_camera_card_description": "Een Advanced Camera Card",
+    "close": "Sluiten",
+    "event": "Gebeurtenis",
+    "folder": "Map",
+    "in_progress": "Bezig",
+    "no_media": "Geen media om weer te geven",
+    "notification": "Melding",
+    "retry": "Opnieuw proberen",
+    "set_reviews": {
+      "reviewed": "Markeren als beoordeeld",
+      "unreviewed": "Markeren als niet beoordeeld"
+    },
+    "severities": {
+      "high": "Hoog",
+      "low": "Laag",
+      "medium": "Gemiddeld"
+    },
+    "severity": "Ernst",
+    "today": "Vandaag",
+    "up": "Omhoog",
+    "yesterday": "Gisteren"
+  },
+  "config": {
+    "cameras": {
+      "always_error_if_entity_unavailable": "Onbeschikbare entiteit altijd als fout behandelen",
+      "camera_entity": "Camera-entiteit",
+      "capabilities": {
+        "capabilities": {
+          "2-way-audio": "Tweerichtingsaudio",
+          "clips": "Clips",
+          "favorite-events": "Favoriete gebeurtenissen",
+          "favorite-recordings": "Favoriete opnamen",
+          "live": "Live",
+          "menu": "Menu",
+          "ptz": "PTZ",
+          "recordings": "Opnamen",
+          "remote-control-entity": "Entiteit voor bediening op afstand",
+          "reviews": "Beoordelingen",
+          "seek": "Zoeken in tijd",
+          "snapshots": "Momentopnamen",
+          "substream": "Substream",
+          "trigger": "Trigger"
+        },
+        "disable": "Uitschakelen",
+        "disable_except": "Uitschakelen behalve",
+        "editor_label": "Mogelijkheden",
+        "force": "Forceren"
+      },
+      "cast": {
+        "dashboard": {
+          "dashboard_path": "Dashboardpad",
+          "editor_label": "Dashboard",
+          "view_path": "Weergavepad"
+        },
+        "editor_label": "Casten",
+        "method": "Castmethode",
+        "methods": {
+          "dashboard": "Dashboard",
+          "standard": "Standaard"
+        }
+      },
+      "dependencies": {
+        "all_cameras": "Gebeurtenissen van alle camera's tonen bij deze camera",
+        "cameras": "Gebeurtenissen van specifieke camera's tonen bij deze camera",
+        "editor_label": "Afhankelijkheden"
+      },
+      "dimensions": {
+        "aspect_ratio": "Vaste beeldverhouding",
+        "editor_label": "Afmetingen",
+        "layout": {
+          "editor_label": "Cameralay-out",
+          "fit": "Lay-outpassing",
+          "fits": {
+            "contain": "Media past binnen de kaart (letterbox)",
+            "cover": "Media wordt proportioneel vergroot om de kaart te bedekken",
+            "fill": "Media wordt uitgerekt om de kaart te vullen"
+          },
+          "pan": {
+            "editor_label": "Lay-out verschuiven",
+            "x": "Horizontaal %",
+            "y": "Verticaal %"
+          },
+          "position": {
+            "editor_label": "Positie bij bedekken",
+            "x": "Horizontaal %",
+            "y": "Verticaal %"
+          },
+          "view_box": {
+            "bottom": "Inspringing onder %",
+            "editor_label": "Lay-out beeldvak",
+            "left": "Inspringing links %",
+            "right": "Inspringing rechts %",
+            "top": "Inspringing boven %"
+          },
+          "zoom": "Zoomfactor"
+        },
+        "rotation": "Rotatie",
+        "rotations": {
+          "0": "Geen",
+          "90": "90° rechtsom",
+          "180": "180° rechtsom",
+          "270": "270° rechtsom"
+        }
+      },
+      "engine": "Camera-engine",
+      "engines": {
+        "auto": "Automatisch",
+        "editor_label": "Engine",
+        "frigate": "Frigate",
+        "generic": "Generiek",
+        "motioneye": "MotionEye",
+        "reolink": "Reolink",
+        "tplink": "TP-Link"
+      },
+      "frigate": {
+        "camera_name": "Frigate-cameranaam (automatisch bepaald uit entiteit)",
+        "client_id": "Frigate-client-ID (bij meer dan 1 Frigate-server)",
+        "editor_label": "Frigate",
+        "labels": "Frigate-labels/objectfilters",
+        "url": "URL van Frigate-server",
+        "zones": "Frigate-zones"
+      },
+      "go2rtc": {
+        "editor_label": "go2rtc",
+        "metadata_fetch_timeout_seconds": "Time-out voor ophalen van metadata in seconden",
+        "modes": {
+          "editor_label": "go2rtc-modi",
+          "mjpeg": "Motion JPEG (MJPEG)",
+          "mp4": "MPEG-4 (MP4)",
+          "mse": "Media Source Extensions (MSE)",
+          "webrtc": "Web Real-Time Communication (WebRTC)"
+        },
+        "stream": "Streamnaam",
+        "url": "URL"
+      },
+      "icon": "Pictogram (automatisch bepaald)",
+      "id": "Unieke ID voor deze camera in deze kaart",
+      "image": {
+        "editor_label": "Afbeelding",
+        "preserve_frame_seconds": "Seconden dat een bewaard camerabeeld als livebeeld mag dienen (0=nooit)",
+        "refresh_seconds": "Seconden tussen verversingen van het livebeeld (0=nooit)",
+        "url": "Afbeeldings-URL in plaats van de momentopname van de camera-entiteit"
+      },
+      "live_provider": "Liveweergaveprovider voor deze camera",
+      "live_provider_options": {
+        "editor_label": "Liveprovider"
+      },
+      "live_providers": {
+        "auto": "Automatisch",
+        "go2rtc": "go2rtc",
+        "go2rtc-experimental": "go2rtc (experimentele implementatie)",
+        "ha": "Home Assistant-videostream (d.w.z. HLS, LL-HLS, WebRTC via HA)",
+        "image": "Afbeelding",
+        "jsmpeg": "JSMpeg",
+        "webrtc-card": "WebRTC Card (d.w.z. de WebRTC Card van AlexxIT)"
+      },
+      "media": {
+        "editor_label": "Media",
+        "events_type": "Subtype gebeurtenissen",
+        "folders": "Map-ID's",
+        "reviewed": "Filter op beoordelingsstatus",
+        "revieweds": {
+          "all": "Alle (zowel beoordeeld als niet beoordeeld)",
+          "reviewed": "Alleen beoordeeld",
+          "unreviewed": "Alleen niet beoordeeld"
+        },
+        "type": "Standaardtype"
+      },
+      "motioneye": {
+        "editor_label": "MotionEye",
+        "images": {
+          "directory_pattern": "Mappatroon",
+          "editor_label": "Afbeeldingen",
+          "file_pattern": "Bestandspatroon"
+        },
+        "movies": {
+          "directory_pattern": "Mappatroon",
+          "editor_label": "Video's",
+          "file_pattern": "Bestandspatroon"
+        },
+        "url": "URL van MotionEye-interface"
+      },
+      "proxy": {
+        "editor_label": "Proxy",
+        "live": "Live",
+        "media": "Media"
+      },
+      "reolink": {
+        "editor_label": "Reolink",
+        "media_resolution": {
+          "editor_label": "Mediaresolutie",
+          "high": "Hoge resolutie",
+          "low": "Lage resolutie"
+        },
+        "url": "URL van Reolink-interface"
+      },
+      "title": "Titel (automatisch bepaald)",
+      "triggers": {
+        "doorbell": "Triggeren door automatisch gedetecteerde deurbel-gebeurtenisentiteiten",
+        "editor_label": "Triggers",
+        "entities": "Triggeren vanuit andere entiteiten",
+        "events": {
+          "add_new_event": "Gebeurtenistrigger toevoegen",
+          "editor_label": "Home Assistant-gebeurtenissen",
+          "event_data": "Filter op gebeurtenisgegevens",
+          "event_type": "Gebeurtenistype"
+        },
+        "media_events": {
+          "clips": "Gebeurtenissen met nieuwe clips",
+          "editor_label": "Triggeren op mediagebeurtenissen",
+          "events": "Alle gebeurtenissen",
+          "snapshots": "Gebeurtenissen met nieuwe momentopnamen"
+        },
+        "motion": "Triggeren door automatisch gedetecteerde bewegingssensor",
+        "occupancy": "Triggeren door automatisch gedetecteerde aanwezigheidssensor",
+        "reviews": {
+          "description": "Triggeren bij bijgewerkte beschrijvingen",
+          "editor_label": "Beoordelingstriggers"
+        }
+      },
+      "webrtc_card": {
+        "editor_label": "WebRTC Card",
+        "entity": "Camera-entiteit voor WebRTC Card",
+        "url": "Camera-URL voor WebRTC Card"
+      }
+    },
+    "common": {
+      "auto_hide_conditions": {
+        "call": "Tijdens een gesprek met tweerichtingsaudio",
+        "casting": "Tijdens het casten"
+      },
+      "controls": {
+        "builtin": "Ingebouwde videobediening",
+        "filter": {
+          "editor_label": "Mediafilter",
+          "mode": "Filtermodus",
+          "modes": {
+            "left": "Mediafilter in een lade aan de linkerkant",
+            "none": "Geen mediafilter",
+            "right": "Mediafilter in een lade aan de rechterkant"
+          }
+        },
+        "next_previous": {
+          "auto_hide": "Automatisch verbergen",
+          "editor_label": "Volgende en vorige",
+          "size": "Grootte in pixels",
+          "style": "Stijl",
+          "styles": {
+            "chevrons": "Pijltjes",
+            "icons": "Pictogrammen",
+            "none": "Geen",
+            "thumbnails": "Miniaturen"
+          }
+        },
+        "ptz": {
+          "editor_label": "PTZ",
+          "hide_home": "Startpositie en voorinstellingen verbergen",
+          "hide_pan_tilt": "Pannen en kantelen verbergen",
+          "hide_type": "Typeschakelaar verbergen",
+          "hide_zoom": "Zoom verbergen",
+          "mode": "Modus",
+          "modes": {
+            "auto": "Automatisch",
+            "off": "Uit",
+            "on": "Aan"
+          },
+          "orientation": "Oriëntatie",
+          "orientations": {
+            "horizontal": "Horizontaal",
+            "vertical": "Verticaal"
+          },
+          "position": "Positie",
+          "positions": {
+            "bottom-left": "Linksonder",
+            "bottom-right": "Rechtsonder",
+            "top-left": "Linksboven",
+            "top-right": "Rechtsboven"
+          },
+          "type": "Standaardtype",
+          "types": {
+            "buttons": "Knoppen",
+            "gestures": "Gebaren"
+          }
+        },
+        "thumbnails": {
+          "aspect_ratio": "Beeldverhouding (bijv. '16:9')",
+          "editor_label": "Miniaturen",
+          "mode": "Modus",
+          "modes": {
+            "above": "Boven",
+            "below": "Onder",
+            "left": "Lade links",
+            "none": "Geen",
+            "right": "Lade rechts"
+          },
+          "show_download_control": "Downloadknop tonen",
+          "show_favorite_control": "Favorietknop tonen",
+          "show_info_control": "Infoknop tonen",
+          "show_review_control": "Beoordelingsknop tonen",
+          "show_timeline_control": "Tijdlijnknop tonen",
+          "size": "Grootte in pixels",
+          "style": "Stijl",
+          "styles": {
+            "auto": "Automatisch",
+            "hover": "Miniatuur met details bij aanwijzen",
+            "overlay": "Miniatuur met details eroverheen",
+            "panel": "Miniatuur met detailpaneel",
+            "plain": "Miniatuur zonder details"
+          }
+        },
+        "timeline": {
+          "editor_label": "Minitijdlijn",
+          "mode": "Modus",
+          "modes": {
+            "above": "Boven",
+            "below": "Onder",
+            "none": "Geen"
+          },
+          "pan_mode": "Standaard verschuifmodus",
+          "pan_modes": {
+            "pan": "Verschuiven",
+            "seek": "Verschuiven zoekt door alle media",
+            "seek-in-camera": "Verschuiven zoekt alleen binnen de geselecteerde camera",
+            "seek-in-media": "Verschuiven zoekt alleen binnen het geselecteerde media-item"
+          }
+        },
+        "wheel": "Scrollwiel scrolt door de mediacarrousel"
+      },
+      "display": {
+        "editor_label": "Weergave",
+        "grid_columns": "Exact aantal rasterkolommen",
+        "grid_max_columns": "Maximaal aantal rasterkolommen",
+        "grid_selected_position": "Positie van geselecteerde media in het raster",
+        "grid_selected_positions": {
+          "default": "Geselecteerd item op de standaardpositie",
+          "first": "Geselecteerd item als eerste in het raster",
+          "last": "Geselecteerd item als laatste in het raster"
+        },
+        "grid_selected_width_factor": "Breedte van geselecteerde media met deze factor vergroten",
+        "mode": "Modus"
+      },
+      "events_media_types": {
+        "all": "Alle",
+        "clips": "Clips",
+        "snapshots": "Momentopnamen"
+      },
+      "image": {
+        "entity": "Entiteit voor de entiteitsmodus",
+        "entity_parameters": "Queryparameters die aan de afbeeldings-URL's van entiteiten worden toegevoegd (bijv. width=1920&height=1080)",
+        "mode": "Afbeeldingsmodus",
+        "modes": {
+          "auto": "Automatisch gekozen op basis van configuratie",
+          "camera": "Home Assistant-momentopname van de camera-entiteit",
+          "default": "Standaard ingebouwde afbeelding",
+          "entity": "Entiteit met entity_picture-attribuut",
+          "screensaver": "Willekeurige afbeelding",
+          "url": "Willekeurige afbeelding via URL"
+        },
+        "proxy": {
+          "editor_label": "Afbeeldingsproxy"
+        },
+        "refresh_seconds": "Seconden tussen verversingen (0=nooit)",
+        "url": "URL van vaste afbeelding"
+      },
+      "interaction_modes": {
+        "active": "Alleen bij actieve interactie",
+        "all": "Altijd, ongeacht interactie",
+        "inactive": "Alleen zonder interactie"
+      },
+      "media_action_conditions": {
+        "call_mute": "Bij einde gesprek",
+        "call_unmute": "Bij aannemen gesprek",
+        "hidden": "Bij verbergen van browser/tabblad",
+        "microphone_mute": "Bij dempen microfoon",
+        "microphone_unmute": "Bij opheffen demping microfoon",
+        "selected": "Bij selecteren",
+        "unselected": "Bij deselecteren",
+        "visible": "Bij zichtbaar worden van browser/tabblad"
+      },
+      "media_types": {
+        "auto": "Automatisch",
+        "events": "Gebeurtenissen",
+        "folder": "Map",
+        "recordings": "Opnamen",
+        "reviews": "Beoordelingen"
+      },
+      "proxy": {
+        "dynamic": "Dynamisch",
+        "modes": {
+          "auto": "Automatisch",
+          "false": "Uitgeschakeld",
+          "true": "Ingeschakeld"
+        },
+        "ssl_ciphers": {
+          "auto": "Automatisch",
+          "default": "Standaard",
+          "editor_label": "SSL-ciphers",
+          "insecure": "Onveilig",
+          "intermediate": "Gemiddeld",
+          "modern": "Modern"
+        },
+        "ssl_verification": {
+          "auto": "Automatisch",
+          "editor_label": "SSL-verificatie",
+          "false": "Uitgeschakeld",
+          "true": "Ingeschakeld"
+        }
+      },
+      "timeline": {
+        "clustering_threshold": "Aantal gebeurtenissen voordat ze worden gegroepeerd (0=niet groeperen)",
+        "show_recordings": "Opnamen tonen",
+        "style": "Tijdlijnstijl",
+        "styles": {
+          "ribbon": "Gebeurtenissen op één lint",
+          "stack": "Gestapelde en gegroepeerde gebeurtenissen"
+        },
+        "window_seconds": "Standaardlengte van het tijdlijnvenster in seconden"
+      },
+      "transition_effects": {
+        "none": "Geen overgang",
+        "slide": "Schuifovergang"
+      }
+    },
+    "dimensions": {
+      "aspect_ratio": "Verhouding (bijv. '16:9')",
+      "aspect_ratio_mode": "Beeldverhoudingsmodus",
+      "aspect_ratio_modes": {
+        "dynamic": "Dynamisch",
+        "static": "Vast",
+        "unconstrained": "Onbeperkt"
+      },
+      "height": "Kaarthoogte in CSS-eenheden (bijv. '500px')"
+    },
+    "editor": {
+      "mode": "Volledige editor"
+    },
+    "folders": {
+      "ha": {
+        "editor_label": "Opties voor Home Assistant-mediamap",
+        "path_info": "Meer mogelijkheden voor padvergelijking zijn beschikbaar in de teksteditor",
+        "url": "URL van mediamap"
+      },
+      "icon": "Pictogram",
+      "id": "Unieke ID",
+      "navigation": "Navigatie",
+      "navigations": {
+        "restricted": "Beperkt tot deze map of lager",
+        "unrestricted": "Toegestaan boven deze map"
+      },
+      "title": "Titel",
+      "type": "Type",
+      "types": {
+        "ha": "Home Assistant-mediamap"
+      }
+    },
+    "image": {
+      "zoomable": "Zoomen/verschuiven mogelijk"
+    },
+    "live": {
+      "auto_mute": "Livecamera's automatisch dempen",
+      "auto_pause": "Livecamera's automatisch pauzeren",
+      "auto_play": "Livecamera's automatisch afspelen",
+      "auto_unmute": "Demping van livecamera's automatisch opheffen",
+      "controls": {
+        "call": {
+          "answer": "Gesprek aannemen",
+          "button_size": "Grootte van gespreksknoppen",
+          "buttons": {
+            "answer": "Knop gesprek aannemen",
+            "editor_label": "Knoppen",
+            "end": "Knop gesprek beëindigen",
+            "microphone": "Knop microfoon dempen",
+            "mute": "Knop dempen / demping opheffen",
+            "reject": "Knop gesprek weigeren"
+          },
+          "editor_label": "Gesprek met tweerichtingsaudio",
+          "enabled": "Gespreksknoppen op het scherm tonen",
+          "end": "Gesprek met tweerichtingsaudio beëindigen",
+          "lock": "Interface vergrendelen tijdens een actief gesprek",
+          "mute_audio": "Audio dempen",
+          "mute_microphone": "Microfoon dempen",
+          "reject": "Gesprek weigeren",
+          "ringtone": {
+            "editor_label": "Beltoon",
+            "repeat": "Herhalingen van de beltoon per inkomend gesprek (0=onbeperkt)",
+            "type": "Type",
+            "types": {
+              "arpeggio": "Arpeggio",
+              "chime": "Gong",
+              "custom": "Eigen audio-URL",
+              "melody": "Melodie",
+              "none": "Geen",
+              "westminster": "Westminster"
+            },
+            "url": "Eigen URL"
+          },
+          "start": "Gesprek met tweerichtingsaudio starten",
+          "unanswered_timeout_seconds": "Seconden voordat onbeantwoorde inkomende gesprekken worden beëindigd (0=nooit)",
+          "unmute_audio": "Demping audio opheffen",
+          "unmute_microphone": "Demping microfoon opheffen"
+        },
+        "editor_label": "Livebediening"
+      },
+      "draggable": "Versleepbaar",
+      "lazy_load": "Livecamera's worden pas geladen wanneer nodig",
+      "lazy_unload": "Livecamera's ontladen om data/batterij te besparen",
+      "microphone": {
+        "always_connected": "Microfoon altijd verbonden houden",
+        "audio_processing": {
+          "auto_gain_control": "Automatische versterkingsregeling",
+          "channel_count": "Aantal kanalen (1=mono)",
+          "echo_cancellation": "Echo-onderdrukking",
+          "editor_label": "Audioverwerking",
+          "modes": {
+            "auto": "Automatisch",
+            "false": "Uitgeschakeld",
+            "true": "Ingeschakeld"
+          },
+          "noise_suppression": "Ruisonderdrukking"
+        },
+        "auto_mute": "Microfoon automatisch dempen",
+        "auto_unmute": "Demping van microfoon automatisch opheffen",
+        "editor_label": "Microfoon",
+        "mute_after_microphone_mute_seconds": "Seconden na het dempen van de microfoon voordat inkomende audio wordt gedempt"
+      },
+      "preload": "Liveweergave vooraf laden op de achtergrond",
+      "show_image_during_load": "Stilstaand beeld tonen terwijl de livestream laadt",
+      "transition_effect": "Overgangseffect voor livecamera's",
+      "zoomable": "Zoomen/verschuiven mogelijk"
+    },
+    "media_viewer": {
+      "auto_mute": "Media automatisch dempen",
+      "auto_pause": "Media automatisch pauzeren",
+      "auto_play": "Media automatisch afspelen",
+      "auto_unmute": "Demping van media automatisch opheffen",
+      "controls": {
+        "editor_label": "Bediening mediaviewer"
+      },
+      "draggable": "Versleepbaar",
+      "lazy_load": "Media in de mediaviewer wordt pas in de carrousel geladen wanneer nodig",
+      "snapshot_click_plays_clip": "Klikken op een momentopname speelt een bijbehorende clip af",
+      "transition_effect": "Overgangseffect voor de mediaviewer",
+      "zoomable": "Zoomen/verschuiven mogelijk"
+    },
+    "menu": {
+      "alignment": "Uitlijning",
+      "alignments": {
+        "bottom": "Onder",
+        "left": "Links",
+        "right": "Rechts",
+        "top": "Boven"
+      },
+      "auto_hide": "Voorwaarden voor automatisch verbergen",
+      "button_size": "Knopgrootte in pixels",
+      "buttons": {
+        "alignment": "Uitlijning",
+        "alignments": {
+          "matching": "Gelijk",
+          "opposing": "Tegenovergesteld"
+        },
+        "call": "Gesprek / tweerichtingsaudio",
+        "camera_ui": "Camera-interface",
+        "cameras": "Camera's",
+        "clips": "Clips",
+        "display_mode": "Weergavemodus",
+        "download": "Downloaden",
+        "editor_label": "Menuknoppen",
+        "enabled": "Ingeschakeld",
+        "expand": "Uitvouwen",
+        "folders": "Mappen",
+        "fullscreen": "Volledig scherm",
+        "gallery": "Galerij",
+        "icon": "Pictogram",
+        "image": "Afbeelding",
+        "inert": "Niet interactief",
+        "info": "Info",
+        "iris": "Iris / standaardweergave / menu tonen",
+        "live": "Live",
+        "media": "Media",
+        "media_player": "Naar mediaspeler sturen",
+        "microphone": "Microfoon",
+        "mute": "Dempen / demping opheffen",
+        "permanent": "Tonen als menu verborgen is",
+        "pip": "Beeld-in-beeld",
+        "play": "Afspelen / pauzeren",
+        "priority": "Prioriteit",
+        "ptz_controls": "PTZ-bediening tonen",
+        "ptz_home": "PTZ-startpositie",
+        "recordings": "Opnamen",
+        "reviews": "Beoordelingen",
+        "screenshot": "Schermafbeelding",
+        "set_review": "Beoordelingsstatus instellen",
+        "snapshots": "Momentopnamen",
+        "state_color": "Kleur op basis van entiteitsstatus",
+        "style": "CSS-stijl",
+        "substreams": "Substream(s)",
+        "timeline": "Tijdlijn",
+        "type": "Knoptype",
+        "types": {
+          "momentary": "Kortstondig",
+          "toggle": "Schakelaar"
+        },
+        "unavailable": "Gedrag wanneer niet beschikbaar",
+        "unavailables": {
+          "hidden": "Verborgen",
+          "inert": "Niet interactief"
+        }
+      },
+      "position": "Positie",
+      "positions": {
+        "bottom": "Onder",
+        "left": "Links",
+        "right": "Rechts",
+        "top": "Boven"
+      },
+      "style": "Stijl",
+      "styles": {
+        "hidden": "Verborgen",
+        "hover": "Bij aanwijzen",
+        "hover-card": "Bij aanwijzen (hele kaart)",
+        "none": "Geen",
+        "outside": "Buiten",
+        "overlay": "Eroverheen"
+      }
+    },
+    "overrides": {
+      "info": "Voorwaardelijke overschrijvingen zijn actief en kunnen de hier getoonde waarden vervangen. Bewerk ze in de code-editor"
+    },
+    "performance": {
+      "features": {
+        "animated_progress_indicator": "Geanimeerde voortgang",
+        "card_loading_effects": "Laadeffecten",
+        "card_loading_indicator": "Laadindicator",
+        "editor_label": "Functieopties",
+        "max_simultaneous_engine_requests": "Parallelle engineverzoeken",
+        "media_chunk_size": "Grootte van mediablokken"
+      },
+      "style": {
+        "backdrop_filter": "Vervagingseffecten",
+        "border_radius": "Afgeronde hoeken",
+        "box_shadow": "Schaduwen",
+        "editor_label": "Stijlopties"
+      },
+      "warning": "Profiel voor lage prestaties is actief: standaardwaarden zijn geoptimaliseerd om de belasting te verminderen"
+    },
+    "profiles": {
+      "casting": "Casten",
+      "doorbell": "Deurbel",
+      "editor_label": "Configuratieprofielen",
+      "low-performance": "Lage prestaties",
+      "scrubbing": "Video doorzoeken"
+    },
+    "remote_control": {
+      "entities": {
+        "camera": "Input select-entiteit om de camera te bedienen",
+        "camera_priorities": {
+          "card": "Kaart",
+          "entity": "Entiteit"
+        },
+        "camera_priority": "Welke cameraselectie voorrang heeft",
+        "editor_label": "Entiteiten voor bediening op afstand"
+      }
+    },
+    "status_bar": {
+      "auto_hide": "Voorwaarden voor automatisch verbergen",
+      "height": "Hoogte in pixels",
+      "items": {
+        "enabled": "Ingeschakeld",
+        "engine": "Camera-engine",
+        "issues": "Problemen",
+        "permanent": "Houdt de balk zichtbaar",
+        "preserved_frame": "Bewaard beeld",
+        "priority": "Prioriteit",
+        "resolution": "Resolutie",
+        "severity": "Ernst",
+        "technology": "Technologie",
+        "title": "Titel"
+      },
+      "popup_seconds": "Seconden pop-up",
+      "position": "Positie",
+      "positions": {
+        "bottom": "Onder",
+        "top": "Boven"
+      },
+      "style": "Stijl",
+      "styles": {
+        "hover": "Bij aanwijzen",
+        "hover-card": "Bij aanwijzen (hele kaart)",
+        "none": "Geen",
+        "outside": "Buiten",
+        "overlay": "Eroverheen",
+        "popup": "Pop-up"
+      }
+    },
+    "view": {
+      "camera_select": "Weergave bij cameraselectie",
+      "default": "Standaardweergave",
+      "default_cycle_camera": "Door camera's wisselen wanneer de standaardweergave wordt bijgewerkt",
+      "default_reset": {
+        "after_interaction": "Terugzetten naar de standaardweergave na afloop van gebruikersinteractie",
+        "editor_label": "Gedrag bij terugzetten naar standaardweergave",
+        "entities": "Terugzetten naar de standaardweergave bij statuswijziging van een entiteit",
+        "every_seconds": "Elke X seconden terugzetten naar de standaardweergave (0=nooit)",
+        "interaction_mode": "Hoe het terugzetten zich gedraagt wanneer er menselijke interactie met de kaart is"
+      },
+      "dim": "Dimmen zonder interactie",
+      "interaction_seconds": "Seconden zonder activiteit voordat de interactiestatus eindigt (0=nooit)",
+      "issues": {
+        "editor_label": "Problemen/fouten",
+        "interaction_mode": "Hoe automatische nieuwe pogingen zich gedragen wanneer er menselijke interactie met de kaart is",
+        "retry_seconds": "Seconden tussen automatische nieuwe pogingen [standaard=adaptief, 0=uitgeschakeld]"
+      },
+      "keyboard_shortcuts": {
+        "editor_label": "Sneltoetsen",
+        "enabled": "Sneltoetsen ingeschakeld",
+        "ptz_down": "PTZ omlaag",
+        "ptz_home": "PTZ-startpositie",
+        "ptz_left": "PTZ links",
+        "ptz_right": "PTZ rechts",
+        "ptz_up": "PTZ omhoog",
+        "ptz_zoom_in": "PTZ inzoomen",
+        "ptz_zoom_out": "PTZ uitzoomen"
+      },
+      "theme": {
+        "themes": {
+          "dark": "Donker",
+          "editor_label": "Thema's",
+          "ha": "Home Assistant",
+          "light": "Licht",
+          "traditional": "Traditioneel"
+        }
+      },
+      "triggers": {
+        "actions": {
+          "editor_label": "Triggeracties",
+          "interaction_mode": "Hoe acties worden afgehandeld wanneer er menselijke interactie met de kaart is",
+          "trigger": "Trigger",
+          "triggers": {
+            "call": "Gesprek starten",
+            "default": "Standaardweergave",
+            "live": "Liveweergave",
+            "media": "Mediaweergave",
+            "none": "Geen",
+            "update": "Weergave bijwerken"
+          },
+          "untrigger": "Einde trigger",
+          "untriggers": {
+            "call": "Gesprek beëindigen",
+            "default": "Standaardweergave",
+            "none": "Geen"
+          }
+        },
+        "editor_label": "Triggergedrag",
+        "event_hold_seconds": "Seconden dat een kortstondige trigger (bijv. een druk op de deurbel, een HA-busgebeurtenis) zichtbaar blijft vóór de vertraging voor het einde van de trigger",
+        "filter_selected_camera": "Alleen triggeren op de geselecteerde camera",
+        "show_trigger_status": "Pulserende rand tonen bij trigger",
+        "untrigger_delay_seconds": "Seconden vertraging na statuswijziging van de trigger voordat de trigger eindigt",
+        "untrigger_force_seconds": "Seconden voordat de trigger geforceerd eindigt"
+      },
+      "views": {
+        "auto": "Automatisch",
+        "clip": "Meest recente clip",
+        "clips": "Clipgalerij",
+        "current": "Huidige weergave",
+        "diagnostics": "Diagnose",
+        "folder": "Mapmedia",
+        "folders": "Mappengalerij",
+        "gallery": "Standaard mediagalerij",
+        "image": "Vaste afbeelding",
+        "live": "Liveweergave",
+        "media": "Meest recente standaard media-item",
+        "recording": "Meest recente opname",
+        "recordings": "Opnamegalerij",
+        "review": "Meest recente media om te beoordelen",
+        "reviews": "Beoordelingsgalerij",
+        "snapshot": "Meest recente momentopname",
+        "snapshots": "Momentopnamegalerij",
+        "timeline": "Tijdlijnweergave"
+      }
+    }
+  },
+  "display_modes": {
+    "grid": "Mediaviewer voor elke camera in een raster tonen",
+    "single": "Eén mediaviewer tonen"
+  },
+  "editor": {
+    "add_new_camera": "Camera toevoegen",
+    "add_new_folder": "Map toevoegen",
+    "back": "Terug",
+    "camera": "Camera",
+    "cameras": "Camera's",
+    "cameras_secondary": "Welke camera's op deze kaart worden getoond",
+    "delete": "Verwijderen",
+    "dimensions": "Afmetingen",
+    "dimensions_secondary": "Opties voor afmetingen en vorm van de kaart",
+    "docs": "Documentatie",
+    "edit": "Bewerken",
+    "folders": "Mappen",
+    "folders_secondary": "Welke mappen op deze kaart worden getoond",
+    "image": "Afbeelding",
+    "image_secondary": "Opties voor weergave van vaste afbeelding",
+    "live": "Live",
+    "live_secondary": "Opties voor livecameraweergave",
+    "media_gallery": "Mediagalerij",
+    "media_gallery_secondary": "Opties voor mediagalerij",
+    "media_viewer": "Mediaviewer",
+    "media_viewer_secondary": "Viewer voor opgeslagen media",
+    "menu": "Menu",
+    "menu_secondary": "Opties voor uiterlijk en gedrag van het menu",
+    "performance": "Prestaties",
+    "performance_secondary": "Prestatieopties van de kaart",
+    "profiles": "Profielen",
+    "profiles_secondary": "Vooraf ingestelde sets met standaardwaarden kiezen",
+    "remote_control": "Bediening op afstand",
+    "remote_control_secondary": "Opties om de kaart op afstand te bedienen",
+    "simple_coverage": "Deze kaart heeft instellingen die de eenvoudige editor niet toont. Zet de volledige editor aan om ze te zien",
+    "status_bar": "Statusbalk",
+    "status_bar_secondary": "Opties voor uiterlijk en gedrag van de statusbalk",
+    "timeline": "Tijdlijn",
+    "timeline_secondary": "Opties voor gebeurtenistijdlijn",
+    "toggle_diagnostics": "Diagnose aan/uit",
+    "upgrade": "Upgraden",
+    "upgrade_available": "Er is een automatische upgrade van de kaartconfiguratie beschikbaar",
+    "view": "Weergave",
+    "view_secondary": "Wat de kaart moet tonen en hoe"
+  },
+  "elements": {
+    "ptz": {
+      "down": "Omlaag",
+      "home": "Startpositie",
+      "left": "Links",
+      "presets": "Voorinstellingen",
+      "right": "Rechts",
+      "type": "PTZ-type",
+      "up": "Omhoog",
+      "zoom_in": "Inzoomen",
+      "zoom_out": "Uitzoomen"
+    }
+  },
+  "error": {
+    "awaiting_live": "Wachten tot de livestream is geladen",
+    "awaiting_media": "Wachten tot de media is geladen",
+    "call_camera_unreachable": "De camera kon niet worden bereikt voor tweerichtingsaudio.",
+    "call_connection_lost": "De verbinding met Home Assistant is verbroken.",
+    "call_invalid_target": "De gevraagde camera of stream is niet beschikbaar om te bellen.",
+    "call_microphone_failed": "Je microfoon kon niet worden verbonden.",
+    "call_microphone_forbidden": "Toegang tot de microfoon is geweigerd voor deze pagina. Pas de rechten in je browser aan en probeer het opnieuw.",
+    "call_microphone_unsupported": "Toegang tot de microfoon is niet beschikbaar in deze browser (vereist bijv. HTTPS).",
+    "call_no_two_way_audio": "Deze camera ondersteunt geen tweerichtingsaudio.",
+    "call_unavailable_heading": "Tweerichtingsaudio niet beschikbaar",
+    "camera_initialization": "Initialisatie van camera mislukt",
+    "camera_initialization_reolink": "Kon Reolink-camera niet initialiseren",
+    "configuration_error": "Configuratiefout",
+    "could_not_create_elements": "Kon afbeeldingselementen niet aanmaken",
+    "diagnostics": "Kaartdiagnose. Controleer op vertrouwelijke informatie voordat je deze deelt",
+    "download_failed": "Downloaden mislukt",
+    "download_no_media": "Geen media om te downloaden",
+    "download_sign_failed": "Kon media-URL niet ondertekenen voor downloaden",
+    "duplicate_camera_id": "Dubbele camera-ID voor de volgende camera, gebruik de parameter 'id' om camera's uniek te identificeren",
+    "duplicate_folder_id": "Dubbele map-ID voor de volgende map, gebruik de parameter 'id' om mappen uniek te identificeren",
+    "empty_response": "Leeg antwoord ontvangen van Home Assistant op verzoek",
+    "failed_fetch": "Kon URL niet ophalen",
+    "failed_proxy": "Kon niet via Home Assistant proxyen",
+    "failed_response": "Geen antwoord ontvangen van Home Assistant op verzoek",
+    "failed_retain": "Kon gebeurtenis niet bewaren",
+    "failed_sign": "Kon Home Assistant-URL niet ondertekenen",
+    "fetching_diagnostics": "Diagnose ophalen",
+    "home_assistant_elements_load_failed": "Kon vereiste Home Assistant-elementen niet laden",
+    "image_load_error": "Kon afbeelding niet laden",
+    "invalid_configuration": "Ongeldige configuratie",
+    "invalid_configuration_no_hint": "Geen locatie-aanwijzing beschikbaar (onjuist of ontbrekend type?)",
+    "invalid_configuration_override": "Ongeldige configuratie van overschrijving",
+    "invalid_elements_config": "Ongeldige configuratie van afbeeldingselementen",
+    "invalid_response": "Ongeldig antwoord ontvangen van Home Assistant op verzoek",
+    "jsmpeg_no_player": "Kon JSMPEG-speler niet starten",
+    "live_camera_no_endpoint": "Kon camera-eindpunt voor deze liveprovider niet ophalen (onvolledige configuratie?)",
+    "live_camera_not_found": "De geconfigureerde camera_entity is niet gevonden",
+    "microphone_not_supported": "Microfoon wordt niet ondersteund in deze browser",
+    "no_camera_engine": "Kon geen geschikte engine voor de camera bepalen",
+    "no_camera_entity": "Kon camera-entiteit niet vinden",
+    "no_camera_for_image": "Geen camera geconfigureerd voor de camera-afbeeldingsmodus",
+    "no_camera_id": "Kon camera-ID voor de volgende camera niet bepalen, mogelijk moet de parameter 'id' handmatig worden ingesteld",
+    "no_camera_or_media_for_timeline": "Geen camera of media beschikbaar voor de tijdlijn",
+    "no_live_camera": "De parameter camera_entity moet ingesteld en geldig zijn voor deze liveprovider",
+    "timeout_response": "Time-out bij wachten op antwoord van Home Assistant op verzoek",
+    "too_many_automations": "Te veel geneste automatiseringsaanroepen, controleer je configuratie op lussen",
+    "troubleshooting": "Bekijk probleemoplossing",
+    "upgrade_available": "Er is een automatische upgrade van de kaartconfiguratie beschikbaar, open de visuele kaarteditor",
+    "webrtc_card_reported_error": "WebRTC Card heeft een fout gemeld",
+    "webrtc_card_waiting": "Wachten tot WebRTC Card is geladen..."
+  },
+  "issues": {
+    "config_error": {
+      "heading": "Configuratiefout"
+    },
+    "config_upgrade": {
+      "heading": "Configuratie-upgrade beschikbaar",
+      "text": "Er is een configuratie-upgrade beschikbaar. Bewerk deze kaart om te upgraden (potloodpictogram van het dashboard → menu met drie puntjes → Bewerken) en klik op de knop 'Upgraden' in de kaarteditor"
+    },
+    "config_upgrade_failure": {
+      "heading": "Configuratie kon niet volledig worden geüpgraded",
+      "text": "Een automatische configuratie-upgrade is niet volledig gelukt. Niet-geüpgradede configuratie is apart gezet onder '__UPGRADE_FAILURE__' in je configuratie. Controleer, upgrade en verwijder deze items handmatig."
+    },
+    "connection": {
+      "lost": {
+        "heading": "Verbinding verbroken",
+        "text": "Verbinding met Home Assistant verbroken"
+      },
+      "starting": {
+        "heading": "Home Assistant wordt gestart",
+        "text": "Wachten tot Home Assistant volledig is opgestart"
+      }
+    },
+    "error_title": "Fout: {title}",
+    "event_subscription": {
+      "heading": "Abonnementen op Home Assistant-gebeurtenissen",
+      "text": "De kaart kon zich niet abonneren op een of meer Home Assistant-gebeurtenistypes en blijft het opnieuw proberen"
+    },
+    "initialization": {
+      "heading": "Initialisatie mislukt"
+    },
+    "legacy_resource": {
+      "heading": "Verouderde dashboardresource gevonden",
+      "remove": "Verouderde resource verwijderen",
+      "text_both": "De verouderde resource 'frigate-hass-card.js' is nog geregistreerd. Verwijder deze handmatig of klik op het verwijderpictogram om hem automatisch te verwijderen. Hij wordt in een toekomstige versie verwijderd",
+      "text_only_legacy": "De verouderde resource 'frigate-hass-card.js' moet worden vervangen door 'advanced-camera-card.js'. Hij wordt in een toekomstige versie verwijderd"
+    },
+    "media_query": {
+      "heading": "Mediaquery mislukt"
+    },
+    "media_unavailable": {
+      "heading": "Media niet beschikbaar",
+      "reasons": {
+        "entity_unavailable": "Camera-entiteit niet beschikbaar",
+        "not_loading": "Media laadt niet",
+        "playback_error": "Afspeelfout",
+        "server_error": "Fout van mediaserver",
+        "stalled": "Stream hapert",
+        "unsupported": "Stream niet ondersteund"
+      },
+      "text": "De media is op dit moment niet beschikbaar. Dit kan verschillende oorzaken hebben, bijvoorbeeld een camera die niet beschikbaar is, een stream die hapert of mislukt, of media die nog niet volledig is geladen. De kaart blijft het automatisch opnieuw proberen. Bij liveweergaven kan een stilstaand beeld worden getoond terwijl een stream laadt (indien geconfigureerd, en standaard)"
+    },
+    "troubleshooting_guide": "Handleiding probleemoplossing",
+    "view_incompatible": {
+      "heading": "Weergave niet ondersteund",
+      "text": "De geselecteerde camera of media ondersteunt deze weergave niet"
+    }
+  },
+  "key_assigner": {
+    "assign": "Toewijzen",
+    "modifiers": {
+      "alt": "Alt",
+      "ctrl": "Ctrl",
+      "meta": "Meta",
+      "shift": "Shift"
+    },
+    "unassign": "Toewijzing opheffen"
+  },
+  "media_filter": {
+    "camera": "Camera",
+    "favorite": "Favoriet",
+    "media_type": "Mediatype",
+    "media_types": {
+      "clips": "Clips",
+      "recordings": "Opnamen",
+      "reviews": "Beoordelingen",
+      "snapshots": "Momentopnamen"
+    },
+    "not_favorite": "Geen favoriet",
+    "not_reviewed": "Niet beoordeeld",
+    "reviewed": "Beoordeeld",
+    "select_camera": "Selecteer camera...",
+    "select_favorite": "Selecteer favoriet...",
+    "select_media_type": "Selecteer mediatype...",
+    "select_reviewed": "Selecteer beoordeeld...",
+    "select_severity": "Selecteer ernst...",
+    "select_tag": "Selecteer tag...",
+    "select_what": "Selecteer wat...",
+    "select_when": "Selecteer wanneer...",
+    "select_where": "Selecteer waar...",
+    "tag": "Tag",
+    "what": "Wat",
+    "when": "Wanneer",
+    "whens": {
+      "custom": "Aangepast",
+      "past_month": "Afgelopen maand",
+      "past_week": "Afgelopen week",
+      "today": "Vandaag",
+      "yesterday": "Gisteren"
+    },
+    "where": "Waar"
+  },
+  "media_viewer": {
+    "unseekable": "Zoektijd niet gevonden in media"
+  },
+  "thumbnail": {
+    "camera": "Camera",
+    "download": "Media downloaden",
+    "duration": "Duur",
+    "in_progress": "REC",
+    "more_details": "+{count} details",
+    "no_thumbnail": "Geen miniatuur beschikbaar",
+    "retain_indefinitely": "Media onbeperkt bewaren",
+    "seek": "Zoeken",
+    "start": "Start",
+    "tag": "Tag",
+    "timeline": "Media in tijdlijn bekijken",
+    "where": "Waar"
+  },
+  "timeline": {
+    "select_date": "Kies datum"
+  }
+}
