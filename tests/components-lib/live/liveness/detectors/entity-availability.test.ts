@@ -48,10 +48,10 @@ const setup = (options?: {
   const setCameraEntity = (value: string | null): void => {
     currentEntity = value;
   };
-  const fireStateChange = (state: string): void =>
+  const fireStateChange = (state?: string): void =>
     callStateWatcherCallback(stateWatcher, {
       entityID: entity ?? ENTITY,
-      newState: createStateEntity({ state }),
+      ...(state && { newState: createStateEntity({ state }) }),
     });
 
   return {
@@ -172,6 +172,17 @@ describe('EntityAvailabilityDetector', () => {
 
     expect(detector.getVerdict()).toEqual({ state: 'unknown' });
     expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('should report an unknown state when an unavailable camera entity goes missing', () => {
+    const { detector, fireStateChange } = setup({ alwaysError: true });
+    detector.subscribe();
+    fireStateChange('unavailable');
+    expect(detector.getVerdict().state).toBe('not_live');
+
+    fireStateChange();
+
+    expect(detector.getVerdict()).toEqual({ state: 'unknown' });
   });
 
   it('should retain the verdict on unsubscribe and stop watching', () => {

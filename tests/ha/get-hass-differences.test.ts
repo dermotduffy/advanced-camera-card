@@ -149,6 +149,21 @@ describe('getHassDifferences', () => {
     ]);
   });
 
+  it('should return a difference without a new state when an entity goes missing', () => {
+    expect(
+      getHassDifferences(createHASS(), oldHass, ['light.office'], { stateOnly: true }),
+    ).toEqual([
+      {
+        entityID: 'light.office',
+        oldState: expect.objectContaining({
+          entity_id: 'light.office',
+          state: 'off',
+        }),
+        newState: undefined,
+      },
+    ]);
+  });
+
   describe('should return empty list with empty values', () => {
     it('should return empty list for empty new hass', () => {
       expect(getHassDifferences(null, oldHass, ['light.office'])).toEqual([]);
