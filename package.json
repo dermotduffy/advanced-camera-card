@@ -44,13 +44,12 @@
     "quick-lru": "^6.1.2",
     "screenfull": "^6.0.2",
     "side-drawer": "^3.1.0",
-    "uuid": "^8.3.2",
     "vis-data": "^7.1.9",
     "vis-timeline": "^7.7.3",
     "vis-util": "^5.0.7",
     "web-dialog": "^0.0.11",
     "xss": "^1.0.16",
-    "zod": "^4.3.6"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3.3.7",
