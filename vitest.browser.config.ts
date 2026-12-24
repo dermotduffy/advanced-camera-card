@@ -88,6 +88,10 @@ export default defineConfig({
 
       // Cosmetic: Style the pages as HA does for screenshots.
       './tests/browser/style.ts',
+
+      // Gives the template engine a connected Home Assistant, so it does not
+      // log a timeout error into whichever test runs 10 seconds after it loads.
+      './tests/setup/home-assistant.ts',
     ],
 
     // A failing test leaves a screenshot and any attachments behind. Both
