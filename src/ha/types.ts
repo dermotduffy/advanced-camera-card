@@ -246,7 +246,9 @@ export interface ActionHandlerOptions {
 export interface HassStateDifference {
   entityID: string;
   oldState?: HassEntity;
-  newState: HassEntity;
+
+  // Not set when the entity is missing (e.g. Home Assistant is still starting).
+  newState?: HassEntity;
 }
 
 // *************************************************************************
