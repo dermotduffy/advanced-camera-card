@@ -106,6 +106,22 @@ describe('resolveEndpointURL', () => {
     });
   });
 
+  it('should sign an unproxied endpoint when the proxy is unavailable but not enforced', async () => {
+    const endpoint = new URL('/api/go2rtc/ws', document.baseURI).toString();
+
+    await resolveEndpointURL(
+      createHASS(),
+      { endpoint: '/api/go2rtc/ws', sign: true },
+      { proxyConfig: createEnabledProxyConfig() },
+    );
+
+    expect(homeAssistantGetSignedURLIfNecessary).toHaveBeenLastCalledWith(
+      expect.anything(),
+      { endpoint, sign: true },
+      PROXY_URL_SIGN_EXPIRY_SECONDS,
+    );
+  });
+
   it('should report a proxy that is unavailable', async () => {
     vi.mocked(createProxiedEndpointIfNecessary).mockResolvedValue(null);
 
