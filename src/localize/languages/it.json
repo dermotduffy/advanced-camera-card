@@ -123,6 +123,11 @@
             "none": "Nessuna miniatura",
             "right": "Miniature in un cassetto a destra"
           },
+          "order": "Ordine",
+          "orders": {
+            "newest-first": "Prima le più recenti",
+            "oldest-first": "Prima le più vecchie"
+          },
           "show_download_control": "Mostra il controllo del download sulle miniature",
           "show_favorite_control": "Mostra il controllo preferito sulle miniature",
           "show_timeline_control": "Mostra il controllo della sequenza temporale sulle miniature",

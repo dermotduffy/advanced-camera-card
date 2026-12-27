@@ -9,6 +9,9 @@ export const THUMBNAIL_SIZE_MAX = 300;
 const thumbnailStyleSchema = z.enum(['auto', 'plain', 'overlay', 'hover', 'panel']);
 export type ThumbnailStyle = z.infer<typeof thumbnailStyleSchema>;
 
+const thumbnailOrderSchema = z.enum(['oldest-first', 'newest-first']);
+export type ThumbnailOrder = z.infer<typeof thumbnailOrderSchema>;
+
 export const thumbnailsControlBaseDefaults = {
   aspect_ratio: [1, 1],
   size: THUMBNAIL_SIZE_DEFAULT,
@@ -50,11 +53,13 @@ export type ThumbnailsControlBaseConfig = z.infer<typeof thumbnailsControlBaseSc
 export const thumbnailsControlDefaults = {
   ...thumbnailsControlBaseDefaults,
   mode: 'right' as const,
+  order: 'oldest-first' as const,
 };
 
 export const thumbnailsControlSchema = thumbnailsControlBaseSchema.extend({
   mode: z
     .enum(['none', 'above', 'below', 'left', 'right'])
     .default(thumbnailsControlDefaults.mode),
+  order: thumbnailOrderSchema.default(thumbnailsControlDefaults.order),
 });
 export type ThumbnailsControlConfig = z.infer<typeof thumbnailsControlSchema>;
