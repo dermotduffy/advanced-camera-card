@@ -93,6 +93,7 @@ export class AdvancedCameraCardSelect extends ScopedRegistryHost(LitElement) {
       label=${this.label ?? ''}
       placeholder=${this.placeholder ?? ''}
       size="small"
+      hoist
       ?multiple=${this.multiple}
       ?clearable=${this.clearable}
       .value=${this.value ?? []}
