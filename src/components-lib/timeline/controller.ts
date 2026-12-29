@@ -590,11 +590,14 @@ export class TimelineController {
         .selectResultIfFound((media) => media.getID() === id, criteria);
       const selectedItem = newResults?.getSelectedResult();
 
-      // Only attempt to seek if the media has a real end time, otherwise the
-      // viewer cannot actually seek there and would show the unseekable
-      // message.
+      // Only attempt to seek if the clicked time is inside the media. Short
+      // items can be wider than their time span, so a click on the item may be
+      // outside it, and the viewer would show the unseekable message.
       const shouldSeek =
-        canMediaBeShownAsTimelineItem(selectedItem) && !!selectedItem.getEndTime();
+        canMediaBeShownAsTimelineItem(selectedItem) &&
+        !!selectedItem.getEndTime() &&
+        !!properties.time &&
+        selectedItem.includesTime(properties.time);
       const modifiers = [
         new MergeContextViewModifier(this._getTimelineContext()),
         shouldSeek

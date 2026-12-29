@@ -536,6 +536,57 @@ describe('TimelineController', () => {
       expect(view.context?.mediaViewer?.seek).toEqual(clickTime);
     });
 
+    it('should clear an earlier seek when clicking a short event outside its time range', async () => {
+      const harness = await createHarness({
+        media: [
+          new TestViewMedia({
+            mediaType: ViewMediaType.Clip,
+            cameraID: CAMERA_ID,
+            id: 'clip-1',
+            startTime: add(WINDOW.start, { minutes: 25, seconds: 22 }),
+            endTime: add(WINDOW.start, { minutes: 25, seconds: 28 }),
+          }),
+        ],
+      });
+
+      harness.trigger('click', {
+        what: 'item',
+        item: 'clip-1',
+        group: CAMERA_ID,
+        time: add(WINDOW.start, { minutes: 25, seconds: 30 }),
+        event: new Event('click'),
+      });
+
+      const parameters = vi.mocked(harness.manager.setViewByParameters).mock
+        .calls[0]?.[0];
+      const view = createView({
+        context: { mediaViewer: { seek: add(WINDOW.start, { minutes: 25 }) } },
+      });
+      parameters?.modifiers?.forEach((modifier) => modifier.modify(view));
+
+      expect(view.context?.mediaViewer?.seek).toBeUndefined();
+    });
+
+    it('should clear an earlier seek when clicking an item without a click time', async () => {
+      const harness = await createHarness({ media: [createReviewMedia()] });
+
+      harness.trigger('click', {
+        what: 'item',
+        item: 'review-1',
+        group: CAMERA_ID,
+        event: new Event('click'),
+      });
+
+      const parameters = vi.mocked(harness.manager.setViewByParameters).mock
+        .calls[0]?.[0];
+      const view = createView({
+        context: { mediaViewer: { seek: add(WINDOW.start, { minutes: 10 }) } },
+      });
+      parameters?.modifiers?.forEach((modifier) => modifier.modify(view));
+
+      expect(view.context?.mediaViewer?.seek).toBeUndefined();
+    });
+
     it('should clear an earlier seek when clicking media without an end time', async () => {
       const harness = await createHarness({
         media: [
