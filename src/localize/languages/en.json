@@ -10,6 +10,7 @@
     "event": "Event",
     "folder": "Folder",
     "in_progress": "In progress",
+    "no_folders": "No folders configured",
     "no_media": "No media to display",
     "notification": "Notification",
     "retry": "Retry",

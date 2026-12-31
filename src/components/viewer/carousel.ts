@@ -340,8 +340,12 @@ export class AdvancedCameraCardViewerCarousel extends LitElement {
       const view = this.viewManagerEpoch?.manager.getView();
       return renderNoMediaNotification(
         this.viewFilterCameraID
-          ? { cameraID: this.viewFilterCameraID }
-          : { query: view?.query, cameraID: view?.camera },
+          ? { cameraID: this.viewFilterCameraID, inFolderView: view?.isAnyFolderView() }
+          : {
+              query: view?.query,
+              cameraID: view?.camera,
+              inFolderView: view?.isAnyFolderView(),
+            },
         this.cameraManagerEpoch?.manager,
         this.foldersManager,
       );

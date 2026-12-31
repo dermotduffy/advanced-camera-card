@@ -220,8 +220,8 @@ export class AdvancedCameraCardGallery extends LitElement {
   }
 
   protected render(): TemplateResult | void {
-    const isLoading =
-      !!this.viewManagerEpoch?.manager.getView()?.context?.loading?.query;
+    const view = this.viewManagerEpoch?.manager.getView();
+    const isLoading = !!view?.context?.loading?.query;
 
     const hasItems =
       (this._controller.getItems()?.length ?? 0) > 0 || !!this._upFolderItem;
@@ -250,9 +250,10 @@ export class AdvancedCameraCardGallery extends LitElement {
         ${!hasItems
           ? renderNoMediaNotification(
               {
-                query: this.viewManagerEpoch?.manager.getView()?.query,
-                cameraID: this.viewManagerEpoch?.manager.getView()?.camera,
+                query: view?.query,
+                cameraID: view?.camera,
                 inProgress: isLoading,
+                inFolderView: view?.isAnyFolderView(),
               },
               this.cameraManagerEpoch?.manager,
               this.foldersManager,
