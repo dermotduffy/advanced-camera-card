@@ -20,6 +20,8 @@
   --advanced-camera-card-text-color: var(--primary-text-color);
   --advanced-camera-card-divider-color: var(--divider-color);
 
+  --advanced-camera-card-thumbnail-details-panel-width-min: 150px;
+
   // Border radius variable cascade:
   // 1. --advanced-camera-card-border-radius-override (set by JS for performance config)
   // 2. --advanced-camera-card-border-radius (user theme override)
