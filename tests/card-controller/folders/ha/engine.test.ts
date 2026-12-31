@@ -16,6 +16,7 @@ import { TemplateManager } from '../../../../src/card-controller/templates';
 import type {
   FolderConfig,
   FolderNavigation,
+  HAFolderConfig,
   Matcher,
 } from '../../../../src/config/schema/folders';
 import { BrowseMediaViewFolder } from '../../../../src/ha/browse-media/item';
@@ -1615,6 +1616,71 @@ describe('HAFoldersEngine', () => {
         const folder = createKitchenFolder();
 
         expect(engine.getUpQuery(createDefaultQuery(engine, folder))).toBeNull();
+      });
+
+      it.each([
+        [
+          'the folder an id names',
+          { path: [{ id: KITCHEN }, {}, {}] },
+          // The path length of each view the user can go up to.
+          [3],
+        ],
+        [
+          'the folder an id names, several levels up',
+          { path: [{ id: KITCHEN }, {}, {}, {}] },
+          [4, 3],
+        ],
+        [
+          'the folder a url names',
+          { url: [{ id: ROOT }, { id: KITCHEN }], path: [{}, {}] },
+          [3],
+        ],
+        [
+          'the innermost of several ids',
+          { path: [{ id: ROOT }, { id: KITCHEN }, {}, {}] },
+          [3],
+        ],
+        ['the media source root without an id', { path: [{}, {}] }, [2]],
+        [
+          'the default view when no id names a folder',
+          { url: [{}], path: [{}, {}] },
+          [],
+        ],
+      ] satisfies [string, HAFolderConfig, number[]][])(
+        'should go no further up than %s when restricted',
+        (_name: string, ha: HAFolderConfig, expectedLengths: number[]) => {
+          const engine = new HAFoldersEngine(templateManager);
+          const query = createDefaultQuery(engine, createFolder({ ha }));
+
+          const lengths: number[] = [];
+          for (let up = engine.getUpQuery(query); up; up = engine.getUpQuery(up)) {
+            lengths.push(up.path.length);
+          }
+
+          expect(lengths).toEqual(expectedLengths);
+        },
+      );
+
+      it('should go up to the day folders and into one when restricted', async () => {
+        mockTree();
+        const engine = new HAFoldersEngine(templateManager);
+        const folder = createFolder({
+          ha: {
+            path: [
+              { id: KITCHEN },
+              { parsers: [{ type: 'startdate' }] },
+              { parsers: [{ type: 'thumbnail' }] },
+            ],
+          },
+        });
+
+        const upQuery = engine.getUpQuery(createDefaultQuery(engine, folder));
+        assert(upQuery);
+        const days = await engine.expandFolder(createHASS(), upQuery);
+        const day = days?.find((item) => item.getTitle() === '2026-08-28');
+        assert(day && ViewItemClassifier.isFolder(day));
+
+        expect(engine.getUpQuery(engine.getDownQuery(day))).toEqual(upQuery);
       });
 
       it('should return to the configured folder after navigating into it', () => {

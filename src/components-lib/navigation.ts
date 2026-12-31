@@ -1,6 +1,7 @@
 import type { FoldersManager } from '../card-controller/folders/manager';
 import type { FolderQuery } from '../card-controller/folders/types';
 import type { ViewManagerEpoch, ViewModifier } from '../card-controller/view/types';
+import { folderNavigationSchema } from '../config/schema/folders';
 import { localize } from '../localize/localize';
 import { ViewFolder, type ViewMedia } from '../view/item';
 import { createLastSpan, type UnifiedQuery } from '../view/unified-query';
@@ -30,10 +31,22 @@ const getSingleFolderQuery = (query?: UnifiedQuery | null): FolderQuery | null =
 };
 
 const getUpQuery = (options: FolderLocationParameters): FolderQuery | null => {
-  const folderQuery = getSingleFolderQuery(
-    options.viewManagerEpoch.manager.getView()?.query,
-  );
-  return folderQuery ? options.foldersManager.getUpQuery(folderQuery) : null;
+  const query = options.viewManagerEpoch.manager.getView()?.query;
+  const folderQuery = getSingleFolderQuery(query);
+  if (!folderQuery) {
+    return null;
+  }
+
+  // Going up shows the folder alone. Restricted navigation does not offer that
+  // where camera media is listed too, as it would drop that media.
+  if (
+    folderQuery.folder.navigation !== folderNavigationSchema.enum.unrestricted &&
+    query?.getMediaQueries().length
+  ) {
+    return null;
+  }
+
+  return options.foldersManager.getUpQuery(folderQuery);
 };
 
 const setFolderView = (

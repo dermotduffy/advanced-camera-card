@@ -1478,11 +1478,19 @@ describe('AdvancedCameraCardGallery with a folder', () => {
       };
     };
 
+    // Media only: in a folder with levels, "Up" is a thumbnail too.
     const getThumbnailIDs = (card: MountedCard): (string | null)[] =>
       deepQueryAll<AdvancedCameraCardThumbnail>(
         card.card,
-        'advanced-camera-card-thumbnail',
+        'advanced-camera-card-thumbnail:not([slot="up"])',
       ).map((thumbnail) => thumbnail.item?.getID() ?? null);
+
+    const waitForMedia = async (card: MountedCard, count: number): Promise<void> => {
+      await card.waitForRender(
+        () => (getThumbnailIDs(card).length === count ? true : null),
+        `${count} media thumbnail(s)`,
+      );
+    };
 
     // The day folders browsed by the card after the first `since` commands.
     const getBrowsedDayFolderIDs = (hass: FakeHASS, since = 0, days = DAYS): string[] =>
@@ -1498,10 +1506,10 @@ describe('AdvancedCameraCardGallery with a folder', () => {
 
     const scrollThroughAll = async (card: MountedCard, total: number): Promise<void> => {
       for (let shown = CHUNK_SIZE; shown < total; shown += CHUNK_SIZE) {
-        await waitForThumbnails(card, shown);
+        await waitForMedia(card, shown);
         scrollToBottom(card);
       }
-      await waitForThumbnails(card, total);
+      await waitForMedia(card, total);
     };
 
     afterEach(() => {
@@ -1517,7 +1525,7 @@ describe('AdvancedCameraCardGallery with a folder', () => {
       });
 
       // Each day folder holds 30 clips, so the first chunk (50) needs two.
-      await waitForThumbnails(card, CHUNK_SIZE);
+      await waitForMedia(card, CHUNK_SIZE);
       expect(getBrowsedDayFolderIDs(hass)).toEqual(DAYS.slice(0, 2).map(getDayFolderID));
 
       // With the cache expired, the card browses the second day again for the
@@ -1526,7 +1534,7 @@ describe('AdvancedCameraCardGallery with a folder', () => {
 
       const firstPageCommandCount = hass.getCommandLog().length;
       scrollToBottom(card);
-      await waitForThumbnails(card, CHUNK_SIZE * 2);
+      await waitForMedia(card, CHUNK_SIZE * 2);
 
       expect(getBrowsedDayFolderIDs(hass, firstPageCommandCount)).toEqual(
         DAYS.slice(1, 4).map(getDayFolderID),
@@ -1536,9 +1544,10 @@ describe('AdvancedCameraCardGallery with a folder', () => {
     it('should show the newest day folders before older clips in a folder without a date', async () => {
       const { card } = await mountDayFolderCard();
 
-      await waitForThumbnails(card, CHUNK_SIZE);
+      await waitForMedia(card, CHUNK_SIZE);
 
       expect(getThumbnailIDs(card)).toEqual(ALL_IDS.slice(0, CHUNK_SIZE));
+      expect(getUpThumbnails(card.card)).toHaveLength(1);
     });
 
     it('should show every item in order, with items without a date sorted last', async () => {
@@ -1551,7 +1560,7 @@ describe('AdvancedCameraCardGallery with a folder', () => {
 
     it('should load newer clips from only the newest day folders when scrolled up', async () => {
       const { card, hass } = await mountDayFolderCard();
-      await waitForThumbnails(card, CHUNK_SIZE);
+      await waitForMedia(card, CHUNK_SIZE);
 
       // Today's folder appears after the card has loaded.
       const today = startOfDay(new Date());
@@ -1559,7 +1568,7 @@ describe('AdvancedCameraCardGallery with a folder', () => {
       registerDayFolderTree(hass, days);
       const firstPageCommandCount = hass.getCommandLog().length;
       scrollUpFromTop(card);
-      await waitForThumbnails(card, CHUNK_SIZE + CLIPS_PER_DAY);
+      await waitForMedia(card, CHUNK_SIZE + CLIPS_PER_DAY);
 
       expect(getThumbnailIDs(card).slice(0, CLIPS_PER_DAY)).toEqual(
         getDayClipIDs(today),
@@ -1604,6 +1613,7 @@ describe('AdvancedCameraCardGallery with a folder', () => {
       await scrollThroughAll(card, total);
 
       expect(new Set(getThumbnailIDs(card)).size).toBe(total);
+      expect(getUpThumbnails(card.card)).toHaveLength(0);
     });
 
     it('should page through a large folder without dates', async () => {
