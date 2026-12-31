@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { Capabilities } from '../../../src/camera-manager/capabilities';
 import { PTZController } from '../../../src/components-lib/ptz/ptz-controller';
@@ -13,6 +13,7 @@ import {
   createCapabilities,
   createStore,
 } from '../../camera-manager/test-utils';
+import { stubMatchMedia } from '../../test-utils';
 
 const createConfig = (config?: Partial<PTZControlsConfig>): PTZControlsConfig => {
   return ptzControlsConfigSchema.parse({
@@ -24,6 +25,10 @@ const createConfig = (config?: Partial<PTZControlsConfig>): PTZControlsConfig =>
 describe('PTZController', () => {
   beforeEach(() => {
     vi.resetAllMocks();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it('should be creatable', () => {
@@ -144,6 +149,14 @@ describe('PTZController', () => {
       controller.setConfig(createConfig({ mode: 'auto' }));
       controller.setCamera(cameraManager, 'camera.office');
       expect(controller.shouldDisplay()).toBeTruthy();
+    });
+
+    it('without a pointing device', () => {
+      stubMatchMedia().mockReturnValue(<MediaQueryList>{ matches: true });
+      const controller = new PTZController(document.createElement('div'));
+      controller.setConfig(createConfig({ mode: 'on' }));
+      controller.setForceVisibility(true);
+      expect(controller.shouldDisplay()).toBeFalsy();
     });
   });
 

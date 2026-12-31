@@ -17,6 +17,7 @@ import {
   getDistance,
   getErrorDescription,
   getUnanimousValue,
+  hasPointerDevice,
   ignoreFunctionIdentity,
   isHoverableDevice,
   isHTMLElement,
@@ -213,6 +214,25 @@ describe('isHoverableDevice', () => {
   it('should return not hoverable', () => {
     stubMatchMedia().mockReturnValue(<MediaQueryList>{ matches: false });
     expect(isHoverableDevice()).toBeFalsy();
+  });
+});
+
+// @vitest-environment jsdom
+describe('hasPointerDevice', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('should return true when there is a pointing device', () => {
+    stubMatchMedia().mockReturnValue(<MediaQueryList>{ matches: false });
+    expect(hasPointerDevice()).toBeTruthy();
+  });
+  it('should return false when there is no pointing device', () => {
+    stubMatchMedia().mockReturnValue(<MediaQueryList>{ matches: true });
+    expect(hasPointerDevice()).toBeFalsy();
+  });
+  it('should return true when matchMedia is unavailable', () => {
+    expect(hasPointerDevice()).toBeTruthy();
   });
 });
 

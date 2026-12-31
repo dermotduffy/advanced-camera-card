@@ -13,6 +13,7 @@ import {
   createPTZMultiAction,
   getActionConfigGivenAction,
 } from '../../utils/action.js';
+import { hasPointerDevice } from '../../utils/basic.js';
 import type { PTZControllerActions } from './types';
 
 export class PTZController {
@@ -92,6 +93,9 @@ export class PTZController {
   }
 
   public shouldDisplay(): boolean {
+    if (!hasPointerDevice()) {
+      return false;
+    }
     return this._forceVisibility !== undefined
       ? this._forceVisibility
       : this._config?.mode === 'auto'

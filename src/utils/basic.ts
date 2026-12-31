@@ -172,6 +172,14 @@ export const isHoverableDevice = (): boolean =>
   window.matchMedia('(hover: hover) and (pointer: fine)').matches;
 
 /**
+ * Determine if the device has any pointing device (mouse, touch, pen, etc.).
+ * @returns `true` if the device has a pointing device, `false` otherwise.
+ */
+export const hasPointerDevice = (): boolean =>
+  typeof globalThis.matchMedia !== 'function' ||
+  !globalThis.matchMedia('(any-pointer: none)').matches;
+
+/**
  * Run a function in idle periods. If idle callbacks are not supported (e.g.
  * Safari) the callback is run immediately.
  * @param func The function to call.
