@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { KeyedSubscriptionManager } from '../../../src/utils/concurrency/keyed-subscription-manager';
-import { createPromiseWithResolvers } from '../test-utils';
+import { createPromiseWithResolvers } from '../../test-utils';
 
 interface TestRequest {
   key: string;

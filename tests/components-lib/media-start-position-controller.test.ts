@@ -5,7 +5,7 @@ import { mock } from 'vitest-mock-extended';
 import type { ViewItemManager } from '../../src/card-controller/view/item-manager';
 import { MediaStartPositionController } from '../../src/components-lib/media-start-position-controller';
 import type { View } from '../../src/view/view';
-import { createPromiseWithResolvers } from '../utils/test-utils';
+import { createPromiseWithResolvers } from '../test-utils';
 import { createView, TestViewMedia } from '../view/test-utils';
 
 const START = new Date('2024-01-01T10:00:00');

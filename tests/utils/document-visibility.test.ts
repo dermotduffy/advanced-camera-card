@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { DocumentVisibility } from '../../src/utils/document-visibility';
-import { setVisibilityState, setVisibilityStateAndDispatch } from '../test-utils';
-import { createPromiseWithResolvers } from './test-utils';
+import {
+  createPromiseWithResolvers,
+  setVisibilityState,
+  setVisibilityStateAndDispatch,
+} from '../test-utils';
 
 const subscribe = (
   visibility: DocumentVisibility,

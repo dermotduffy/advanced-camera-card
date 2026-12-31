@@ -11,7 +11,7 @@ import {
   createGenericCameraHASS,
   flushPromises,
 } from '../../../browser/test-utils';
-import { createPromiseWithResolvers } from '../../../utils/test-utils';
+import { createPromiseWithResolvers } from '../../../test-utils';
 
 const PLAYER_SELECTOR = 'advanced-camera-card-live-go2rtc-player';
 

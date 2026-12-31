@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { Initializer } from '../../src/utils/initializer/initializer';
-import { createPromiseWithResolvers } from './test-utils';
+import { createPromiseWithResolvers } from '../test-utils';
 
 describe('Initializer', () => {
   it('should initialize with initializer', async () => {

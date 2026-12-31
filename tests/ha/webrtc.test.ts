@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getICEServers } from '../../src/ha/webrtc';
-import { createHASS, flushPromises } from '../test-utils';
-import { createPromiseWithResolvers } from '../utils/test-utils';
+import { createHASS, createPromiseWithResolvers, flushPromises } from '../test-utils';
 
 const HA_DEFAULT_ICE_SERVERS = [
   { urls: ['stun:stun.home-assistant.io:3478', 'stun:stun.home-assistant.io:80'] },

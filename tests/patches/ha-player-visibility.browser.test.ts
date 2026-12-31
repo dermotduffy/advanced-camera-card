@@ -6,11 +6,11 @@ import '../../src/patches/ha-web-rtc-player';
 import { sharedDocumentVisibility } from '../../src/utils/document-visibility';
 import { setHAPlayerVisibilityHandler } from '../browser/ha-element-stubs';
 import { waitThenMountElement } from '../browser/test-utils';
-import { setVisibilityStateAndDispatch } from '../test-utils';
 import {
   createPromiseWithResolvers,
+  setVisibilityStateAndDispatch,
   type PromiseWithResolvers,
-} from '../utils/test-utils';
+} from '../test-utils';
 
 type PlayerTag =
   | 'advanced-camera-card-ha-hls-player'

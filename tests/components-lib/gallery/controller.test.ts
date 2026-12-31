@@ -22,11 +22,11 @@ import type { View } from '../../../src/view/view';
 import {
   callResizeHandler,
   createLitElement,
+  createPromiseWithResolvers,
   flushPromises,
   ResizeObserverMock,
   stubMatchMedia,
 } from '../../test-utils';
-import { createPromiseWithResolvers } from '../../utils/test-utils';
 import { createQuerySpan, createView, TestViewMedia } from '../../view/test-utils';
 
 // @vitest-environment jsdom

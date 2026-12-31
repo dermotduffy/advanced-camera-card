@@ -12,8 +12,11 @@ import type {
 } from '../../src/camera-manager/frigate/types';
 import type { PartialAdvancedCameraCardConfig } from '../../src/config/types';
 import type { ResolvedMedia } from '../../src/ha/types';
-import { createFrigateEvent, createFrigateReview } from '../test-utils';
-import { createPromiseWithResolvers } from '../utils/test-utils';
+import {
+  createFrigateEvent,
+  createFrigateReview,
+  createPromiseWithResolvers,
+} from '../test-utils';
 import type { FakeHASS, WSCommandHandler } from './fake-hass';
 import {
   CLIP_FIXTURE_FILENAME,
