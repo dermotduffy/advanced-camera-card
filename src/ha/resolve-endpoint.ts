@@ -38,7 +38,7 @@ export const resolveEndpointURL = async (
     try {
       proxied = await createProxiedEndpointIfNecessary(
         hass,
-        { endpoint: absolute.endpoint, sign: false },
+        absolute,
         options.proxyConfig,
         {
           ttl: PROXY_URL_SIGN_EXPIRY_SECONDS,

@@ -58,7 +58,7 @@ describe('SignedURLController', () => {
 
     const controller = new SignedURLController(host, () => ({
       hass,
-      endpoint: createEndpoint('http://test-url.com'),
+      endpoint: createEndpoint('http://test-url.com', false),
       proxyConfig,
     }));
 
