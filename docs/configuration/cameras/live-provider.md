@@ -35,6 +35,9 @@ cameras:
 | `url`                            | Determined by camera engine (e.g. the `frigate` engine will automatically generate a URL for the go2rtc backend that runs in the Frigate container). | The root `go2rtc` URL the card should stream the video from. This is only needed for non-Frigate usecases, or advanced Frigate usecases. Example: `http://my-custom-go2rtc:1984`                |
 
 > [!NOTE]
+> If go2rtc authentication is enabled (`api.username`/`api.password`), credentials can be included in `url`, e.g. `http://user:pass@my-custom-go2rtc:1984`. The card uses them as HTTP Basic authentication for the go2rtc metadata fetch.
+
+> [!NOTE]
 > If `url` is manually set and `proxy.live` is set to `auto` on the camera (the default), the video stream will automatically be proxied via the Home Assistant process if the [hass-web-proxy-integration](https://github.com/dermotduffy/hass-web-proxy-integration) is detected. See [proxying](./README.md?id=proxy).
 
 > [!NOTE]
