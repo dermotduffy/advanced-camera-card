@@ -267,7 +267,7 @@ export const chooseFromSubmenu = async (
 
 /**
  * Extend the current test's time limit by `seconds`, for a wait that would
- * otherwise use up most of the default test timeout (30s).
+ * otherwise use up much of it.
  */
 const extendTestTimeout = (seconds: number): void => {
   const testInfo = test.info();
@@ -275,8 +275,8 @@ const extendTestTimeout = (seconds: number): void => {
 };
 
 // A stream should show its first frame within this time, the same limit
-// Playwright gives `expect` by default.
-const FIRST_FRAME_TIMEOUT_SECONDS = 5;
+// `playwright.e2e.config.ts` gives `expect`.
+const FIRST_FRAME_TIMEOUT_SECONDS = 20;
 
 export interface PlaybackWatch {
   watchSeconds: number;

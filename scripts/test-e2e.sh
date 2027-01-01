@@ -23,6 +23,16 @@ readonly COMPOSE=(
   docker compose --file tests/e2e/compose.yml --project-name "$PROJECT"
 )
 
+# Runs a command up to 3 times, e.g. when an image registry fails a request.
+retry() {
+  local DELAY
+  for DELAY in 5 10 0; do
+    "$@" && return 0
+    sleep "$DELAY"
+  done
+  return 1
+}
+
 run() {
   if [[ ! -f dist/advanced-camera-card.js ]]; then
     echo "No build to test. Run 'yarn start' or 'yarn run build' first." >&2
@@ -34,7 +44,7 @@ run() {
   local IMAGES
   mapfile -t IMAGES < <("${COMPOSE[@]}" config --images)
   if ! docker image inspect "${IMAGES[@]}" >/dev/null 2>&1; then
-    "${COMPOSE[@]}" pull --policy missing --ignore-buildable
+    retry "${COMPOSE[@]}" pull --policy missing --ignore-buildable
     "${COMPOSE[@]}" build
   fi
 
@@ -49,6 +59,11 @@ run() {
   "${COMPOSE[@]}" --progress quiet run --rm --user "$(id -u):$(id -g)" runner \
     node_modules/.bin/playwright test --config playwright.e2e.config.ts "$@" ||
     STATUS=$?
+
+  # Print *why* a setup container failed.
+  if ((STATUS != 0)); then
+    "${COMPOSE[@]}" logs frigate-integration setup
+  fi
 
   generate_report
   return "$STATUS"

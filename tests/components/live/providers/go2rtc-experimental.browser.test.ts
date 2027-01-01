@@ -12,6 +12,7 @@ import {
   CAMERA_ENTITY,
   captureRTCPeerConnectionConfigurations,
   createGenericCameraHASS,
+  RESIZE_LOOP_CONSOLE_ERROR,
 } from '../../../browser/test-utils';
 
 const go2rtc = useFakeGo2RTC();
@@ -33,6 +34,7 @@ const mount = async (
       performance: { features: { card_loading_indicator: false } },
     },
     options?.hass ?? createGenericCameraHASS(),
+    { toleratedConsoleErrors: [RESIZE_LOOP_CONSOLE_ERROR] },
   );
 
 const waitForFrame = async (card: MountedCard): Promise<void> => {

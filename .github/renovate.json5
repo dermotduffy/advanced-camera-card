@@ -6,6 +6,16 @@
   // integration: npm dependencies are updated by hand.
   enabledManagers: ['custom.regex', 'docker-compose', 'github-actions'],
 
+  packageRules: [
+    {
+      // Update this image by hand, together with the `playwright` npm package:
+      // the tests fail unless both are the same version, and Renovate does not
+      // update npm packages (see above).
+      matchPackageNames: ['mcr.microsoft.com/playwright'],
+      enabled: false,
+    },
+  ],
+
   customManagers: [
     {
       // Custom matcher for the Frigate *integration*'s release tags.

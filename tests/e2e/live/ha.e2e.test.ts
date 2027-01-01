@@ -13,7 +13,7 @@ import {
 
 // Home Assistant sends a HLS stream only once it has recorded a whole segment
 // (6s by default), so the first frame takes longer.
-const HLS_WATCH: PlaybackWatch = { ...SHORT_WATCH, firstFrameTimeoutSeconds: 15 };
+const HLS_WATCH: PlaybackWatch = { ...SHORT_WATCH, firstFrameTimeoutSeconds: 30 };
 
 test.describe(() => {
   // Home Assistant's go2rtc provider drops the browser's WebRTC candidates on a

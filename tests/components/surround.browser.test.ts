@@ -44,8 +44,12 @@ describe('AdvancedCameraCardSurround', () => {
       },
     );
     await waitForThumbnailIDs(card, ['event']);
+    await card.events.waitForFirst('advanced-camera-card:media:loaded');
 
     await reconnectCard(card);
+
+    // Wait for the live picture to load again, which pushes the thumbnails down.
+    await card.events.waitForCount('advanced-camera-card:media:loaded', 2);
 
     await waitForThumbnailIDs(card, ['event']);
     await clickThumbnail(card, 0);

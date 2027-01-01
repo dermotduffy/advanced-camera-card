@@ -111,16 +111,23 @@ const getAccessToken = async (): Promise<string> => {
 
 /**
  * Complete a flow that has a single form: a config flow, which adds an
- * integration, or an options flow, which sets an integration's options.
+ * integration, or an options flow, which sets an integration's options. Choose
+ * `menuOption` to reach the form of a flow that starts with a menu.
  */
 const completeFlow = async (
   path: string,
   handler: string,
   input: Record<string, unknown>,
   accessToken: string,
+  menuOption?: string,
 ): Promise<unknown> => {
-  const form = await post(path, { handler }, accessToken);
-  const result = await post(`${path}/${getString(form, 'flow_id')}`, input, accessToken);
+  const start = await post(path, { handler }, accessToken);
+  const flowPath = `${path}/${getString(start, 'flow_id')}`;
+  if (menuOption && getString(start, 'type') === 'menu') {
+    await post(flowPath, { next_step_id: menuOption }, accessToken);
+  }
+
+  const result = await post(flowPath, input, accessToken);
   if (getString(result, 'type') !== 'create_entry') {
     throw new Error(`Flow for ${handler} failed: ${JSON.stringify(result)}`);
   }
@@ -134,12 +141,14 @@ const addIntegration = async (
   domain: string,
   input: Record<string, unknown>,
   accessToken: string,
+  menuOption?: string,
 ): Promise<string> => {
   const result = await completeFlow(
     '/api/config/config_entries/flow',
     domain,
     input,
     accessToken,
+    menuOption,
   );
   return getString(isRecord(result) ? result.result : null, 'entry_id');
 };
@@ -282,6 +291,9 @@ const setUp = async (): Promise<void> => {
         other_settings: { set_client_cert: false, set_ca_cert: 'off' },
       },
       accessToken,
+
+      // Home Assistant first shows a menu of ways to connect.
+      'broker',
     );
   }
   if (!hasItem(entries, { domain: 'frigate' })) {
