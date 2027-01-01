@@ -53,6 +53,7 @@ describe('OverridesManager', () => {
     const stateManager = new ConditionStateManager();
     const manager = new OverridesManager(vi.fn());
     manager.set(stateManager, templateManager, config.overrides);
+    manager.subscribe();
 
     expect(manager.getConfig(config).menu?.style).toBe('hidden');
 
@@ -108,6 +109,7 @@ describe('OverridesManager', () => {
     const stateManager = new ConditionStateManager();
     const manager = new OverridesManager(callback);
     manager.set(stateManager, templateManager, config.overrides);
+    manager.subscribe();
 
     expect(manager.getConfig(config).menu?.style).toBe('hidden');
 
@@ -446,6 +448,7 @@ describe('OverridesManager', () => {
     const stateManager = new ConditionStateManager();
     const manager = new OverridesManager(vi.fn());
     manager.set(stateManager, templateManager, config.overrides);
+    manager.subscribe();
 
     expect(manager.getConfig(config).live.controls.thumbnails.mode).toBe('right');
 

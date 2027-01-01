@@ -1,7 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
+import { page } from 'vitest/browser';
 
 import { MountedCardFactory } from '../browser/mounted-card';
 import {
+  CARD_INITIALIZED_MESSAGE,
   createGenericCameraHASS,
   createInitializedAutomation,
   createStillImageCardConfig,
@@ -60,5 +62,39 @@ describe('AdvancedCameraCardElements', () => {
 
     card.setEntityState(MOTION_ENTITY, 'on');
     await card.findControl('Motion');
+  });
+
+  it('should show a conditional menu icon when the screen becomes narrow', async () => {
+    onTestFinished(() => page.viewport(1280, 800));
+    await page.viewport(1280, 800);
+    const card = await MountedCardFactory.createFromSource(
+      createStillImageCardConfig({
+        automations: [createInitializedAutomation()],
+        menu: { style: 'outside' },
+        elements: [
+          {
+            type: 'custom:advanced-camera-card-conditional',
+            conditions: [{ condition: 'screen', media_query: '(max-width: 600px)' }],
+            elements: [
+              {
+                type: 'custom:advanced-camera-card-menu-icon',
+                icon: 'mdi:cellphone',
+                title: 'Narrow',
+              },
+            ],
+          },
+        ],
+      }),
+      createGenericCameraHASS(),
+    );
+
+    // Wait until the card is idle, as initializing and loading media also make
+    // it evaluate its conditional elements.
+    await card.console.waitForMessage(CARD_INITIALIZED_MESSAGE);
+    await card.events.waitForFirst('advanced-camera-card:media:loaded');
+
+    await page.viewport(500, 800);
+
+    await card.findControl('Narrow');
   });
 });

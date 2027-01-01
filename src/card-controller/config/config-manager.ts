@@ -145,6 +145,10 @@ export class ConfigManager {
       this._config.overrides,
     );
 
+    if (this._api.getCardElementManager().isConnected()) {
+      this.subscribeOverrides();
+    }
+
     this._api.getConditionStateManager().setState({
       view: undefined,
       displayMode: undefined,
@@ -167,6 +171,18 @@ export class ConfigManager {
     this._processOverrideConfig();
 
     this._api.getCardElementManager().update();
+  }
+
+  /**
+   * Apply the overrides whose conditions hold now, and keep doing so as their
+   * conditions change, until `unsubscribeOverrides()`.
+   */
+  public subscribeOverrides(): void {
+    this._overridesManager.subscribe();
+  }
+
+  public unsubscribeOverrides(): void {
+    this._overridesManager.unsubscribe();
   }
 
   private _processOverrideConfig(): void {

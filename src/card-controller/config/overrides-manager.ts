@@ -57,6 +57,18 @@ export class OverridesManager {
     });
   }
 
+  /**
+   * Evaluate the conditions of every override now, and again on every change that
+   * may affect them, until `unsubscribe()`.
+   */
+  public subscribe(): void {
+    this._overrides.forEach((manager) => manager.subscribe());
+  }
+
+  public unsubscribe(): void {
+    this._overrides.forEach((manager) => manager.unsubscribe());
+  }
+
   public getConfig(base: AdvancedCameraCardConfig): AdvancedCameraCardConfig {
     let output = copyConfig(base);
     let overridden = false;
