@@ -2,10 +2,11 @@ import { computeDomain } from './compute-domain';
 import { isTriggeredState } from './is-triggered-state';
 import type { HassStateDifference } from './types';
 
-// New state must be a real timestamp: `unavailable` means the entity went
-// offline, `unknown` means it has no recorded fire -- neither is a fresh fire.
-const isUsableNewState = (state: string): boolean =>
-  state !== 'unavailable' && state !== 'unknown';
+// New state must be a real timestamp: `undefined` means the entity is missing
+// (e.g. Home Assistant is still starting up), `unavailable` means the entity went
+// offline, `unknown` means it has no recorded fire -- none is a fresh fire.
+const isUsableNewState = (state: string | undefined): boolean =>
+  state !== undefined && state !== 'unavailable' && state !== 'unknown';
 
 // Old state must be defined and not `unavailable`. `unknown` is allowed -- it
 // means the entity was alive but had never fired, so the new timestamp is a
@@ -32,9 +33,9 @@ export const getTriggerEventType = (
 ): 'new' | 'end' | 'momentary' | null => {
   if (computeDomain(difference.entityID) === 'event') {
     return isUsableOldState(difference.oldState?.state) &&
-      isUsableNewState(difference.newState.state)
+      isUsableNewState(difference.newState?.state)
       ? 'momentary'
       : null;
   }
-  return isTriggeredState(difference.newState.state) ? 'new' : 'end';
+  return isTriggeredState(difference.newState?.state) ? 'new' : 'end';
 };

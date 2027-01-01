@@ -76,8 +76,17 @@ export class TriggersManager {
     );
   }
 
+  /**
+   * Unsubscribe the evaluators, losing their pre-trigger baselines and any `for`
+   * duration that has started.
+   */
+  public unsubscribe(): void {
+    this._subscribed = false;
+    this._triggers.forEach(({ evaluator }) => evaluator.unsubscribe());
+  }
+
   public destroy(): void {
-    this._triggers.forEach(({ evaluator }) => evaluator.destroy());
+    this.unsubscribe();
     this._triggers = [];
     this._listeners = [];
   }

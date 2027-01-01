@@ -1,5 +1,5 @@
 import { add, sub } from 'date-fns';
-import type { LitElement } from 'lit';
+import type { LitElement, ReactiveController } from 'lit';
 import { isEqual, throttle } from 'lodash-es';
 import type { ViewContext } from 'view';
 import {
@@ -13,7 +13,7 @@ import {
   type TimelineWindow,
 } from 'vis-timeline';
 
-import type { CameraManager } from '../../camera-manager/manager';
+import type { CameraManagerEpoch } from '../../camera-manager/lifecycle';
 import type { FoldersManager } from '../../card-controller/folders/manager';
 import type { ViewItemManager } from '../../card-controller/view/item-manager';
 import { MergeContextViewModifier } from '../../card-controller/view/modifiers/merge-context';
@@ -40,13 +40,14 @@ import { rangesOverlap } from '../../utils/date/range';
 import { findBestMediaTimeIndex } from '../../utils/find-best-media-time-index';
 import { fireAdvancedCameraCardEvent } from '../../utils/fire-advanced-camera-card-event';
 import { ViewItemClassifier } from '../../view/item-classifier';
-import { QueryResults } from '../../view/query-results';
+import type { QueryResults } from '../../view/query-results';
 import {
   getTimelinePrefetchWindow,
   getTimelineQueryRange,
 } from '../../view/timeline-window';
 import type { UnifiedQuery } from '../../view/unified-query';
 import { UnifiedQueryTransformer } from '../../view/unified-query-transformer';
+import type { View } from '../../view/view';
 import { setThumbnailDimensionsStyle } from '../thumbnail/dimensions';
 import { resolveThumbnailStyle } from '../thumbnail/resolve-style';
 import {
@@ -61,9 +62,9 @@ import type {
   TimelineRangeChange,
 } from './types';
 
-interface TimelineControllerOptions {
+export interface TimelineControllerOptions {
   hass?: HomeAssistant;
-  cameraManager?: CameraManager;
+  cameraManagerEpoch?: CameraManagerEpoch;
   conditionStateManager?: ConditionStateManagerReadonlyInterface;
   foldersManager?: FoldersManager;
   viewItemManager?: ViewItemManager;
@@ -117,7 +118,7 @@ const TIMELINE_FORMAT: TimelineFormatOption = {
   majorLabels: (date, scale) => formatMajorLabel(new Date(date.valueOf()), scale),
 };
 
-export class TimelineController {
+export class TimelineController implements ReactiveController {
   private _host: LitElement;
   private _timelineElement: HTMLElement | null = null;
 
@@ -126,11 +127,15 @@ export class TimelineController {
 
   private _hass: HomeAssistant | null = null;
 
-  private _cameraManager: CameraManager | null = null;
+  private _cameraManagerEpoch: CameraManagerEpoch | null = null;
   private _foldersManager: FoldersManager | null = null;
 
   private _viewItemManager: ViewItemManager | null = null;
   private _viewManagerEpoch: ViewManagerEpoch | null = null;
+
+  // The view the timeline last applied, so that it moves to the view's window
+  // or selection only when it changes.
+  private _appliedView: Readonly<View> | null = null;
   private _timelineConfig: TimelineCoreComponentConfig | null = null;
 
   private _mini = false;
@@ -158,6 +163,18 @@ export class TimelineController {
 
   constructor(host: LitElement) {
     this._host = host;
+    host.addController(this);
+  }
+
+  public hostConnected(): void {
+    // Update to recreate timeline.
+    this._host.requestUpdate();
+  }
+
+  public hostDisconnected(): void {
+    // Avoid unintentional updates of the view when disconnected.
+    this.destroyTimeline();
+    this._viewManagerEpoch = null;
   }
 
   public setHass(hass: HomeAssistant | null): void {
@@ -167,8 +184,10 @@ export class TimelineController {
   public destroyTimeline(): void {
     this._timeline?.destroy();
     this._timeline = null;
+    this._timelineElement = null;
     this._targetBarVisible = false;
     this._pointerHeld = null;
+    this._appliedView = null;
   }
 
   /**
@@ -183,40 +202,38 @@ export class TimelineController {
     return UnifiedQueryTransformer.stripTimeRangeAndSpan(query);
   }
 
-  private _hasSameShape(a?: UnifiedQuery | null, b?: UnifiedQuery | null): boolean {
-    if (!a && !b) {
-      return true;
-    }
-    if (!a || !b) {
-      return false;
-    }
-    return a.isEqual(b);
-  }
-
   public setOptions(options: TimelineControllerOptions): void {
-    // Extract the shape (query without time ranges) for comparison.
     const newShape = options.query ? this._getQueryShape(options.query) : null;
+    const showedGroups = this._shouldShowGroups();
 
-    // Rebuild source if config, dependencies, or shape changed.
-    const needsRebuild =
-      !this._source ||
-      this._cameraManager !== (options.cameraManager ?? null) ||
-      this._foldersManager !== (options.foldersManager ?? null) ||
-      !isEqual(this._timelineConfig, options.timelineConfig ?? null) ||
-      !this._hasSameShape(this._source?.shape, newShape);
-
-    if (needsRebuild) {
+    // Keep the source, and the items it holds, when its config and dependencies
+    // are unchanged and it can take the new shape (e.g. a new camera became
+    // ready).
+    if (
+      this._cameraManagerEpoch?.manager === options.cameraManagerEpoch?.manager &&
+      this._foldersManager === (options.foldersManager ?? null) &&
+      isEqual(this._timelineConfig, options.timelineConfig ?? null) &&
+      newShape &&
+      this._source?.extendShape(newShape)
+    ) {
+      if (this._shouldShowGroups() !== showedGroups) {
+        // The controller creates a mini timeline with a single row without
+        // groups, so give it the source's groups once the source has more than
+        // one.
+        this._timeline?.setGroups(this._source.groups);
+      }
+    } else {
       this.destroyTimeline();
 
       if (
         newShape &&
-        options.cameraManager &&
+        options.cameraManagerEpoch &&
         options.foldersManager &&
         options.conditionStateManager &&
         options.timelineConfig
       ) {
         this._source = new TimelineDataSource(
-          options.cameraManager,
+          options.cameraManagerEpoch.manager,
           options.foldersManager,
           options.conditionStateManager,
           newShape,
@@ -240,7 +257,7 @@ export class TimelineController {
     }
 
     this._thumbnailConfig = options?.thumbnailConfig ?? null;
-    this._cameraManager = options?.cameraManager ?? null;
+    this._cameraManagerEpoch = options?.cameraManagerEpoch ?? null;
     this._foldersManager = options?.foldersManager ?? null;
     this._viewItemManager = options?.viewItemManager ?? null;
     this._timelineConfig = options?.timelineConfig ?? null;
@@ -263,7 +280,7 @@ export class TimelineController {
     const media = this._source?.dataset.get(itemID)?.media;
 
     request.detail.hass = this._hass ?? undefined;
-    request.detail.cameraManager = this._cameraManager ?? undefined;
+    request.detail.cameraManagerEpoch = this._cameraManagerEpoch ?? undefined;
     request.detail.viewItemManager = this._viewItemManager ?? undefined;
     request.detail.media = media;
     request.detail.viewManagerEpoch = this._viewManagerEpoch ?? undefined;
@@ -296,26 +313,27 @@ export class TimelineController {
     return this._mini;
   }
 
-  public setTimelineElement(element?: HTMLElement): boolean {
+  /**
+   * Create the timeline in an element if it wasn't already created, on the time
+   * window the view requests. Returns `true` if the timeline was created.
+   */
+  public createTimelineIfNecessary(element: HTMLElement, view: Readonly<View>): boolean {
     if (
       !this._source ||
       !this._timelineConfig ||
-      (this._timeline && this._timelineElement === (element ?? null))
+      (this._timeline && this._timelineElement === element)
     ) {
       return false;
     }
 
     this.destroyTimeline();
-    this._timelineElement = element ?? null;
 
-    if (!this._timelineElement) {
-      return false;
-    }
-
-    const options = this._getOptions();
+    const options = this._getOptions(view);
     if (!options) {
       return false;
     }
+
+    this._timelineElement = element;
 
     if (this._shouldShowGroups()) {
       this._timeline = new Timeline(
@@ -449,7 +467,7 @@ export class TimelineController {
       !this._timeline ||
       !view ||
       !this._hass ||
-      !this._cameraManager ||
+      !this._cameraManagerEpoch ||
       panMode === 'pan'
     ) {
       return;
@@ -613,8 +631,11 @@ export class TimelineController {
         // - If a folder media was loaded into the timeline from a prior folder
         //   query other than the one stored in the view (e.g. user navigated to
         //   a different folder in the thumbnails carousel).
-        const queryResults = this._buildQueryResultsFromExistingItem(item);
-        if (item && item.query && queryResults) {
+        const queryResults = item.queryResults
+          ?.clone()
+          .resetSelectedResult()
+          .selectResultIfFound((media) => media.getID() === item.id);
+        if (item.query && queryResults?.hasSelectedResult()) {
           this._viewManagerEpoch?.manager.setViewByParameters({
             params: {
               view: 'media',
@@ -644,25 +665,6 @@ export class TimelineController {
     this._ignoreClick = false;
   }
 
-  private _buildQueryResultsFromExistingItem(
-    item: AdvancedCameraCardTimelineItem,
-  ): QueryResults | null {
-    const query = item.query;
-    if (!query || !this._source) {
-      return null;
-    }
-    const media = this._source.dataset
-      .get({
-        filter: (timelineItem) => !!timelineItem.query && query === timelineItem.query,
-      })
-      .map((timelineItem) => timelineItem.media)
-      .filter(isTruthy);
-    const selectedIndex = media.findIndex((m) => m.getID() === item.id);
-    return selectedIndex >= 0
-      ? new QueryResults({ results: media, selectedIndex })
-      : null;
-  }
-
   /**
    * Apply a cache-friendly prefetch window to all media queries.
    */
@@ -670,7 +672,20 @@ export class TimelineController {
     query: UnifiedQuery,
     window: TimelineWindow,
   ): UnifiedQuery {
-    return UnifiedQueryTransformer.rebuildQuery(query, getTimelineQueryRange(window));
+    const windowedQuery = UnifiedQueryTransformer.rebuildQuery(
+      query,
+      getTimelineQueryRange(window),
+    );
+
+    if (this._mini) {
+      return windowedQuery;
+    }
+
+    // Moving the window changes only the time range, not which media the query
+    // asks for, so the card may still rebuild the query to include cameras
+    // added later (e.g. slow-to-initialize cameras) -- as such, persist the
+    // 'defaultFor'.
+    return windowedQuery.clone({ defaultFor: query.getDefaultFor() });
   }
 
   private _timelineRangeChangedHandler = async (properties: {
@@ -695,12 +710,20 @@ export class TimelineController {
 
     await this._source?.refresh(getTimelinePrefetchWindow(properties));
 
-    if (!view.query) {
+    // Apply the window to the view showing now, which may have changed during
+    // the refresh (the controller has no view once the host disconnects).
+    const currentView = this._viewManagerEpoch?.manager.getView();
+    if (!currentView?.query) {
       return;
     }
-    const query = this._applyWindowToQuery(view.query, properties);
+    const query = this._applyWindowToQuery(currentView.query, properties);
 
     if (this._alreadyHasAcceptableMediaQuery(query)) {
+      const manager = this._viewManagerEpoch?.manager;
+
+      if (properties.byUser && manager?.getView()?.context?.timeline?.window) {
+        manager.setViewWithMergedContext(this._getTimelineContext());
+      }
       return;
     }
 
@@ -740,21 +763,19 @@ export class TimelineController {
     );
   }
 
-  private async _updateTimelineFromView(): Promise<void> {
-    const view = this._viewManagerEpoch?.manager.getView();
-    if (!view || !this._timelineConfig || !this._source || !this._timeline) {
-      return;
-    }
-
-    const timelineWindow = this._timeline.getWindow();
-
-    // Calculate the timeline window to show. If there is a window set in the
-    // view context, always honor that. Otherwise, if there's a selected media
-    // item that is already within the current window (even if it's not
-    // perfectly positioned) -- leave it as is. Otherwise, change the window to
-    // perfectly center on the media.
-
-    let desiredWindow = timelineWindow;
+  /**
+   * Get the window that the timeline should show for a view:
+   * - The window in the view context, if it changed since the timeline last
+   *   applied a view.
+   * - If the view context has no window, one around the selected media, if the
+   *   selection changed to media outside the current window.
+   * - Otherwise the current window, so that the timeline stays where the user
+   *   moved it.
+   */
+  private _getDesiredWindow(
+    view: Readonly<View>,
+    currentWindow: TimelineWindow,
+  ): TimelineWindow {
     const item = view.queryResults?.getSelectedResult();
     const media = item && ViewItemClassifier.isMedia(item) ? item : null;
     const mediaStartTime = media?.getStartTime() ?? null;
@@ -768,19 +789,38 @@ export class TimelineController {
           { start: mediaStartTime, end: mediaEndTime ?? mediaStartTime }
         : null;
     const context = view.context?.timeline;
+    const appliedView = this._appliedView;
 
     if (context && context.window) {
-      desiredWindow = context.window;
-    } else if (mediaWindow && !rangesOverlap(mediaWindow, timelineWindow)) {
+      if (!isEqual(context.window, appliedView?.context?.timeline?.window)) {
+        return context.window;
+      }
+    } else if (
+      item?.getID() !== appliedView?.queryResults?.getSelectedResult()?.getID() &&
+      mediaWindow &&
+      !rangesOverlap(mediaWindow, currentWindow)
+    ) {
       const perfectMediaWindow = this._getPerfectWindowFromMediaStartAndEndTime(
         mediaIsEvent,
         mediaStartTime,
         mediaEndTime,
       );
       if (perfectMediaWindow) {
-        desiredWindow = perfectMediaWindow;
+        return perfectMediaWindow;
       }
     }
+
+    return currentWindow;
+  }
+
+  private async _updateTimelineFromView(): Promise<void> {
+    const view = this._viewManagerEpoch?.manager.getView();
+    if (!view || !this._timelineConfig || !this._source || !this._timeline) {
+      return;
+    }
+
+    const timelineWindow = this._timeline.getWindow();
+    const desiredWindow = this._getDesiredWindow(view, timelineWindow);
     const prefetchedWindow = getTimelinePrefetchWindow(desiredWindow);
 
     if (!this._pointerHeld && view.query) {
@@ -789,8 +829,21 @@ export class TimelineController {
       // (via fetchIfNecessary) may update the timeline contents which causes
       // the visjs timeline to stop dragging/panning operations which is very
       // disruptive to the user.
-      await this._source?.refresh(prefetchedWindow);
-      this._source.addMediaToDataset(view.query, view.queryResults?.getResults());
+
+      // Add the view's media before the refresh, so that the timeline shows it
+      // immediately to avoid a "blanking delay" (e.g. when the user opens media
+      // from a gallery, the media viewer's new mini timeline would otherwise be
+      // blank until the refresh finishes). Add it again afterwards, since the
+      // refresh may update the data.
+      this._source.addMediaToDataset(view.query, view.queryResults);
+      const viewManagerEpoch = this._viewManagerEpoch;
+      await this._source.refresh(prefetchedWindow);
+
+      // Drop the result if the view changed or the host disconnected.
+      if (this._viewManagerEpoch !== viewManagerEpoch) {
+        return;
+      }
+      this._source.addMediaToDataset(view.query, view.queryResults);
     }
 
     const currentSelection = this._timeline.getSelection();
@@ -826,6 +879,8 @@ export class TimelineController {
     if (!this._pointerHeld && !isEqual(desiredWindow, timelineWindow)) {
       this._timeline.setWindow(desiredWindow.start, desiredWindow.end);
     }
+
+    this._appliedView = view;
 
     // Only generate thumbnails if the existing query is not an acceptable
     // match, to avoid getting stuck in a loop (the subsequent fetches will not
@@ -978,12 +1033,12 @@ export class TimelineController {
     );
   }
 
-  private _getOptions(): TimelineOptions | null {
+  private _getOptions(view: Readonly<View>): TimelineOptions | null {
     if (!this._timelineConfig) {
       return null;
     }
 
-    const defaultWindow = this._getDefaultStartEnd();
+    const initialWindow = this._getDesiredWindow(view, this._getDefaultStartEnd());
     const stack = this._timelineConfig.style === 'stack';
     // Configuration for the Timeline, see:
     // https://visjs.github.io/vis-timeline/docs/timeline/#Configuration_Options
@@ -1020,8 +1075,11 @@ export class TimelineController {
       },
       selectable: true,
       stack: stack,
-      start: defaultWindow.start,
-      end: defaultWindow.end,
+
+      // vis-timeline moves back to this window on its first draw, so it must
+      // already be the one that the view requests.
+      start: initialWindow.start,
+      end: initialWindow.end,
       groupHeightMode: 'auto',
       tooltip: {
         followMouse: true,

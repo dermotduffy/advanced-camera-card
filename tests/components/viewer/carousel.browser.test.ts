@@ -1,28 +1,49 @@
-import { afterEach, assert, describe, expect, it, vi } from 'vitest';
+import { afterEach, assert, describe, expect, it, onTestFinished, vi } from 'vitest';
 
+import { dispatchActionExecutionRequest } from '../../../src/card-controller/actions/utils/execution-request';
 import { MEDIA_LOADING_TIMEOUT_SECONDS } from '../../../src/components-lib/media-load-watchdog-controller';
 import type { PartialAdvancedCameraCardConfig } from '../../../src/config/types';
-import { clickElement, deepQuery } from '../../browser/dom';
+import { createSetReviewAction } from '../../../src/utils/action';
+import { clickElement, deepQuery, deepQueryAll } from '../../browser/dom';
 import {
+  createFrigateCameraDescription,
   createTestFrigateEvent,
+  createTestFrigateReview,
   EVENT_TIME_NEWER,
   EVENT_TIME_OLDER,
+  FakeFrigate,
+  FRIGATE_CLIENT_ID,
+  getTestFrigateCameraName,
   mountCardWithFrigate,
+  mountCardWithUnreachableCamera,
+  UNREACHABLE_CAMERA_ENTITY,
+  UNREACHABLE_CAMERA_TITLE,
 } from '../../browser/fake-frigate';
-import type { MountedCard } from '../../browser/mounted-card';
+import { CLIP_FIXTURE_FILENAME, createFixtureURL } from '../../browser/fixtures';
+import { MountedCardFactory, type MountedCard } from '../../browser/mounted-card';
 import { createFailingMediaURL, useTestMedia } from '../../browser/test-media';
 import {
+  CAMERA_NAME,
   clickNextPreviousMedia,
   clickThumbnail,
+  createCameraHASS,
+  createInitializedAutomation,
+  createStillImageCameraConfig,
+  createStillImageCardConfig,
+  getBlockNotificationText,
   getMediaViewerMediaURLs,
   getSelectedThumbnail,
   getStatusBarItem,
   getStatusBarStrings,
   getThumbnails,
+  reconnectCard,
+  RESIZE_LOOP_CONSOLE_ERROR,
   waitForMediaViewerMedia,
+  waitForThumbnailIDs,
   waitForThumbnails,
   wheelNextPreviousMedia,
 } from '../../browser/test-utils';
+import { createPromiseWithResolvers } from '../../utils/test-utils';
 
 const EVENTS = [
   createTestFrigateEvent('older', EVENT_TIME_OLDER),
@@ -32,6 +53,11 @@ const EVENTS = [
 // What the status bar calls a media failure, which is where the viewer shows
 // the issue: the media it cannot show is still on screen behind the carousel.
 const MEDIA_ISSUE_TITLE = 'Media unavailable';
+
+// The URLs Home Assistant hands out the first and second time it resolves the
+// same clip.
+const RESOLVED_CLIP_URL_1 = `${createFixtureURL(CLIP_FIXTURE_FILENAME)}?resolution=1`;
+const RESOLVED_CLIP_URL_2 = `${createFixtureURL(CLIP_FIXTURE_FILENAME)}?resolution=2`;
 
 // The thumbnail carousel sits in a drawer by default, which is harder to click.
 const CONFIG_THUMBNAILS_BELOW: PartialAdvancedCameraCardConfig = {
@@ -55,7 +81,7 @@ const mountViewer = async (
   });
 
   await waitForThumbnails(card, events.length);
-  await clickThumbnail(card.card, options?.thumbnail ?? 0);
+  await clickThumbnail(card, options?.thumbnail ?? 0);
   await card.events.waitForFirst('advanced-camera-card:media:loaded');
 
   return card;
@@ -95,7 +121,7 @@ describe('AdvancedCameraCardViewerCarousel', () => {
     // Opened on the older event, so there is a newer one to move on to.
     const card = await mountViewer(EVENTS, { thumbnail: 1 });
 
-    await clickNextPreviousMedia(card.card, 'right');
+    await clickNextPreviousMedia(card, 'right');
 
     await waitForMediaViewerMedia(card, 'clip.webm?event=newer');
     expect(getSelectedThumbnail(card.card)).toBe(getThumbnails(card.card)[1]);
@@ -138,7 +164,7 @@ describe('AdvancedCameraCardViewerCarousel', () => {
         .map((message) => String(message['media_content_id']));
 
     await waitForThumbnails(card, EVENTS.length);
-    await clickThumbnail(card.card, 1);
+    await clickThumbnail(card, 1);
     await waitForMediaViewerMedia(card, 'clip.webm?event=older');
 
     expect(resolvedContentIDs()).toEqual([
@@ -146,9 +172,9 @@ describe('AdvancedCameraCardViewerCarousel', () => {
     ]);
 
     // Go the next, then previous: should have only asked for 'older' once.
-    await clickNextPreviousMedia(card.card, 'right');
+    await clickNextPreviousMedia(card, 'right');
     await waitForMediaViewerMedia(card, 'clip.webm?event=newer');
-    await clickNextPreviousMedia(card.card, 'left');
+    await clickNextPreviousMedia(card, 'left');
     await waitForMediaViewerMedia(card, 'clip.webm?event=older');
 
     expect(resolvedContentIDs()).toEqual([
@@ -157,11 +183,34 @@ describe('AdvancedCameraCardViewerCarousel', () => {
     ]);
   });
 
+  it('should resolve media afresh when it is re-opened', async () => {
+    const { card, frigate } = await mountCardWithFrigate(EVENTS, {
+      view: { default: 'clips' },
+      // The clips button is hidden by default.
+      menu: { style: 'outside', buttons: { clips: { enabled: true } } },
+    });
+
+    frigate.setMediaURL('newer', 'clips', RESOLVED_CLIP_URL_1);
+
+    await waitForThumbnails(card, EVENTS.length);
+    await clickThumbnail(card, 0);
+    await waitForMediaViewerMedia(card, RESOLVED_CLIP_URL_1);
+    await card.clickControl('Clips gallery');
+    await waitForThumbnails(card, EVENTS.length);
+
+    // Home Assistant may revoke a URL it handed out before, so media opened
+    // again must resolve a fresh URL.
+    frigate.setMediaURL('newer', 'clips', RESOLVED_CLIP_URL_2);
+    await clickThumbnail(card, 0);
+
+    await waitForMediaViewerMedia(card, RESOLVED_CLIP_URL_2);
+  });
+
   it('should show the media selected in the thumbnail carousel', async () => {
     const card = await mountViewer(EVENTS, { config: CONFIG_THUMBNAILS_BELOW });
 
     // The viewer runs oldest first (gallery is the opposite). This is the oldest.
-    await clickThumbnail(card.card, 0);
+    await clickThumbnail(card, 0);
 
     await waitForMediaViewerMedia(card, 'clip.webm?event=older');
     expect(getSelectedThumbnail(card.card)).toBe(getThumbnails(card.card)[0]);
@@ -268,7 +317,7 @@ describe('AdvancedCameraCardViewerCarousel', () => {
 
     expect(getStatusBarStrings(card.card).join(' ')).toContain('Person');
 
-    await clickThumbnail(card.card, 0);
+    await clickThumbnail(card, 0);
     await waitForMediaViewerMedia(card, 'clip.webm?event=older');
 
     expect(getStatusBarStrings(card.card).join(' ')).toContain('Car');
@@ -287,6 +336,127 @@ describe('AdvancedCameraCardViewerCarousel', () => {
     await waitForMediaViewerMedia(card, 'clip.webm?event=newer');
   });
 
+  it("should not play the clip of another camera when the query for a snapshot's clip fails", async () => {
+    const eventsCommand = 'frigate/events/get';
+    const { card, hass } = await mountCardWithUnreachableCamera(
+      {
+        ...CONFIG_THUMBNAILS_BELOW,
+
+        // Disable automatic retries, so that only the test retries the query.
+        view: { default: 'snapshots', issues: { retry_seconds: 0 } },
+        status_bar: { style: 'outside' },
+      },
+      { events: EVENTS },
+    );
+    await waitForThumbnails(card, EVENTS.length);
+    await clickThumbnail(card, 0);
+    const snapshot = await card.waitForSelector('advanced-camera-card-image-player');
+
+    // Fail queries for the snapshot's camera, and return a clip for the other camera.
+    const answer = hass.getCommandHandler(eventsCommand);
+    assert(answer);
+
+    hass.registerCommand(eventsCommand, async (message) => {
+      if (message['instance_id'] === FRIGATE_CLIENT_ID) {
+        throw new Error('Frigate refused the query');
+      }
+      return JSON.stringify([
+        createTestFrigateEvent('cabin', EVENT_TIME_NEWER + 60, {
+          camera: getTestFrigateCameraName(UNREACHABLE_CAMERA_ENTITY),
+        }),
+      ]);
+    });
+
+    await clickElement(snapshot);
+    await card.waitForRender(
+      () => (deepQuery(card.card, 'advanced-camera-card-viewer[empty]') ? true : null),
+      'the viewer without media',
+    );
+    await card.clickControl('Media query failed');
+    expect(getMediaViewerMediaURLs(card.card)).toEqual([]);
+
+    hass.registerCommand(eventsCommand, answer);
+    await card.clickControl('Retry');
+    await waitForMediaViewerMedia(card, 'clip.webm?event=newer');
+  });
+
+  it('should name every camera that the viewer waits on', async () => {
+    const eventsAnswered = createPromiseWithResolvers();
+    onTestFinished(() => eventsAnswered.resolve());
+    const { card } = await mountCardWithUnreachableCamera(
+      { view: { default: 'clip' } },
+      undefined,
+      undefined,
+      // Hold every events request, so that the viewer keeps waiting.
+      (hass) =>
+        hass.registerCommand('frigate/events/get', async () => {
+          await eventsAnswered.promise;
+          return JSON.stringify([]);
+        }),
+    );
+
+    const text = `Waiting for media to load: ${CAMERA_NAME}, ${UNREACHABLE_CAMERA_TITLE}`;
+    await card.waitForRender(
+      () => getBlockNotificationText(card.card).includes(text) || null,
+      `the "${text}" notification`,
+    );
+  });
+
+  it('should name only its own camera in a grid cell left without media', async () => {
+    const hallway = 'camera.hallway';
+    const hass = createCameraHASS([
+      createFrigateCameraDescription(),
+      createFrigateCameraDescription(hallway),
+    ]);
+    new FakeFrigate(hass).setReviews([
+      createTestFrigateReview('office', EVENT_TIME_NEWER),
+      createTestFrigateReview('hallway', EVENT_TIME_OLDER, {
+        camera: getTestFrigateCameraName(hallway),
+      }),
+    ]);
+    const card = await MountedCardFactory.createFromSource(
+      createStillImageCardConfig({
+        cameras: [
+          {
+            ...createStillImageCameraConfig(),
+            title: CAMERA_NAME,
+            dependencies: { all_cameras: true },
+            media: { type: 'reviews' },
+          },
+          {
+            ...createStillImageCameraConfig(hallway),
+            title: 'Hallway',
+            media: { type: 'reviews' },
+          },
+        ],
+        view: { default: 'media' },
+        media_viewer: { display: { mode: 'grid' } },
+      }),
+      hass,
+
+      // The grid observes both its own size and its cells', so a cell resize
+      // can resize the grid and vice versa.
+      { toleratedConsoleErrors: [RESIZE_LOOP_CONSOLE_ERROR] },
+    );
+    await card.waitForRender(
+      () =>
+        deepQueryAll(card.card, 'advanced-camera-card-viewer-carousel').length === 2 ||
+        null,
+      'a grid cell for each camera',
+    );
+
+    // The viewer shows unreviewed reviews only, so marking the selected review
+    // as reviewed removes the only media of its camera.
+    dispatchActionExecutionRequest(card.card, { actions: createSetReviewAction(true) });
+
+    const text = `No media to display: ${CAMERA_NAME}`;
+    await card.waitForRender(
+      () => getBlockNotificationText(card.card).includes(text) || null,
+      `the "${text}" notification`,
+    );
+    expect(getBlockNotificationText(card.card)).not.toContain('Hallway');
+  });
+
   it('should pause the media that is moved away from', async () => {
     // Opened on the older event, so there is a newer one to move on to.
     const card = await mountViewer(EVENTS, { thumbnail: 1 });
@@ -294,7 +464,7 @@ describe('AdvancedCameraCardViewerCarousel', () => {
     // `auto_play` covers the selected media, so the clip starts on its own.
     await card.events.waitForFirst('advanced-camera-card:media:play');
 
-    await clickNextPreviousMedia(card.card, 'right');
+    await clickNextPreviousMedia(card, 'right');
 
     // Leaving a clip playing behind the one on screen would have two videos
     // running at once, and the user hearing the one they cannot see.
@@ -311,7 +481,7 @@ describe('AdvancedCameraCardViewerCarousel', () => {
     frigate.setMediaURL('newer', 'clips', createFailingMediaURL());
 
     await waitForThumbnails(card, EVENTS.length);
-    await clickThumbnail(card.card, 0);
+    await clickThumbnail(card, 0);
 
     // The card starts its load timer when the player is rendered, so waiting for
     // the player means the timer is running and the clock can be jumped.
@@ -338,7 +508,7 @@ describe('AdvancedCameraCardViewerCarousel', () => {
     frigate.setMediaURL('newer', 'clips', createFailingMediaURL());
 
     await waitForThumbnails(card, EVENTS.length);
-    await clickThumbnail(card.card, 0);
+    await clickThumbnail(card, 0);
     const failedPlayer = await card.waitForSelector('video');
     await card.advanceSeconds(MEDIA_LOADING_TIMEOUT_SECONDS);
     await card.waitForRender(
@@ -358,6 +528,34 @@ describe('AdvancedCameraCardViewerCarousel', () => {
     }, 'the clip player being rebuilt');
   });
 
+  it('should resolve a failed clip afresh when the retry control is used', async () => {
+    vi.useFakeTimers();
+
+    const { card, frigate } = await mountCardWithFrigate(EVENTS, {
+      // Automatic retries switched off, so the control below is the only one.
+      view: { default: 'clips', issues: { retry_seconds: 0 } },
+      status_bar: { style: 'outside' },
+    });
+    frigate.setMediaURL('newer', 'clips', createFailingMediaURL());
+
+    await waitForThumbnails(card, EVENTS.length);
+    await clickThumbnail(card, 0);
+    await card.waitForSelector('video');
+    await card.advanceSeconds(MEDIA_LOADING_TIMEOUT_SECONDS);
+    await card.waitForRender(
+      () => getStatusBarItem(card.card, MEDIA_ISSUE_TITLE),
+      `the ${MEDIA_ISSUE_TITLE} issue being reported`,
+    );
+
+    // Home Assistant may revoke a URL it handed out before, so media opened
+    // again must resolve a fresh URL.
+    frigate.setMediaURL('newer', 'clips', RESOLVED_CLIP_URL_2);
+    await card.clickControl(MEDIA_ISSUE_TITLE);
+    await card.clickControl('Retry');
+
+    await waitForMediaViewerMedia(card, RESOLVED_CLIP_URL_2);
+  });
+
   it('should return to the gallery from the viewer', async () => {
     const card = await mountViewer(EVENTS, {
       config: {
@@ -370,6 +568,32 @@ describe('AdvancedCameraCardViewerCarousel', () => {
 
     await card.waitForSelector('advanced-camera-card-gallery');
     expect(deepQuery(card.card, 'advanced-camera-card-viewer-carousel')).toBeNull();
+  });
+
+  it('should persist clip and allow navigation when the user returns to the dashboard tab', async () => {
+    const { card } = await mountCardWithFrigate(
+      ['event-0', 'event-1', 'event-2'].map((id, index) =>
+        createTestFrigateEvent(id, EVENT_TIME_NEWER - index * 60),
+      ),
+      {
+        automations: [createInitializedAutomation()],
+        menu: { style: 'outside', buttons: { clips: { enabled: true } } },
+        view: { default: 'clips' },
+      },
+      [],
+      { toleratedConsoleErrors: [RESIZE_LOOP_CONSOLE_ERROR] },
+    );
+    await waitForThumbnails(card, 3);
+    await clickThumbnail(card, 1);
+    await waitForMediaViewerMedia(card, 'event=event-1');
+
+    await reconnectCard(card);
+
+    await waitForMediaViewerMedia(card, 'event=event-1');
+    await clickNextPreviousMedia(card, 'right');
+    await waitForMediaViewerMedia(card, 'event=event-0');
+    await card.clickControl('Clips gallery');
+    await waitForThumbnailIDs(card, ['event-0', 'event-1', 'event-2']);
   });
 
   it('should cap its own height to fit the media it shows', async () => {

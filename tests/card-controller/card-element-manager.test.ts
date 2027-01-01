@@ -3,7 +3,6 @@ import { mock } from 'vitest-mock-extended';
 
 import { CardElementManager } from '../../src/card-controller/card-element-manager';
 import type { StateWatcher } from '../../src/card-controller/hass/state-watcher';
-import { InitializationAspect } from '../../src/card-controller/initialization/initialization-manager';
 import { QueryResults } from '../../src/view/query-results';
 import { View } from '../../src/view/view';
 import { createConfig } from '../config/test-utils';
@@ -134,6 +133,8 @@ describe('CardElementManager', () => {
 
     manager.elementConnected();
 
+    expect(api.getConfigManager().subscribeOverrides).toHaveBeenCalled();
+
     expect(element.getAttribute('panel')).toBeNull();
     expect(element.getAttribute('casted')).toBeNull();
     expect(element.getAttribute('tabindex')).toBe('0');
@@ -179,6 +180,23 @@ describe('CardElementManager', () => {
     expect(api.getMediaLoadedInfoManager().initialize).toHaveBeenCalled();
     expect(api.getMicrophoneManager().initialize).toHaveBeenCalled();
     expect(api.getCallManager().initialize).toHaveBeenCalled();
+  });
+
+  it('should unsubscribe the overrides before changing any card state when disconnecting', () => {
+    const api = createCardAPI();
+    const manager = createManager(
+      api,
+      createCardHTMLElement(),
+      () => undefined,
+      () => undefined,
+    );
+
+    manager.elementDisconnected();
+
+    // Clearing the loaded media is the first change to the card's state.
+    expect(api.getConfigManager().unsubscribeOverrides).toHaveBeenCalledBefore(
+      vi.mocked(api.getMediaLoadedInfoManager().clear),
+    );
   });
 
   it('should disconnect', () => {
@@ -251,13 +269,11 @@ describe('CardElementManager', () => {
     expect(api.getKeyboardStateManager().uninitialize).toHaveBeenCalled();
     expect(api.getActionsManager().uninitialize).toHaveBeenCalled();
     expect(api.getCallManager().uninitialize).toHaveBeenCalled();
-    expect(api.getInitializationManager().invalidateAspect).toHaveBeenCalledWith(
-      InitializationAspect.CAMERAS,
-    );
-    expect(api.getInitializationManager().invalidateAspect).toHaveBeenCalledWith(
-      InitializationAspect.INITIAL_TRIGGER,
-    );
+    expect(api.getInitializationManager().invalidateAspect).not.toHaveBeenCalled();
     expect(api.getInitializationManager().getSessionManager().end).toHaveBeenCalled();
+    expect(api.getCameraManager().suspend).toHaveBeenCalled();
+    expect(api.getCameraManager().destroy).not.toHaveBeenCalled();
+    expect(api.getAutomationsManager().unsubscribe).toHaveBeenCalled();
   });
 
   describe('should update card when', () => {

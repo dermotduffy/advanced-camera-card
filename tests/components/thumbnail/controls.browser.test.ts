@@ -1,18 +1,17 @@
 import { assert, describe, expect, it } from 'vitest';
 
-import {
-  clickElement,
-  deepQuery,
-  hoverElement,
-  waitForTransition,
-} from '../../browser/dom';
+import { clickElement, deepQuery } from '../../browser/dom';
 import {
   createTestFrigateEvent,
   EVENT_TIME_NEWER,
   mountCardWithFrigate,
 } from '../../browser/fake-frigate';
 import type { MountedCard } from '../../browser/mounted-card';
-import { getThumbnails, waitForThumbnails } from '../../browser/test-utils';
+import {
+  getThumbnails,
+  hoverThumbnail,
+  waitForThumbnails,
+} from '../../browser/test-utils';
 
 const mountGallery = async (favorite?: boolean): Promise<MountedCard> => {
   const { card } = await mountCardWithFrigate(
@@ -66,15 +65,12 @@ describe('AdvancedCameraCardThumbnailControls', () => {
 
   it('should show the controls once the thumbnail is hovered', async () => {
     const card = await mountGallery();
-    const thumbnail = getThumbnails(card.card)[0];
-    const info = deepQuery(getControls(card), 'advanced-camera-card-icon.info');
-    assert(info);
 
-    const shown = waitForTransition(info);
-    await hoverElement(thumbnail);
-    await shown;
+    await hoverThumbnail(card, 0);
 
-    expect(getOpacity(info)).toBe(1);
+    expect(
+      getOpacity(deepQuery(getControls(card), 'advanced-camera-card-icon.info')),
+    ).toBe(1);
   });
 
   it('should show the controls when the thumbnail takes keyboard focus', async () => {
@@ -102,10 +98,7 @@ describe('AdvancedCameraCardThumbnailControls', () => {
     );
     assert(favorite);
 
-    const arrived = waitForTransition(favorite);
-    await hoverElement(thumbnail);
-    await arrived;
-
+    await hoverThumbnail(card, 0);
     await clickElement(favorite);
 
     expect(thumbnail.matches(':focus-within')).toBe(false);

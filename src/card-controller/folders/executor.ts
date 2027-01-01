@@ -12,12 +12,7 @@ import type { ViewItemCapabilities } from '../../view/types';
 import type { TemplateRenderer } from '../templates';
 import { sortItems } from '../view/sort';
 import { HAFoldersEngine } from './ha/engine';
-import type {
-  DownloadHelpers,
-  EngineOptions,
-  FolderQuery,
-  FoldersEngine,
-} from './types';
+import type { EngineOptions, FolderQuery, FoldersEngine } from './types';
 
 export class FoldersExecutor {
   private _ha: FoldersEngine;
@@ -63,12 +58,10 @@ export class FoldersExecutor {
   public async getDownloadPath(
     hass: HomeAssistant | null,
     item: ViewItem,
-    helpers?: DownloadHelpers,
   ): Promise<Endpoint | null> {
     return await (this._getFolderEngine(item.getFolder()?.type)?.getDownloadPath(
       hass,
       item,
-      helpers,
     ) ?? null);
   }
 

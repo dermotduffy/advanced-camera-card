@@ -180,7 +180,7 @@ describe('MediaUnavailableIssue', () => {
       issue.retry();
 
       expect(api.getViewManager().setViewWithMergedContext).toHaveBeenCalledWith({
-        mediaRetry: { 'camera-1': { epoch: 1, retrying: true } },
+        mediaRetry: { 'camera-1': { epoch: 1, failed: true } },
       });
     });
   });
@@ -265,7 +265,7 @@ describe('MediaUnavailableIssue', () => {
     });
   });
 
-  describe('ending a retry', () => {
+  describe('clearing a failure', () => {
     const createAPIWithRetry = (
       mediaRetry: Record<string, MediaRetryState>,
     ): CardController =>
@@ -273,20 +273,20 @@ describe('MediaUnavailableIssue', () => {
         createView({ view: 'live', camera: 'camera-1', context: { mediaRetry } }),
       );
 
-    it('should stop marking a target as retrying once its failure is resolved', () => {
-      const api = createAPIWithRetry({ 'camera-1': { epoch: 2, retrying: true } });
+    it('should stop marking a target as failed once its failure is resolved', () => {
+      const api = createAPIWithRetry({ 'camera-1': { epoch: 2, failed: true } });
       const issue = new MediaUnavailableIssue(api);
 
       issue.trigger({ targetID: 'camera-1', reason: 'stalled' });
       issue.resolve({ targetID: 'camera-1' });
 
       expect(api.getViewManager().setViewWithMergedContext).toHaveBeenCalledWith({
-        mediaRetry: { 'camera-1': { epoch: 2, retrying: false } },
+        mediaRetry: { 'camera-1': { epoch: 2, failed: false } },
       });
     });
 
-    it('should keep marking a target as retrying while its failure remains', () => {
-      const api = createAPIWithRetry({ 'camera-1': { epoch: 1, retrying: true } });
+    it('should keep marking a target as failed while its failure remains', () => {
+      const api = createAPIWithRetry({ 'camera-1': { epoch: 1, failed: true } });
       const issue = new MediaUnavailableIssue(api);
 
       issue.trigger({ targetID: 'camera-1', reason: 'stalled' });
@@ -295,20 +295,22 @@ describe('MediaUnavailableIssue', () => {
       expect(api.getViewManager().setViewWithMergedContext).not.toHaveBeenCalled();
     });
 
-    it('should not change the view for a resolved target that is not being retried', () => {
-      const api = createAPIWithRetry({ 'camera-1': { epoch: 1, retrying: false } });
+    it('should not change the view for a resolved target that is not marked as failed', () => {
+      const api = createAPIWithRetry({ 'camera-1': { epoch: 1, failed: false } });
       const issue = new MediaUnavailableIssue(api);
 
       issue.trigger({ targetID: 'camera-1', reason: 'stalled' });
       issue.resolve({ targetID: 'camera-1' });
 
-      expect(api.getViewManager().setViewWithMergedContext).not.toHaveBeenCalled();
+      expect(api.getViewManager().setViewWithMergedContext).not.toHaveBeenCalledWith({
+        mediaRetry: { 'camera-1': { epoch: 1, failed: false } },
+      });
     });
 
-    it('should stop marking every failed target as retrying on reset', () => {
+    it('should stop marking every target as failed on reset', () => {
       const api = createAPIWithRetry({
-        'camera-1': { epoch: 1, retrying: true },
-        'camera-2': { epoch: 1, retrying: true },
+        'camera-1': { epoch: 1, failed: true },
+        'camera-2': { epoch: 1, failed: true },
       });
       const issue = new MediaUnavailableIssue(api);
 
@@ -318,8 +320,8 @@ describe('MediaUnavailableIssue', () => {
 
       expect(api.getViewManager().setViewWithMergedContext).toHaveBeenCalledWith({
         mediaRetry: {
-          'camera-1': { epoch: 1, retrying: false },
-          'camera-2': { epoch: 1, retrying: false },
+          'camera-1': { epoch: 1, failed: false },
+          'camera-2': { epoch: 1, failed: false },
         },
       });
     });
@@ -336,6 +338,34 @@ describe('MediaUnavailableIssue', () => {
   });
 
   describe('trigger', () => {
+    it('should set the target as failed', () => {
+      const api = createAPIDisplaying('camera-1');
+      const issue = new MediaUnavailableIssue(api);
+
+      issue.trigger({ targetID: 'camera-1', reason: 'not_loading' });
+
+      expect(api.getViewManager().setViewWithMergedContext).toHaveBeenCalledWith({
+        mediaRetry: { 'camera-1': { epoch: 0, failed: true } },
+      });
+    });
+
+    it('should keep the retry epoch when setting the target as failed', () => {
+      const api = createAPIWithView(
+        createView({
+          view: 'live',
+          camera: 'camera-1',
+          context: { mediaRetry: { 'camera-1': { epoch: 3, failed: false } } },
+        }),
+      );
+      const issue = new MediaUnavailableIssue(api);
+
+      issue.trigger({ targetID: 'camera-1', reason: 'not_loading' });
+
+      expect(api.getViewManager().setViewWithMergedContext).toHaveBeenCalledWith({
+        mediaRetry: { 'camera-1': { epoch: 3, failed: true } },
+      });
+    });
+
     it('should replace an earlier failure for the same target', () => {
       const issue = new MediaUnavailableIssue(createAPIDisplaying('camera-1'));
 
@@ -506,8 +536,8 @@ describe('MediaUnavailableIssue', () => {
       expect(issue.retry()).toBe(false);
       expect(api.getViewManager().setViewWithMergedContext).toHaveBeenCalledWith({
         mediaRetry: {
-          'camera-1': { epoch: 1, retrying: true },
-          'camera-2': { epoch: 1, retrying: true },
+          'camera-1': { epoch: 1, failed: true },
+          'camera-2': { epoch: 1, failed: true },
         },
       });
     });
@@ -521,7 +551,7 @@ describe('MediaUnavailableIssue', () => {
       issue.retry();
 
       expect(api.getViewManager().setViewWithMergedContext).toHaveBeenCalledWith({
-        mediaRetry: { [IMAGE_VIEW_TARGET_ID_SENTINEL]: { epoch: 1, retrying: true } },
+        mediaRetry: { [IMAGE_VIEW_TARGET_ID_SENTINEL]: { epoch: 1, failed: true } },
       });
     });
 
@@ -532,8 +562,8 @@ describe('MediaUnavailableIssue', () => {
           camera: 'camera-1',
           context: {
             mediaRetry: {
-              'camera-1': { epoch: 5, retrying: false },
-              'camera-2': { epoch: 3, retrying: false },
+              'camera-1': { epoch: 5, failed: false },
+              'camera-2': { epoch: 3, failed: false },
             },
           },
         }),
@@ -545,7 +575,7 @@ describe('MediaUnavailableIssue', () => {
       issue.retry();
 
       expect(api.getViewManager().setViewWithMergedContext).toHaveBeenCalledWith({
-        mediaRetry: { 'camera-1': { epoch: 6, retrying: true } },
+        mediaRetry: { 'camera-1': { epoch: 6, failed: true } },
       });
     });
 
@@ -588,7 +618,9 @@ describe('MediaUnavailableIssue', () => {
       vi.advanceTimersByTime(LOADING_GRACE_SECONDS * 1000 - 1);
 
       expect(issue.retry()).toBe(false);
-      expect(api.getViewManager().setViewWithMergedContext).not.toHaveBeenCalled();
+      expect(api.getViewManager().setViewWithMergedContext).not.toHaveBeenCalledWith({
+        mediaRetry: { 'camera-1': { epoch: 1, failed: true } },
+      });
     });
 
     it('should rebuild media that has still not arrived once the grace period has passed', () => {
@@ -602,7 +634,7 @@ describe('MediaUnavailableIssue', () => {
       issue.retry();
 
       expect(api.getViewManager().setViewWithMergedContext).toHaveBeenCalledWith({
-        mediaRetry: { 'camera-1': { epoch: 1, retrying: true } },
+        mediaRetry: { 'camera-1': { epoch: 1, failed: true } },
       });
     });
 
@@ -615,7 +647,7 @@ describe('MediaUnavailableIssue', () => {
       issue.retry();
 
       expect(api.getViewManager().setViewWithMergedContext).toHaveBeenCalledWith({
-        mediaRetry: { 'camera-1': { epoch: 1, retrying: true } },
+        mediaRetry: { 'camera-1': { epoch: 1, failed: true } },
       });
     });
 
@@ -628,7 +660,7 @@ describe('MediaUnavailableIssue', () => {
       issue.retry(true);
 
       expect(api.getViewManager().setViewWithMergedContext).toHaveBeenCalledWith({
-        mediaRetry: { 'camera-1': { epoch: 1, retrying: true } },
+        mediaRetry: { 'camera-1': { epoch: 1, failed: true } },
       });
     });
 
@@ -642,7 +674,7 @@ describe('MediaUnavailableIssue', () => {
       issue.retry();
 
       expect(api.getViewManager().setViewWithMergedContext).toHaveBeenCalledWith({
-        mediaRetry: { 'camera-2': { epoch: 1, retrying: true } },
+        mediaRetry: { 'camera-2': { epoch: 1, failed: true } },
       });
     });
 
@@ -659,7 +691,7 @@ describe('MediaUnavailableIssue', () => {
       issue.retry();
 
       expect(api.getViewManager().setViewWithMergedContext).toHaveBeenCalledWith({
-        mediaRetry: { 'camera-1': { epoch: 1, retrying: true } },
+        mediaRetry: { 'camera-1': { epoch: 1, failed: true } },
       });
     });
 
@@ -673,7 +705,7 @@ describe('MediaUnavailableIssue', () => {
       issue.retry();
 
       expect(api.getViewManager().setViewWithMergedContext).toHaveBeenCalledWith({
-        mediaRetry: { 'camera-1': { epoch: 1, retrying: true } },
+        mediaRetry: { 'camera-1': { epoch: 1, failed: true } },
       });
     });
 
@@ -714,7 +746,9 @@ describe('MediaUnavailableIssue', () => {
       vi.advanceTimersByTime(LOADING_GRACE_SECONDS * 1000 - 1);
       issue.retry();
 
-      expect(api.getViewManager().setViewWithMergedContext).not.toHaveBeenCalled();
+      expect(api.getViewManager().setViewWithMergedContext).not.toHaveBeenCalledWith({
+        mediaRetry: { 'camera-1': { epoch: 1, failed: true } },
+      });
     });
   });
 

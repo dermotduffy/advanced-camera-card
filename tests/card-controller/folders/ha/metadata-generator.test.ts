@@ -336,6 +336,12 @@ describe('MetadataGenerator', () => {
         });
       });
 
+      it('should leave the end time unknown when it equals the start time', async () => {
+        expect(await generate('05:54:10 - 05:54:10')).toEqual({
+          startTime: new Date(2026, 10, 9, 5, 54, 10),
+        });
+      });
+
       describe('should not depend on the order the start and end time parsers are listed in', () => {
         const endFirstParsers: Parser[] = [
           {

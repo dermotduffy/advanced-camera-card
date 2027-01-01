@@ -3,6 +3,7 @@ import {
   LitElement,
   unsafeCSS,
   type CSSResultGroup,
+  type PropertyValues,
   type TemplateResult,
 } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
@@ -52,6 +53,19 @@ export class AdvancedCameraCardLoading extends LitElement {
   public disconnectedCallback(): void {
     super.disconnectedCallback();
     this._stopEffect();
+  }
+
+  protected willUpdate(changedProperties: PropertyValues): void {
+    if (changedProperties.get('loaded') === false) {
+      // Workaround for a Safari bug: Safari skips the fade when the card adds
+      // or removes elements beside the loading screen in the same update,
+      // resulting in the loading screen disappearing too quickly. To avoid
+      // that, read the opacity before Lit sets the `loaded` attribute, so that
+      // Safari knows what to fade from.
+      //
+      // Remove when Safari < 27.2 is no longer supported.
+      getComputedStyle(this).getPropertyValue('opacity');
+    }
   }
 
   protected updated(): void {

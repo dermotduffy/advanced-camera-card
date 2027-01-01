@@ -1,6 +1,9 @@
 import type { LitElement } from 'lit';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { deepQueryAll } from '../browser/dom';
+import type { FakeEntityOptions } from '../browser/fake-hass';
+import { createFixtureURL, SNAPSHOT_FIXTURE_FILENAME } from '../browser/fixtures';
 import { MountedCardFactory, type MountedCard } from '../browser/mounted-card';
 import {
   answerHeldTestMediaRequests,
@@ -12,8 +15,10 @@ import {
 import {
   CAMERA_ENTITY,
   createGenericCameraHASS,
+  createInitializedAutomation,
   createStillImageCardConfig,
   getMediaLoadedDetails,
+  reconnectCard,
 } from '../browser/test-utils';
 
 const UNRELATED_ENTITY = 'input_boolean.unrelated';
@@ -155,5 +160,40 @@ describe('AdvancedCameraCardImageUpdatingPlayer', () => {
 
     await card.advanceSeconds(1);
     await waitForTestMediaRequestCount(url, 3);
+  });
+
+  it('should persist picture and allow update when the user returns to the dashboard tab', async () => {
+    const createEntity = (picture: string): FakeEntityOptions => ({
+      state: 'idle',
+      attributes: { entity_picture: createPictureURL(picture) },
+    });
+    const createPictureURL = (picture: string): string =>
+      `${createFixtureURL(SNAPSHOT_FIXTURE_FILENAME)}?picture=${picture}`;
+    const waitForPicture = async (card: MountedCard, picture: string): Promise<void> => {
+      await card.waitForRender(
+        () =>
+          deepQueryAll<HTMLImageElement>(card.card, 'img').some(
+            (image) =>
+              image.src.includes(`?picture=${picture}`) && image.naturalWidth > 0,
+          ) || null,
+        `picture ${picture}`,
+      );
+    };
+
+    const card = await MountedCardFactory.createFromSource(
+      createStillImageCardConfig({
+        view: { default: 'image' },
+        image: { mode: 'camera' },
+        automations: [createInitializedAutomation()],
+      }),
+      createGenericCameraHASS({ entities: { [CAMERA_ENTITY]: createEntity('one') } }),
+    );
+    await waitForPicture(card, 'one');
+
+    await reconnectCard(card);
+
+    await waitForPicture(card, 'one');
+    card.setEntityState(CAMERA_ENTITY, createEntity('two'));
+    await waitForPicture(card, 'two');
   });
 });

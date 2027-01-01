@@ -43,9 +43,8 @@ export interface CameraQuery {
   type: QueryType;
   cameraIDs: Set<string>;
 }
-export type PartialCameraQuery = Partial<CameraQuery>;
 
-export interface MediaQuery
+interface BaseMediaQuery
   extends BaseQuery,
     CameraQuery,
     QueryFilters,
@@ -78,17 +77,8 @@ export type QueryReturnType<QT> = QT extends EventQuery
         : QT extends ReviewQuery
           ? ReviewQueryResults
           : never;
-export type PartialQueryConcreteType<PQT> = PQT extends PartialEventQuery
-  ? EventQuery
-  : PQT extends PartialRecordingQuery
-    ? RecordingQuery
-    : PQT extends PartialRecordingSegmentsQuery
-      ? RecordingSegmentsQuery
-      : PQT extends PartialReviewQuery
-        ? ReviewQuery
-        : never;
 
-export type ResultsMap<QT> = Map<QT, QueryReturnType<QT>>;
+type ResultsMap<QT> = Map<QT, QueryReturnType<QT>>;
 export type EventQueryResultsMap = ResultsMap<EventQuery>;
 export type RecordingQueryResultsMap = ResultsMap<RecordingQuery>;
 export type RecordingSegmentsQueryResultsMap = ResultsMap<RecordingSegmentsQuery>;
@@ -191,7 +181,7 @@ export interface DefaultQueryParameters {
 // Event Query
 // ===========
 
-export interface EventQuery extends MediaQuery {
+export interface EventQuery extends BaseMediaQuery {
   type: QueryType.Event;
 
   // Frigate equivalent: has_snapshot
@@ -200,7 +190,6 @@ export interface EventQuery extends MediaQuery {
   // Frigate equivalent: has_clip
   hasClip?: boolean;
 }
-export type PartialEventQuery = Partial<EventQuery>;
 
 export interface EventQueryResults extends QueryResults {
   type: QueryResultsType.Event;
@@ -210,10 +199,9 @@ export interface EventQueryResults extends QueryResults {
 // Recording Query
 // ===============
 
-export interface RecordingQuery extends MediaQuery {
+export interface RecordingQuery extends BaseMediaQuery {
   type: QueryType.Recording;
 }
-export type PartialRecordingQuery = Partial<RecordingQuery>;
 
 export interface RecordingQueryResults extends QueryResults {
   type: QueryResultsType.Recording;
@@ -226,7 +214,6 @@ export interface RecordingQueryResults extends QueryResults {
 export interface RecordingSegmentsQuery extends CameraQuery, TimeBasedDataQuery {
   type: QueryType.RecordingSegments;
 }
-export type PartialRecordingSegmentsQuery = Partial<RecordingSegmentsQuery>;
 
 export interface RecordingSegmentsQueryResults extends QueryResults {
   type: QueryResultsType.RecordingSegments;
@@ -250,13 +237,18 @@ export interface MediaMetadataQueryResults extends QueryResults {
 // Review Query
 // ============
 
-export interface ReviewQuery extends MediaQuery {
+export interface ReviewQuery extends BaseMediaQuery {
   type: QueryType.Review;
 }
-export type PartialReviewQuery = Partial<ReviewQuery>;
 
 export interface ReviewQueryResults extends QueryResults {
   type: QueryResultsType.Review;
 }
 
 export type ReviewQueryResultsMap = ResultsMap<ReviewQuery>;
+
+// ===========
+// Media Query
+// ===========
+
+export type MediaQuery = EventQuery | RecordingQuery | ReviewQuery;

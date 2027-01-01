@@ -19,24 +19,30 @@ import {
   flushPromises,
 } from '../../test-utils';
 
+const createConnectedCardAPI = () => {
+  const api = createCardAPI();
+  vi.mocked(api.getCardElementManager().isConnected).mockReturnValue(true);
+  return api;
+};
+
 /**
  * Create a ConfigManager test setup with real AutomationsManager and ConditionStateManager.
  * Includes spies for automation manager methods to track calls in tests.
  */
 function createConfigManagerTestSetup(options?: {
   hasHASS?: boolean;
-  areMandatoryAspectsInitialized?: boolean;
+  isReady?: boolean;
 }) {
-  const api = createCardAPI();
+  const api = createConnectedCardAPI();
   const stateManager = new ConditionStateManager();
   vi.mocked(api.getConditionStateManager).mockReturnValue(stateManager);
 
   const automationsManager = new AutomationsManager(api);
   vi.mocked(api.getAutomationsManager).mockReturnValue(automationsManager);
   vi.mocked(api.getHASSManager().hasHASS).mockReturnValue(options?.hasHASS ?? true);
-  vi.mocked(
-    api.getInitializationManager().areMandatoryAspectsInitialized,
-  ).mockReturnValue(options?.areMandatoryAspectsInitialized ?? true);
+  vi.mocked(api.getInitializationManager().isReady).mockReturnValue(
+    options?.isReady ?? true,
+  );
 
   const manager = new ConfigManager(api);
   vi.mocked(api.getConfigManager).mockReturnValue(manager);
@@ -198,6 +204,12 @@ describe('ConfigManager', () => {
     expect(api.getIssueManager().reset).toHaveBeenCalledWith('config_error');
     expect(api.getMediaLoadedInfoManager().clear).toHaveBeenCalled();
     expect(api.getViewManager().reset).toHaveBeenCalled();
+    expect(api.getInitializationManager().invalidateAspect).toHaveBeenCalledWith(
+      InitializationAspect.VIEW,
+    );
+    expect(api.getInitializationManager().invalidateAspect).toHaveBeenCalledWith(
+      InitializationAspect.INITIAL_TRIGGER,
+    );
     expect(api.getAutomationsManager().addAutomations).toHaveBeenCalled();
     expect(api.getStyleManager().updateFromConfig).toHaveBeenCalled();
     expect(api.getCardElementManager().update).toHaveBeenCalled();
@@ -290,8 +302,19 @@ describe('ConfigManager', () => {
   });
 
   describe('should override', () => {
+    const createConfigWithoutMenuInFullscreen = () =>
+      createConfig({
+        menu: { style: 'hidden' },
+        overrides: [
+          {
+            conditions: [TEST_CONDITIONS.FULLSCREEN_ON],
+            set: { 'menu.style': 'none' },
+          },
+        ],
+      });
+
     it('should ignore overrides with same config', () => {
-      const api = createCardAPI();
+      const api = createConnectedCardAPI();
       const stateManager = new ConditionStateManager();
       vi.mocked(api.getConditionStateManager).mockReturnValue(stateManager);
 
@@ -326,24 +349,9 @@ describe('ConfigManager', () => {
     });
 
     it('should honor override', () => {
-      const api = createCardAPI();
-      const stateManager = new ConditionStateManager();
-      vi.mocked(api.getConditionStateManager).mockReturnValue(stateManager);
+      const { manager, stateManager } = createConfigManagerTestSetup();
 
-      const manager = new ConfigManager(api);
-      const config = createConfig({
-        menu: {
-          style: 'hidden',
-        },
-        overrides: [
-          {
-            conditions: [TEST_CONDITIONS.FULLSCREEN_ON],
-            set: { 'menu.style': 'none' },
-          },
-        ],
-      });
-
-      manager.setConfig(config);
+      manager.setConfig(createConfigWithoutMenuInFullscreen());
       expect(manager.getConfig()?.menu?.style).toBe('hidden');
 
       stateManager.setState({ fullscreen: true });
@@ -351,8 +359,30 @@ describe('ConfigManager', () => {
       expect(manager.getConfig()).not.toEqual(manager.getNonOverriddenConfig());
     });
 
+    it('should apply an override that already matches when the card is added to the page', () => {
+      const { api, manager, stateManager } = createConfigManagerTestSetup();
+      vi.mocked(api.getCardElementManager().isConnected).mockReturnValue(false);
+      manager.setConfig(createConfigWithoutMenuInFullscreen());
+      stateManager.setState({ fullscreen: true });
+      expect(manager.getConfig()?.menu?.style).toBe('hidden');
+
+      manager.subscribeOverrides();
+
+      expect(manager.getConfig()?.menu?.style).toBe('none');
+    });
+
+    it('should not apply an override that starts to match after the card leaves the page', () => {
+      const { manager, stateManager } = createConfigManagerTestSetup();
+      manager.setConfig(createConfigWithoutMenuInFullscreen());
+      manager.unsubscribeOverrides();
+
+      stateManager.setState({ fullscreen: true });
+
+      expect(manager.getConfig()?.menu?.style).toBe('hidden');
+    });
+
     it('should set error on invalid override', () => {
-      const api = createCardAPI();
+      const api = createConnectedCardAPI();
       const stateManager = new ConditionStateManager();
       vi.mocked(api.getConditionStateManager).mockReturnValue(stateManager);
 
@@ -381,7 +411,7 @@ describe('ConfigManager', () => {
 
     describe('should uninitialize on override', () => {
       it('should uninitialize cameras', () => {
-        const api = createCardAPI();
+        const api = createConnectedCardAPI();
         const stateManager = new ConditionStateManager();
         vi.mocked(api.getConditionStateManager).mockReturnValue(stateManager);
 
@@ -413,7 +443,7 @@ describe('ConfigManager', () => {
       });
 
       it('should uninitialize cameras_global', () => {
-        const api = createCardAPI();
+        const api = createConnectedCardAPI();
         const stateManager = new ConditionStateManager();
         vi.mocked(api.getConditionStateManager).mockReturnValue(stateManager);
 
@@ -445,7 +475,7 @@ describe('ConfigManager', () => {
       });
 
       it('should uninitialize live.microphone.always_connected', () => {
-        const api = createCardAPI();
+        const api = createConnectedCardAPI();
         const stateManager = new ConditionStateManager();
         vi.mocked(api.getConditionStateManager).mockReturnValue(stateManager);
 
@@ -479,7 +509,7 @@ describe('ConfigManager', () => {
 
     describe('should initialize on override', () => {
       it('should initialize background items', async () => {
-        const api = createCardAPI();
+        const api = createConnectedCardAPI();
         const stateManager = new ConditionStateManager();
         const listener = vi.fn();
         stateManager.addListener(listener);
@@ -511,9 +541,7 @@ describe('ConfigManager', () => {
           expect.objectContaining({ change: { config: expect.anything() } }),
         );
 
-        vi.mocked(
-          api.getInitializationManager().areMandatoryAspectsInitialized,
-        ).mockReturnValue(true);
+        vi.mocked(api.getInitializationManager().isReady).mockReturnValue(true);
         stateManager.setState({ fullscreen: true });
 
         await flushPromises();
@@ -527,6 +555,35 @@ describe('ConfigManager', () => {
         expect(listener).toHaveBeenCalledWith(
           expect.objectContaining({ change: { config: expect.anything() } }),
         );
+      });
+
+      it('should not set the config condition state when the card is initialized but not started', async () => {
+        const { api, manager, stateManager } = createConfigManagerTestSetup({
+          isReady: false,
+        });
+        vi.mocked(
+          api.getInitializationManager().areMandatoryAspectsInitialized,
+        ).mockReturnValue(true);
+
+        manager.setConfig(
+          createConfig({
+            overrides: [
+              {
+                conditions: [TEST_CONDITIONS.FULLSCREEN_ON],
+                set: { 'menu.style': 'none' },
+              },
+            ],
+          }),
+        );
+        await flushPromises();
+
+        expect(stateManager.getState().config).toBeUndefined();
+
+        vi.mocked(api.getInitializationManager().isReady).mockReturnValue(true);
+        stateManager.setState({ fullscreen: true });
+        await flushPromises();
+
+        expect(stateManager.getState().config?.menu.style).toBe('none');
       });
     });
 

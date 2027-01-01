@@ -2621,7 +2621,7 @@ describe('MenuButtonController', () => {
         foldersManager,
         view: createView({
           view: 'folder',
-          query: new UnifiedQuery().addNode(folderNode),
+          query: new UnifiedQuery({ nodes: [folderNode] }),
         }),
       });
 
@@ -2659,7 +2659,7 @@ describe('MenuButtonController', () => {
       };
       const view = createView({
         view: 'folder',
-        query: new UnifiedQuery().addNode(selectedFolderNode),
+        query: new UnifiedQuery({ nodes: [selectedFolderNode] }),
       });
 
       const buttons = calculateButtons(controller, {
@@ -2912,7 +2912,7 @@ describe('MenuButtonController', () => {
         };
         const view = createView({
           view: action,
-          query: new UnifiedQuery().addNode(folderNode),
+          query: new UnifiedQuery({ nodes: [folderNode] }),
         });
 
         const viewedButton: MenuItem = {
@@ -2975,7 +2975,7 @@ describe('MenuButtonController', () => {
       // rather than the view name.
       const view = createView({
         view: 'media',
-        query: new UnifiedQuery().addNode(folderNode),
+        query: new UnifiedQuery({ nodes: [folderNode] }),
       });
 
       const viewedButton: MenuItem = {

@@ -1,13 +1,16 @@
+import type { ViewContext } from 'view';
 import { afterAll, assert, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { Capabilities } from '../../../src/camera-manager/capabilities';
 import { QueryType } from '../../../src/camera-manager/types';
 import type { CardController } from '../../../src/card-controller/controller';
+import { applyViewModifiers } from '../../../src/card-controller/view/modifiers';
 import type { QueryExecutorOptions } from '../../../src/card-controller/view/types';
 import { ViewTransitionPolicy } from '../../../src/card-controller/view/view-transition-policy';
+import type { PartialZoomSettings } from '../../../src/components-lib/zoom/types';
 import type { AdvancedCameraCardView } from '../../../src/config/schema/common/const';
 import { MEDIA_CHUNK_SIZE_DEFAULT } from '../../../src/const';
-import { QuerySource } from '../../../src/query-source';
+import { QuerySource, type QueryFailure } from '../../../src/query-source';
 import { QueryResults } from '../../../src/view/query-results';
 import { createLastSpan, UnifiedQuery } from '../../../src/view/unified-query';
 import type { View } from '../../../src/view/view';
@@ -21,6 +24,7 @@ import { createCardAPI } from '../../test-utils';
 import {
   createEventQuery,
   createFolderQuery,
+  createQueryFailure,
   createQuerySpan,
   createView,
   isEventQuery,
@@ -40,6 +44,73 @@ const prepareNewQuery = (
   });
 
 describe('ViewTransitionPolicy', () => {
+  describe('getTransitionModifiers', () => {
+    const createMediaContext = (
+      requested: PartialZoomSettings,
+      epoch: number,
+    ): ViewContext => ({
+      zoom: { camera: { requested } },
+      mediaRetry: { camera: { epoch, failed: false } },
+    });
+    const modify = (previousView: View | null, view: View): void => {
+      applyViewModifiers(
+        view,
+        new ViewTransitionPolicy(createCardAPI()).getTransitionModifiers(previousView),
+      );
+    };
+
+    it('should take the zoom and media retries from the previous view', () => {
+      const view = createView({ context: createMediaContext({ zoom: 2 }, 1) });
+
+      modify(createView({ context: createMediaContext({ zoom: 3 }, 4) }), view);
+
+      expect(view.context).toEqual(createMediaContext({ zoom: 3 }, 4));
+    });
+
+    it('should take a zoom reset from the previous view', () => {
+      const view = createView({ context: createMediaContext({ zoom: 2 }, 1) });
+
+      modify(createView({ context: createMediaContext({}, 1) }), view);
+
+      expect(view.context).toEqual(createMediaContext({}, 1));
+    });
+
+    it('should drop the zoom and media retries when the previous view has none', () => {
+      const view = createView({ context: createMediaContext({ zoom: 2 }, 1) });
+
+      modify(createView(), view);
+
+      expect(view.context).toEqual({});
+    });
+
+    it('should drop the zoom and media retries without a previous view', () => {
+      const view = createView({ context: createMediaContext({ zoom: 2 }, 1) });
+
+      modify(null, view);
+
+      expect(view.context).toEqual({});
+    });
+
+    it('should keep the other context of the view', () => {
+      const timeline = {
+        window: {
+          start: new Date('2026-12-16T10:00:00'),
+          end: new Date('2026-12-16T11:00:00'),
+        },
+      };
+      const view = createView({ context: { timeline } });
+
+      modify(
+        createView({
+          context: { mediaViewer: { seek: new Date('2026-12-16T12:00:00') } },
+        }),
+        view,
+      );
+
+      expect(view.context).toEqual({ timeline });
+    });
+  });
+
   describe('prepareQuery with a new query', () => {
     it('should not set a query without a config', () => {
       const view = createView();
@@ -455,6 +526,28 @@ describe('ViewTransitionPolicy', () => {
 
         expect(view.query?.getSpan()).toEqual(createLastSpan(42));
       });
+
+      it('should mark the query as the default for the view and camera', () => {
+        const view = createView({ view: 'clips', camera: 'camera.office' });
+
+        prepareNewQuery(createPopulatedAPI(), view);
+
+        expect(
+          view.query?.isDefaultFor({ view: 'clips', camera: 'camera.office' }),
+        ).toBe(true);
+      });
+
+      it('should mark the query as the default for no single camera in a grid', () => {
+        const view = createView({
+          view: 'clips',
+          camera: 'camera.office',
+          displayMode: 'grid',
+        });
+
+        prepareNewQuery(createPopulatedAPI(), view);
+
+        expect(view.query?.isDefaultFor({ view: 'clips', camera: null })).toBe(true);
+      });
     });
 
     describe('with a recordings-based view', () => {
@@ -567,6 +660,238 @@ describe('ViewTransitionPolicy', () => {
 
         expect(api.getFoldersManager().getFolder).toHaveBeenCalledWith('office');
       });
+    });
+  });
+
+  describe('isDefaultQuery', () => {
+    const clips = { view: 'clips' as const, camera: 'camera.office' };
+
+    it.each([
+      ['should accept a query for the view and camera shown', clips, clips, true],
+      [
+        'should reject a query for another view',
+        clips,
+        { ...clips, view: 'media' as const },
+        false,
+      ],
+      [
+        'should reject a query for another camera',
+        clips,
+        { ...clips, camera: 'camera.kitchen' },
+        false,
+      ],
+      [
+        'another camera in a grid',
+        { ...clips, displayMode: 'grid' as const },
+        { ...clips, displayMode: 'grid' as const, camera: 'camera.kitchen' },
+        true,
+      ],
+      [
+        'a grid of the same view',
+        clips,
+        { ...clips, displayMode: 'grid' as const },
+        false,
+      ],
+    ])('%s', (_name, queriedView, shownView, expected) => {
+      const policy = new ViewTransitionPolicy(createPopulatedAPI());
+      const query = policy.getDefaultQuery(createView(queriedView), createLastSpan(42));
+      assert(query);
+
+      expect(policy.isDefaultQuery(createView(shownView), query)).toBe(expected);
+    });
+  });
+
+  describe('shouldUseRetriedResults', () => {
+    const createResults = (ids: string[], failures?: QueryFailure[]): QueryResults =>
+      new QueryResults({
+        results: ids.map((id) => new TestViewMedia({ id })),
+        failures,
+      });
+    const office = createQueryFailure('office');
+    const hall = createQueryFailure('hall');
+    const folderNamedOffice = createQueryFailure('office', {
+      source: QuerySource.Folder,
+    });
+
+    it.each([
+      ['a camera recovered without media', ['a'], []],
+      ['a camera recovered and its media replaced older media', ['b'], []],
+      ['a camera that still fails has some new media', ['a', 'b'], [office]],
+    ])('should use the retried results when %s', (_name, ids, failures) => {
+      expect(
+        new ViewTransitionPolicy(createCardAPI()).shouldUseRetriedResults(
+          createResults(['a'], [office]),
+          createResults(ids, failures),
+        ),
+      ).toBe(true);
+    });
+
+    it.each([
+      ['nothing changed', ['a'], [office], ['a'], [office]],
+      ['there was and is no media', [], [office], [], [office]],
+      [
+        'the same camera failed in fewer requests',
+        ['a'],
+        [office],
+        ['a'],
+        [office, office],
+      ],
+      ['another camera failed', ['a', 'b'], [hall], ['a'], [office, folderNamedOffice]],
+      [
+        'a folder with the ID of the camera failed',
+        ['b'],
+        [folderNamedOffice],
+        ['a'],
+        [office],
+      ],
+    ])(
+      'should not use the retried results when %s',
+      (_name, ids, failures, currentIDs, currentFailures) => {
+        expect(
+          new ViewTransitionPolicy(createCardAPI()).shouldUseRetriedResults(
+            createResults(currentIDs, currentFailures),
+            createResults(ids, failures),
+          ),
+        ).toBe(false);
+      },
+    );
+  });
+
+  describe('getDefaultQuery', () => {
+    it('should return no query without a config', () => {
+      const policy = new ViewTransitionPolicy(createCardAPI());
+
+      expect(policy.getDefaultQuery(createView(), createLastSpan(42))).toBeNull();
+    });
+
+    it('should return no query for a live view configured for no thumbnails', () => {
+      const api = createPopulatedAPI({
+        live: { controls: { thumbnails: { mode: 'none' as const } } },
+      });
+      const view = createView({ view: 'live', camera: 'camera.office' });
+
+      expect(
+        new ViewTransitionPolicy(api).getDefaultQuery(view, createLastSpan(42)),
+      ).toBeNull();
+    });
+
+    it('should query the cameras of the view', () => {
+      const view = createView({ view: 'clips', camera: 'camera.office' });
+
+      const query = new ViewTransitionPolicy(createPopulatedAPI()).getDefaultQuery(
+        view,
+        createLastSpan(42),
+      );
+
+      expect(query?.getAllCameraIDs()).toEqual(new Set(['camera.office']));
+      expect(query?.isDefaultFor({ view: 'clips', camera: 'camera.office' })).toBe(true);
+    });
+
+    it('should query the span requested', () => {
+      const span = createQuerySpan(new Date('2024-07-21T13:22:06Z'));
+
+      const query = new ViewTransitionPolicy(createPopulatedAPI()).getDefaultQuery(
+        createView({ view: 'clips', camera: 'camera.office' }),
+        span,
+      );
+
+      expect(query?.getSpan()).toEqual(span);
+    });
+
+    it('should query the folder requested', () => {
+      const api = createPopulatedAPI();
+      vi.mocked(api.getFoldersManager().hasFolders).mockReturnValue(true);
+
+      new ViewTransitionPolicy(api).getDefaultQuery(
+        createView({ view: 'folders', camera: 'camera.office' }),
+        createLastSpan(42),
+        'office',
+      );
+
+      expect(api.getFoldersManager().getFolder).toHaveBeenCalledWith('office');
+    });
+
+    it('should return the default query for a view with another query', () => {
+      const view = createView({
+        view: 'clips',
+        camera: 'camera.office',
+        query: new UnifiedQuery(),
+      });
+
+      const query = new ViewTransitionPolicy(createPopulatedAPI()).getDefaultQuery(
+        view,
+        createLastSpan(42),
+      );
+
+      expect(query?.isDefaultFor({ view: 'clips', camera: 'camera.office' })).toBe(true);
+    });
+
+    it('should query a timeline for the window it shows', () => {
+      const view = createView({
+        view: 'timeline',
+        camera: 'camera.office',
+        context: {
+          timeline: {
+            window: {
+              start: new Date('2024-07-21T12:00:00'),
+              end: new Date('2024-07-21T13:00:00'),
+            },
+          },
+        },
+      });
+
+      const query = new ViewTransitionPolicy(createPopulatedAPI()).getDefaultQuery(
+        view,
+        createLastSpan(42),
+      );
+
+      // The timeline queries another hour on each side of its window (11:00 to
+      // 14:00), and rounds that out to the whole day.
+      const queries = query?.getMediaQueries();
+      expect(queries?.length).toBeGreaterThan(0);
+      for (const mediaQuery of queries ?? []) {
+        expect(mediaQuery).toEqual(
+          expect.objectContaining({
+            start: new Date('2024-07-21T00:00:00'),
+            end: new Date('2024-07-21T23:59:59.999'),
+          }),
+        );
+      }
+    });
+
+    it('should return no query for a timeline without a window', () => {
+      const view = createView({ view: 'timeline', camera: 'camera.office' });
+
+      expect(
+        new ViewTransitionPolicy(createPopulatedAPI()).getDefaultQuery(
+          view,
+          createLastSpan(42),
+        ),
+      ).toBeNull();
+    });
+
+    it('should not change the view when getting its default query', () => {
+      const view = createView({
+        view: 'clips',
+        camera: 'camera.office',
+        context: {
+          mediaViewer: { seek: new Date('2024-07-21T13:22:06Z') },
+          timeline: {
+            window: {
+              start: new Date('2024-07-21T12:22:06Z'),
+              end: new Date('2024-07-21T13:22:06Z'),
+            },
+          },
+        },
+      });
+      const viewBefore = view.clone();
+
+      new ViewTransitionPolicy(createPopulatedAPI()).getDefaultQuery(
+        view,
+        createLastSpan(42),
+      );
+
+      expect(view).toEqual(viewBefore);
     });
   });
 

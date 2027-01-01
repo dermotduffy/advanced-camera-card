@@ -271,7 +271,7 @@ becomes a match.
 > automation action that replaces that video element (e.g. switching substreams)
 > will immediately exit fullscreen. A partial workaround may be to use the
 > card's fullscreen action instead. See [Fullscreen with HD substream
-> switching](../examples.md?id=fullscreen-with-hd-substream-switching) for an
+> switching](../examples.md?id=fullscreen-with-display-mode-and-substream-switching) for an
 > approach that combines substream switching with the card's fullscreen.
 
 ```yaml
@@ -305,6 +305,10 @@ lost, or when starting up fails.
 As a **condition**, `true` while the card has finished starting up -- usable,
 not merely present. As a **trigger**, fires each time the card finishes starting
 up, useful for running an [automation](./automations.md) on card start.
+
+The card has finished starting up once it knows which cameras it has (not
+necessarily when all of those cameras are themselves fully available). As such,
+an automation using this trigger may run before any camera is showing video.
 
 ```yaml
 # As a condition:
@@ -556,7 +560,7 @@ triggers:
 | `condition` / `trigger` | Must be `screen`.                                                                                                                                                                                                                                                                                                                                                       |
 | `media_query`           | Any valid [media query](https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Media_queries/Using) string. Media queries must start and end with parentheses. This may be used to alter card configuration based on device/media properties (e.g. viewport width, orientation). Please note that `width` and `height` refer to the entire viewport not just the card. |
 
-See the [screen conditions examples](../examples.md?id=screen-conditions).
+See an [example](../examples.md?id=change-menu-position-when-orientation-changes) that moves the menu in landscape orientation.
 
 ## `state`
 

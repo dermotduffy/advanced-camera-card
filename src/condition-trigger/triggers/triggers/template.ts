@@ -35,7 +35,7 @@ export class TemplateTrigger implements TriggerEvaluator {
     this._context.stateManager.addListener(this._handler);
   }
 
-  public destroy(): void {
+  public unsubscribe(): void {
     this._context.stateManager.removeListener(this._handler);
     this._forTimer.stop();
     this._callback = null;

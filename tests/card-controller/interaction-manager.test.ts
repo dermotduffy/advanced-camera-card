@@ -1,4 +1,5 @@
 import { add } from 'date-fns';
+import type { LitElement } from 'lit';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { InteractionManager } from '../../src/card-controller/interaction-manager';
@@ -117,11 +118,69 @@ describe('InteractionManager', () => {
 
     manager.uninitialize();
 
-    // Timer should have been stopped: advancing time should not change
-    // interaction state.
+    // Timer should have been stopped: advancing time should not change the
+    // interaction attribute.
     vi.setSystemTime(add(start, { seconds: 10 }));
     vi.runOnlyPendingTimers();
 
-    expect(manager.hasInteraction()).toBeTruthy();
+    expect(element.hasAttribute('interaction')).toBe(true);
+  });
+
+  describe('should handle the user returning to the dashboard tab', () => {
+    const createManagerWithInteraction = (
+      interactionSeconds: number,
+    ): { manager: InteractionManager; element: LitElement } => {
+      const api = createCardAPI();
+      const element = createLitElement();
+      vi.mocked(api.getCardElementManager().getElement).mockReturnValue(element);
+      vi.mocked(api.getConfigManager().getConfig).mockReturnValue(
+        createConfig({ view: { interaction_seconds: interactionSeconds } }),
+      );
+      const manager = createManager(api);
+
+      vi.useFakeTimers();
+      vi.setSystemTime(start);
+      manager.reportInteraction();
+
+      return { manager, element };
+    };
+
+    it('should keep the interaction until `interaction_seconds` have passed', () => {
+      const { manager, element } = createManagerWithInteraction(10);
+
+      manager.uninitialize();
+      vi.advanceTimersByTime(4 * 1000);
+      manager.initialize();
+
+      vi.advanceTimersByTime(5 * 1000);
+      expect(manager.hasInteraction()).toBe(true);
+      expect(element.hasAttribute('interaction')).toBe(true);
+
+      vi.advanceTimersByTime(1 * 1000);
+      expect(manager.hasInteraction()).toBe(false);
+      expect(element.hasAttribute('interaction')).toBe(false);
+    });
+
+    it('should end the interaction when `interaction_seconds` passed while the user was away', () => {
+      const { manager, element } = createManagerWithInteraction(10);
+
+      manager.uninitialize();
+      vi.advanceTimersByTime(10 * 1000);
+      manager.initialize();
+
+      expect(manager.hasInteraction()).toBe(false);
+      expect(element.hasAttribute('interaction')).toBe(false);
+    });
+
+    it('should keep the interaction when `interaction_seconds` is 0', () => {
+      const { manager, element } = createManagerWithInteraction(0);
+
+      manager.uninitialize();
+      vi.advanceTimersByTime(60 * 60 * 1000);
+      manager.initialize();
+
+      expect(manager.hasInteraction()).toBe(true);
+      expect(element.hasAttribute('interaction')).toBe(true);
+    });
   });
 });

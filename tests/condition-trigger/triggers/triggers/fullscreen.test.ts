@@ -70,12 +70,12 @@ describe('FullscreenTrigger', () => {
     expect(callback).toHaveBeenCalledTimes(1);
   });
 
-  it('should stop triggering after destroy', () => {
+  it('should stop triggering after unsubscribing', () => {
     const { fullscreenTrigger, stateManager, callback } = create({
       trigger: 'fullscreen',
     });
     fullscreenTrigger.subscribe(callback);
-    fullscreenTrigger.destroy();
+    fullscreenTrigger.unsubscribe();
 
     stateManager.setState({ fullscreen: true });
     expect(callback).not.toHaveBeenCalled();

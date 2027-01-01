@@ -271,7 +271,13 @@ const createHAElement = (type: string): HTMLElement => {
  * Home Assistant puts on them, but render nothing.
  */
 class HuiConditionalElementStub extends HTMLElement {
-  public hass?: unknown;
+  // Home Assistant passes its state on to the elements within, which is what
+  // the card's own conditional element needs in order to render.
+  public set hass(hass: unknown) {
+    for (const child of this.children) {
+      Object.assign(child, { hass });
+    }
+  }
 
   public setConfig(config: ConditionalElementConfig): void {
     this.replaceChildren();

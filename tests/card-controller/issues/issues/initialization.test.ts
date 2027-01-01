@@ -6,11 +6,9 @@ import type { InternalCallbackActionConfig } from '../../../../src/config/schema
 import { createCardAPI } from '../../../test-utils';
 
 describe('InitializationIssue', () => {
-  const createAPI = (areMandatoryAspectsInitialized = false): CardController => {
+  const createAPI = (isReady = false): CardController => {
     const api = createCardAPI();
-    vi.mocked(
-      api.getInitializationManager().areMandatoryAspectsInitialized,
-    ).mockReturnValue(areMandatoryAspectsInitialized);
+    vi.mocked(api.getInitializationManager().isReady).mockReturnValue(isReady);
     return api;
   };
 
@@ -81,7 +79,7 @@ describe('InitializationIssue', () => {
   });
 
   describe('detectDynamic', () => {
-    it('should clear the issue when mandatory init completes', () => {
+    it('should clear the issue when the card is ready', () => {
       const issue = new InitializationIssue(createAPI(true));
       issue.trigger({ error: new Error('init failed') });
       expect(issue.hasIssue()).toBe(true);
@@ -92,7 +90,7 @@ describe('InitializationIssue', () => {
       expect(issue.getIssue()).toBeNull();
     });
 
-    it('should keep the issue when mandatory init is not complete', () => {
+    it('should keep the issue when the card is not ready', () => {
       const issue = new InitializationIssue(createAPI(false));
       issue.trigger({ error: new Error('init failed') });
 
@@ -101,7 +99,25 @@ describe('InitializationIssue', () => {
       expect(issue.hasIssue()).toBe(true);
     });
 
-    it('should do nothing when mandatory init is not complete', () => {
+    it('should keep the issue until an initialized card has started', () => {
+      const api = createAPI(false);
+      vi.mocked(
+        api.getInitializationManager().areMandatoryAspectsInitialized,
+      ).mockReturnValue(true);
+      const issue = new InitializationIssue(api);
+      issue.trigger({ error: new Error('init failed') });
+
+      issue.detectDynamic();
+
+      expect(issue.hasIssue()).toBe(true);
+
+      vi.mocked(api.getInitializationManager().isReady).mockReturnValue(true);
+      issue.detectDynamic();
+
+      expect(issue.hasIssue()).toBe(false);
+    });
+
+    it('should not trigger an issue when the card is not ready', () => {
       const api = createAPI(false);
       const issue = new InitializationIssue(api);
 
@@ -110,7 +126,7 @@ describe('InitializationIssue', () => {
       expect(issue.hasIssue()).toBe(false);
     });
 
-    it('should end an in-flight retry when mandatory init completes', () => {
+    it('should end an in-flight retry when the card is ready', () => {
       const api = createAPI(true);
       const issue = new InitializationIssue(api);
       issue.trigger({ error: new Error('init failed') });

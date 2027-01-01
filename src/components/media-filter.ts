@@ -11,7 +11,7 @@ import { customElement, property } from 'lit/decorators.js';
 import { classMap } from 'lit/directives/class-map.js';
 import { createRef, ref, type Ref } from 'lit/directives/ref.js';
 
-import type { CameraManager } from '../camera-manager/manager';
+import type { CameraManagerEpoch } from '../camera-manager/lifecycle';
 import type { FoldersManager } from '../card-controller/folders/manager';
 import type { ViewManagerEpoch } from '../card-controller/view/types';
 import {
@@ -25,7 +25,7 @@ import { AdvancedCameraCardDatePicker } from './date-picker';
 
 import './date-picker.js';
 
-import { AdvancedCameraCardSelect } from './select';
+import { AdvancedCameraCardSelect, type SelectValues } from './select';
 
 import './select.js';
 
@@ -35,7 +35,7 @@ class AdvancedCameraCardMediaFilter extends ScopedRegistryHost(LitElement) {
   public hass?: HomeAssistant;
 
   @property({ attribute: false })
-  public cameraManager?: CameraManager;
+  public cameraManagerEpoch?: CameraManagerEpoch;
 
   @property({ attribute: false })
   public viewManagerEpoch?: ViewManagerEpoch;
@@ -67,39 +67,78 @@ class AdvancedCameraCardMediaFilter extends ScopedRegistryHost(LitElement) {
       this._mediaFilterController.setViewManager(this.viewManagerEpoch?.manager ?? null);
     }
 
+    const cameraManager = this.cameraManagerEpoch?.manager;
     if (
-      (changedProps.has('cameraManager') || changedProps.has('foldersManager')) &&
-      this.cameraManager &&
+      (changedProps.has('cameraManagerEpoch') || changedProps.has('foldersManager')) &&
+      cameraManager &&
       this.foldersManager
     ) {
       this._mediaFilterController.computeCameraOptions(
-        this.cameraManager,
+        cameraManager,
         this.foldersManager,
       );
-      void this._mediaFilterController.computeMetadataOptions(this.cameraManager);
+      void this._mediaFilterController.computeMetadataOptions(cameraManager);
     }
 
-    // The first time the viewManager is set, compute the initial default selections.
+    // Compute the default selections from the view's query whenever the view
+    // or the managers it depends on change.
     if (
-      (!changedProps.get('viewManager') || changedProps.has('foldersManager')) &&
+      (changedProps.has('viewManagerEpoch') ||
+        changedProps.has('cameraManagerEpoch') ||
+        changedProps.has('foldersManager')) &&
       this.viewManagerEpoch &&
-      this.cameraManager &&
+      cameraManager &&
       this.foldersManager
     ) {
       this._mediaFilterController.computeInitialDefaultsFromView(
-        this.cameraManager,
+        cameraManager,
         this.foldersManager,
       );
+
+      // The gallery keeps this filter across its views, and each field keeps its
+      // value once set, so without a reset the fields would go on describing a
+      // query the gallery no longer shows. When the view's query becomes a
+      // different default query (e.g. the user opened another gallery, clicked
+      // the same gallery button again, or the card rebuilt the query as cameras
+      // became ready), set every field from that query. A query the filter
+      // built keeps the user's choices, as not every choice can be read back
+      // from a query (e.g. "Today", or an empty Camera field meaning all).
+      if (this._mediaFilterController.shouldResetFields(this.viewManagerEpoch)) {
+        this._resetFieldsToDefaults();
+      }
     }
   }
 
+  private _resetFieldsToDefaults(): void {
+    const defaults = this._mediaFilterController.getDefaults();
+    const fields: [Ref<AdvancedCameraCardSelect>, SelectValues | undefined][] = [
+      [this._refMediaType, defaults?.mediaTypes],
+      [this._refWhen, defaults?.when],
+      [this._refCamera, defaults?.cameraIDs],
+      [this._refWhat, defaults?.what],
+      [this._refTags, defaults?.tags],
+      [this._refWhere, defaults?.where],
+      [this._refFavorite, defaults?.favorite],
+      [this._refReviewed, defaults?.reviewed],
+      [this._refSeverity, defaults?.severity],
+    ];
+    for (const [field, value] of fields) {
+      if (field.value) {
+        field.value.value = value ?? null;
+      }
+    }
+    this._refWhenFrom.value?.reset();
+    this._refWhenTo.value?.reset();
+  }
+
   protected render(): TemplateResult | void {
+    const cameraManager = this.cameraManagerEpoch?.manager;
     const valueChange = async () => {
-      if (!this.cameraManager || !this.foldersManager || !this.viewManagerEpoch) {
+      if (!cameraManager || !this.foldersManager || !this.viewManagerEpoch) {
         return;
       }
       await this._mediaFilterController.valueChangeHandler(
-        this.cameraManager,
+        cameraManager,
         this.foldersManager,
         {
           camera: this._refCamera.value?.value ?? undefined,
@@ -135,7 +174,7 @@ class AdvancedCameraCardMediaFilter extends ScopedRegistryHost(LitElement) {
       await valueChange();
     };
 
-    if (!this.cameraManager || !this.viewManagerEpoch) {
+    if (!cameraManager || !this.viewManagerEpoch) {
       return;
     }
 

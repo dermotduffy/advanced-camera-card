@@ -2,6 +2,7 @@ import { MEDIA_CHUNK_SIZE_DEFAULT } from '../../const';
 import { findBestMediaTimeIndex } from '../../utils/find-best-media-time-index';
 import { QueryResults } from '../../view/query-results';
 import type { QueryExtendDirection } from '../../view/types';
+import type { UnifiedQuery } from '../../view/unified-query';
 import { UnifiedQueryRunner } from '../../view/unified-query-runner';
 import type { View } from '../../view/view';
 import type { CardViewAPI } from '../types';
@@ -22,10 +23,10 @@ export class ViewQueryExecutor {
   }
 
   public async getQueryModifiers(
-    view: View,
+    query: UnifiedQuery | null,
     queryExecutorOptions?: QueryExecutorOptions,
   ): Promise<ViewModifier[] | null> {
-    if (!view.query) {
+    if (!query) {
       return null;
     }
 
@@ -35,17 +36,17 @@ export class ViewQueryExecutor {
       this._api.getConditionStateManager(),
     );
 
-    const items = await runner.execute(view.query, {
-      allowCached: queryExecutorOptions?.allowCached,
-    });
-
-    const results = new QueryResults({ results: items });
+    const results = new QueryResults(
+      await runner.execute(query, {
+        allowCached: queryExecutorOptions?.allowCached,
+      }),
+    );
 
     // By default, the executor selects no result when the span's reference is a
     // sort key, as the newest result may be far from the key. However,
     // `_applyResultSelection` below may still select the result at the
     // reference.
-    const span = view.query.getSpan();
+    const span = query.getSpan();
     if (span && span.reference !== 'last') {
       results.resetSelectedResult();
     }
@@ -81,21 +82,36 @@ export class ViewQueryExecutor {
     );
 
     const chunkSize = this.getQueryChunkSize();
-    const chunk = await runner.fetchChunk(view.query, results, chunkSize, direction, {
-      // A fetch after the shown results reaches the newest media, so is made
-      // fresh: a cache filled earlier cannot hold media that has arrived since.
-      allowCached: direction === 'before',
-    });
+    const chunkOutcome = await runner.fetchChunk(
+      view.query,
+      results,
+      chunkSize,
+      direction,
+      {
+        // A fetch after the shown results reaches the newest media, so is made
+        // fresh: a cache filled earlier cannot hold media that has arrived since.
+        allowCached: direction === 'before',
+      },
+    );
 
-    return chunk ? [new AddChunkViewModifier(chunk, chunkSize, direction)] : null;
+    return chunkOutcome && (chunkOutcome.results.length || chunkOutcome.failures.length)
+      ? [new AddChunkViewModifier(chunkOutcome, chunkSize, direction)]
+      : null;
   }
 
   private _applyResultSelection(
     queryResults: QueryResults,
     options?: QueryExecutorOptions,
   ): QueryResults | null {
-    if (options?.rejectResults?.(queryResults)) {
+    const verdict = options?.rejectResults?.(queryResults);
+    if (verdict === 'reject') {
       return null;
+    }
+    if (verdict === 'retry') {
+      // The executor keeps only the failures, so that the card reports them and
+      // retries the query for the media that the caller needs.
+      const failures = queryResults.getFailures();
+      return failures.length ? new QueryResults({ failures }) : null;
     }
 
     const timeSelection = options?.selectResult?.time;

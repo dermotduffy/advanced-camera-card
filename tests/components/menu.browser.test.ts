@@ -158,7 +158,7 @@ describe('AdvancedCameraCardMenu', () => {
       );
 
       await waitForThumbnails(card, 1);
-      await clickThumbnail(card.card, 0);
+      await clickThumbnail(card, 0);
 
       expect(await card.findControl('Download')).not.toBeNull();
     });
@@ -183,7 +183,7 @@ describe('AdvancedCameraCardMenu', () => {
       );
 
       await waitForThumbnails(card, 1);
-      await clickThumbnail(card.card, 0);
+      await clickThumbnail(card, 0);
 
       expect(await card.findControl('Download')).not.toBeNull();
     });

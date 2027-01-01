@@ -399,7 +399,7 @@ describe('NumericStateTrigger', () => {
       expect(callback).toHaveBeenCalledTimes(1);
     });
 
-    it('should clear a pending for: timer on destroy', () => {
+    it('should clear a pending for: timer when unsubscribing', () => {
       const { trigger, stateManager, callback } = create({
         trigger: 'numeric_state',
         entity_id: SENSOR,
@@ -410,7 +410,7 @@ describe('NumericStateTrigger', () => {
 
       setHass(stateManager, { [SENSOR]: { state: '10' } });
       setHass(stateManager, { [SENSOR]: { state: '25' } });
-      trigger.destroy();
+      trigger.unsubscribe();
       vi.advanceTimersByTime(5000);
       expect(callback).not.toHaveBeenCalled();
     });
@@ -453,14 +453,14 @@ describe('NumericStateTrigger', () => {
     });
   });
 
-  it('should stop triggering after destroy', () => {
+  it('should stop triggering after unsubscribing', () => {
     const { trigger, stateManager, callback } = create({
       trigger: 'numeric_state',
       entity_id: SENSOR,
       above: 20,
     });
     trigger.subscribe(callback);
-    trigger.destroy();
+    trigger.unsubscribe();
 
     setHass(stateManager, { [SENSOR]: { state: '10' } });
     setHass(stateManager, { [SENSOR]: { state: '25' } });

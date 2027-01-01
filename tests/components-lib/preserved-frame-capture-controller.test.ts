@@ -3,6 +3,7 @@ import { mock } from 'vitest-mock-extended';
 
 import type { PreservedFrameManager } from '../../src/card-controller/preserved-frame-manager';
 import { PreservedFrameCaptureController } from '../../src/components-lib/preserved-frame-capture-controller';
+import type { ZoomSettingsObserved } from '../../src/components-lib/zoom/types';
 import type { MediaLoadedInfo, MediaPlayerController } from '../../src/types';
 import {
   changeDocumentVisibility,
@@ -18,15 +19,24 @@ const createManager = () => {
   return manager;
 };
 
+const ZOOM: ZoomSettingsObserved = {
+  zoom: 3,
+  pan: { x: 20, y: 30 },
+  isDefault: false,
+  unzoomed: false,
+};
+
 const createController = (options?: {
   manager?: PreservedFrameManager | null;
   mediaLoadedInfo?: MediaLoadedInfo | null;
+  getZoomSettingsObserved?: () => ZoomSettingsObserved | null;
 }) => {
   const host = createLitElement();
   const documentVisibility = createDocumentVisibility();
   const controller = new PreservedFrameCaptureController(host, {
     getManager: () => options?.manager ?? null,
     getMediaLoadedInfo: () => options?.mediaLoadedInfo ?? null,
+    getZoomSettingsObserved: options?.getZoomSettingsObserved,
     documentVisibility,
   });
   return { host, controller, documentVisibility };
@@ -56,19 +66,25 @@ describe('PreservedFrameCaptureController', () => {
           signal: abortController.signal,
         }),
       );
-      expect(manager.capture).not.toHaveBeenCalled();
 
-      abortController.abort();
-
-      expect(manager.capture).toHaveBeenCalledWith('camera-1', player);
+      expect(manager.captureOnAbort).toHaveBeenCalledWith(
+        'camera-1',
+        player,
+        abortController.signal,
+        undefined,
+      );
     });
 
-    it('should capture media that unloads after the host disconnects', () => {
+    it('should capture the zoom at the time the media unloads', () => {
       const manager = createManager();
-      const { host, controller } = createController({ manager });
+      let zoom: ZoomSettingsObserved | null = null;
+      const { host } = createController({
+        manager,
+        getZoomSettingsObserved: () => zoom,
+      });
       const player = mock<MediaPlayerController>();
       const abortController = new AbortController();
-      controller.hostConnected();
+
       host.dispatchEvent(
         createMediaLoadedInfoEvent({
           info: createMediaLoadedInfo({
@@ -79,79 +95,54 @@ describe('PreservedFrameCaptureController', () => {
         }),
       );
 
-      controller.hostDisconnected();
-      abortController.abort();
+      // The user zooms in after the media loads.
+      zoom = ZOOM;
 
-      expect(manager.capture).toHaveBeenCalledWith('camera-1', player);
+      const getZoomSettingsAtUnload = manager.captureOnAbort.mock.calls[0][3];
+      expect(getZoomSettingsAtUnload?.()).toEqual(ZOOM);
     });
 
     it('should not capture media without a player', () => {
       const manager = createManager();
       const { host } = createController({ manager });
-      const abortController = new AbortController();
+
       host.dispatchEvent(
         createMediaLoadedInfoEvent({
           info: createMediaLoadedInfo({ targetID: 'camera-1' }),
-          signal: abortController.signal,
         }),
       );
 
-      abortController.abort();
-
-      expect(manager.capture).not.toHaveBeenCalled();
+      expect(manager.captureOnAbort).not.toHaveBeenCalled();
     });
 
     it('should not capture media without a camera', () => {
       const manager = createManager();
       const { host } = createController({ manager });
-      const abortController = new AbortController();
+
       host.dispatchEvent(
         createMediaLoadedInfoEvent({
           info: createMediaLoadedInfo({
             targetID: undefined,
             mediaPlayerController: mock<MediaPlayerController>(),
           }),
-          signal: abortController.signal,
         }),
       );
 
-      abortController.abort();
-
-      expect(manager.capture).not.toHaveBeenCalled();
+      expect(manager.captureOnAbort).not.toHaveBeenCalled();
     });
 
     it('should do nothing without a manager', () => {
       const { host } = createController();
-      const abortController = new AbortController();
-      host.dispatchEvent(
-        createMediaLoadedInfoEvent({
-          info: createMediaLoadedInfo({
-            mediaPlayerController: mock<MediaPlayerController>(),
+
+      expect(() =>
+        host.dispatchEvent(
+          createMediaLoadedInfoEvent({
+            info: createMediaLoadedInfo({
+              mediaPlayerController: mock<MediaPlayerController>(),
+            }),
           }),
-          signal: abortController.signal,
-        }),
-      );
-
-      expect(() => abortController.abort()).not.toThrow();
-    });
-
-    it('should ignore a failed capture', async () => {
-      const manager = createManager();
-      manager.capture.mockRejectedValue(new Error('capture failed'));
-      const { host } = createController({ manager });
-      const abortController = new AbortController();
-      host.dispatchEvent(
-        createMediaLoadedInfoEvent({
-          info: createMediaLoadedInfo({
-            mediaPlayerController: mock<MediaPlayerController>(),
-          }),
-          signal: abortController.signal,
-        }),
-      );
-
-      abortController.abort();
-
-      await expect(manager.capture.mock.results[0].value).rejects.toThrow();
+        ),
+      ).not.toThrow();
     });
   });
 
@@ -170,7 +161,25 @@ describe('PreservedFrameCaptureController', () => {
 
       await changeDocumentVisibility(documentVisibility, false);
 
-      expect(manager.capture).toHaveBeenCalledWith('camera-1', player);
+      expect(manager.capture).toHaveBeenCalledWith('camera-1', player, undefined);
+    });
+
+    it('should capture the loaded media with its zoom', async () => {
+      const manager = createManager();
+      const player = mock<MediaPlayerController>();
+      const { controller, documentVisibility } = createController({
+        manager,
+        mediaLoadedInfo: createMediaLoadedInfo({
+          targetID: 'camera-1',
+          mediaPlayerController: player,
+        }),
+        getZoomSettingsObserved: () => ZOOM,
+      });
+      controller.hostConnected();
+
+      await changeDocumentVisibility(documentVisibility, false);
+
+      expect(manager.capture).toHaveBeenCalledWith('camera-1', player, ZOOM);
     });
 
     it('should not capture when the page becomes visible', async () => {
@@ -196,6 +205,35 @@ describe('PreservedFrameCaptureController', () => {
       await changeDocumentVisibility(documentVisibility, false);
 
       expect(manager.capture).not.toHaveBeenCalled();
+    });
+
+    it('should do nothing without a manager', async () => {
+      const { controller, documentVisibility } = createController({
+        mediaLoadedInfo: createMediaLoadedInfo({
+          mediaPlayerController: mock<MediaPlayerController>(),
+        }),
+      });
+      controller.hostConnected();
+
+      await expect(
+        changeDocumentVisibility(documentVisibility, false),
+      ).resolves.not.toThrow();
+    });
+
+    it('should ignore a failed capture', async () => {
+      const manager = createManager();
+      manager.capture.mockRejectedValue(new Error('capture failed'));
+      const { controller, documentVisibility } = createController({
+        manager,
+        mediaLoadedInfo: createMediaLoadedInfo({
+          mediaPlayerController: mock<MediaPlayerController>(),
+        }),
+      });
+      controller.hostConnected();
+
+      await changeDocumentVisibility(documentVisibility, false);
+
+      await expect(manager.capture.mock.results[0].value).rejects.toThrow();
     });
 
     it('should stop watching the page once the host disconnects', () => {

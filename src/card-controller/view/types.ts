@@ -11,19 +11,29 @@ export interface ViewModifier {
   modify(view: View): boolean;
 }
 
-export interface QueryExecutorOptions {
-  // Select the result of a query, based on time, an id match or an arbitrary
-  // function. If no parameter is specified, the latest media will be selected
-  // by default.
-  selectResult?: {
-    time?: {
-      time: Date;
-      favorCameraID?: string;
-    };
-    id?: string;
-    func?: (media: ViewItem) => boolean;
+// Select the result of a query, based on time, an id match or an arbitrary
+// function. If no parameter is specified, the latest media will be selected by
+// default.
+export interface ResultSelection {
+  time?: {
+    time: Date;
+    favorCameraID?: string;
   };
-  rejectResults?: (results: QueryResults) => boolean;
+  id?: string;
+  func?: (media: ViewItem) => boolean;
+}
+
+export type RejectionVerdict =
+  // The results are acceptable.
+  | 'accept'
+  // The results are unacceptable.
+  | 'reject'
+  // The results lack sufficient information and should be retried.
+  | 'retry';
+
+export interface QueryExecutorOptions {
+  selectResult?: ResultSelection;
+  rejectResults?: (results: QueryResults) => RejectionVerdict;
   allowCached?: boolean;
 }
 
@@ -60,11 +70,6 @@ export interface NewQueryViewFactoryOptions extends ViewFactoryOptions {
   folder?: string;
 }
 
-// The kind of query to run again after a failure.
-export type QueryRetry =
-  | { type: 'existing'; queryExecutorOptions?: QueryExecutorOptions }
-  | { type: 'extend'; direction: QueryExtendDirection };
-
 export interface ViewManagerEpoch {
   manager: ViewManagerInterface;
 
@@ -90,7 +95,7 @@ export interface ViewManagerInterface {
 
   setViewWithExtendedQuery(direction: QueryExtendDirection): Promise<void>;
 
-  setViewWithRetriedQuery(retry: QueryRetry): Promise<void>;
+  setViewWithRetriedQuery(selectResult?: ResultSelection): Promise<void>;
 
   setViewWithMergedContext(context: ViewContext | null): void;
   setViewWithModifiers(modifiers: ViewModifier[]): void;
@@ -98,7 +103,16 @@ export interface ViewManagerInterface {
   hasMajorMediaChange(oldView?: View | null, newView?: View | null): boolean;
 }
 
+// No camera can serve the view.
 export class ViewIncompatible extends AdvancedCameraCardError {
+  constructor(context?: unknown) {
+    super('', context);
+  }
+}
+
+// No camera can serve the view *yet* (but an initializing camera may in
+// future).
+export class ViewDeferred extends AdvancedCameraCardError {
   constructor(context?: unknown) {
     super('', context);
   }

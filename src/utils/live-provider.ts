@@ -1,5 +1,7 @@
+import type { ReadonlyDeep } from 'type-fest';
+
 import type { CameraConfig } from '../config/schema/cameras';
-import type { LiveProvider } from '../config/schema/cameras.js';
+import type { LiveProvider, ResolvedLiveProvider } from '../config/schema/cameras.js';
 import type { EnabledProxyConfig } from '../config/schema/common/proxy';
 import { supports2WayAudio as gortcSupports2WayAudio } from '../go2rtc/audio';
 import { supportsHA2WayAudio } from '../ha/camera-webrtc';
@@ -7,8 +9,8 @@ import type { HomeAssistant } from '../ha/types';
 import type { Endpoint } from '../types';
 
 export const getResolvedLiveProvider = (
-  config: CameraConfig | undefined,
-): Exclude<LiveProvider, 'auto'> => {
+  config: ReadonlyDeep<CameraConfig> | undefined,
+): ResolvedLiveProvider => {
   if (config?.live_provider === 'auto') {
     if (config.webrtc_card?.entity || config.webrtc_card?.url) {
       return 'webrtc-card';
@@ -32,11 +34,11 @@ export const isGo2RTCLiveProvider = (provider: LiveProvider): boolean =>
 
 export const liveProviderSupports2WayAudio = async (
   hass: HomeAssistant,
-  config: CameraConfig,
+  config: ReadonlyDeep<CameraConfig>,
   metadataFetchTimeoutSeconds: number,
   go2rtcMetadataEndpoint?: Endpoint | null,
   proxyConfig?: EnabledProxyConfig,
-): Promise<boolean> => {
+): Promise<boolean | null> => {
   const provider = getResolvedLiveProvider(config);
   if (provider === 'ha') {
     return config.camera_entity

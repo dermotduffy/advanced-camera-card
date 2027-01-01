@@ -5,6 +5,9 @@ $drawer-padding-extend: 20px;
 
 side-drawer {
   background-color: var(--card-background-color);
+
+  // Stop the `side-drawer` component waiting 0.5s before it hides its contents.
+  transition: none;
 }
 
 div.control-surround {

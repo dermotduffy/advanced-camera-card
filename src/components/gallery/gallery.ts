@@ -7,9 +7,10 @@ import {
   type TemplateResult,
 } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
+import { repeat } from 'lit/directives/repeat.js';
 
 import { actionHandler } from '../../action-handler-directive.js';
-import type { CameraManager } from '../../camera-manager/manager.js';
+import type { CameraManagerEpoch } from '../../camera-manager/lifecycle.js';
 import type { FoldersManager } from '../../card-controller/folders/manager.js';
 import type { ViewItemManager } from '../../card-controller/view/item-manager.js';
 import { RemoveContextViewModifier } from '../../card-controller/view/modifiers/remove-context.js';
@@ -64,7 +65,7 @@ export class AdvancedCameraCardGallery extends LitElement {
   public galleryConfig?: MediaGalleryConfig;
 
   @property({ attribute: false })
-  public cameraManager?: CameraManager;
+  public cameraManagerEpoch?: CameraManagerEpoch;
 
   @property({ attribute: false })
   public foldersManager?: FoldersManager;
@@ -81,11 +82,14 @@ export class AdvancedCameraCardGallery extends LitElement {
 
   protected willUpdate(changedProps: PropertyValues): void {
     if (
-      (changedProps.has('cameraManager') || changedProps.has('foldersManager')) &&
-      this.cameraManager &&
+      (changedProps.has('cameraManagerEpoch') || changedProps.has('foldersManager')) &&
+      this.cameraManagerEpoch &&
       this.foldersManager
     ) {
-      this._builder = new UnifiedQueryBuilder(this.cameraManager, this.foldersManager);
+      this._builder = new UnifiedQueryBuilder(
+        this.cameraManagerEpoch.manager,
+        this.foldersManager,
+      );
     }
 
     if (changedProps.has('viewManagerEpoch')) {
@@ -112,7 +116,7 @@ export class AdvancedCameraCardGallery extends LitElement {
   private _getInfoContext(): MediaInfoContext {
     return {
       hass: this.hass,
-      cameraManager: this.cameraManager,
+      cameraManager: this.cameraManagerEpoch?.manager,
       viewItemManager: this.viewItemManager,
       viewManagerEpoch: this.viewManagerEpoch,
     };
@@ -124,6 +128,7 @@ export class AdvancedCameraCardGallery extends LitElement {
     }
 
     return html`<advanced-camera-card-thumbnail
+      slot="up"
       clickable
       .hass=${this.hass}
       .item=${this._upFolderItem}
@@ -144,65 +149,73 @@ export class AdvancedCameraCardGallery extends LitElement {
     const selected = view?.queryResults?.getSelectedResult();
     const scrollTarget = this._controller.getScrollTarget();
 
+    // Lit keys each thumbnail by its item, so that newer items added above move
+    // the existing thumbnails down rather than reusing them for other items.
     return html`
-      ${this._controller.getItems()?.map((item) => {
-        const filterReviewed =
-          getBooleanQueryFilter('reviewed', view?.query, item) ?? undefined;
-        const filterFavorite =
-          getBooleanQueryFilter('favorite', view?.query, item) ?? undefined;
+      ${repeat(
+        this._controller.getItems() ?? [],
+        (item) => item,
+        (item) => {
+          const filterReviewed =
+            getBooleanQueryFilter('reviewed', view?.query, item) ?? undefined;
+          const filterFavorite =
+            getBooleanQueryFilter('favorite', view?.query, item) ?? undefined;
 
-        return html`<advanced-camera-card-thumbnail
-          clickable
-          .hass=${this.hass}
-          .cameraManager=${this.cameraManager}
-          .viewItemManager=${this.viewItemManager}
-          .item=${item}
-          .viewManagerEpoch=${this.viewManagerEpoch}
-          .selected=${item === selected}
-          ?data-scroll-target=${item === scrollTarget}
-          .thumbnailStyle=${this._controller.getResolvedThumbnailStyle() ?? undefined}
-          .size=${this.galleryConfig?.controls.thumbnails.size}
-          .aspectRatio=${this.galleryConfig?.controls.thumbnails.aspect_ratio}
-          ?show_favorite_control=${!!this.galleryConfig?.controls.thumbnails
-            .show_favorite_control}
-          ?show_timeline_control=${!!this.galleryConfig?.controls.thumbnails
-            .show_timeline_control}
-          ?show_download_control=${!!this.galleryConfig?.controls.thumbnails
-            .show_download_control}
-          ?show_review_control=${!!this.galleryConfig?.controls.thumbnails
-            .show_review_control}
-          ?show_info_control=${!!this.galleryConfig?.controls.thumbnails
-            .show_info_control}
-          .filterReviewed=${filterReviewed}
-          .filterFavorite=${filterFavorite}
-          .actionHandler=${actionHandler({ hasHold: true })}
-          @action=${(ev: CustomEvent<Interaction>) => {
-            stopEventFromActivatingCardWideActions(ev);
+          return html`<advanced-camera-card-thumbnail
+            clickable
+            .hass=${this.hass}
+            .cameraManagerEpoch=${this.cameraManagerEpoch}
+            .viewItemManager=${this.viewItemManager}
+            .item=${item}
+            .viewManagerEpoch=${this.viewManagerEpoch}
+            .selected=${item === selected}
+            ?data-scroll-target=${item === scrollTarget}
+            .thumbnailStyle=${this._controller.getResolvedThumbnailStyle() ?? undefined}
+            .size=${this.galleryConfig?.controls.thumbnails.size}
+            .aspectRatio=${this.galleryConfig?.controls.thumbnails.aspect_ratio}
+            ?show_favorite_control=${!!this.galleryConfig?.controls.thumbnails
+              .show_favorite_control}
+            ?show_timeline_control=${!!this.galleryConfig?.controls.thumbnails
+              .show_timeline_control}
+            ?show_download_control=${!!this.galleryConfig?.controls.thumbnails
+              .show_download_control}
+            ?show_review_control=${!!this.galleryConfig?.controls.thumbnails
+              .show_review_control}
+            ?show_info_control=${!!this.galleryConfig?.controls.thumbnails
+              .show_info_control}
+            .filterReviewed=${filterReviewed}
+            .filterFavorite=${filterFavorite}
+            .actionHandler=${actionHandler({ hasHold: true })}
+            @action=${(ev: CustomEvent<Interaction>) => {
+              stopEventFromActivatingCardWideActions(ev);
 
-            if (ev.detail.action === 'hold') {
-              showMediaInfoNotification(this, item, {
-                ...this._getInfoContext(),
-                filterReviewed,
-                filterFavorite,
-              });
-              return;
-            }
-            if (ev.detail.action !== 'tap') {
-              return;
-            }
+              if (ev.detail.action === 'hold') {
+                showMediaInfoNotification(this, item, {
+                  ...this._getInfoContext(),
+                  filterReviewed,
+                  filterFavorite,
+                });
+                return;
+              }
+              if (ev.detail.action !== 'tap') {
+                return;
+              }
 
-            if (ViewItemClassifier.isMedia(item) && this.viewManagerEpoch) {
-              navigateToMedia(item, {
-                viewManagerEpoch: this.viewManagerEpoch,
-                modifiers: [new RemoveContextViewModifier(['timeline', 'mediaViewer'])],
-              });
-            } else if (ViewItemClassifier.isFolder(item)) {
-              navigateDownIntoFolder(item, this._getFolderNavigationParameters());
-            }
-          }}
-        >
-        </advanced-camera-card-thumbnail>`;
-      })}
+              if (ViewItemClassifier.isMedia(item) && this.viewManagerEpoch) {
+                navigateToMedia(item, {
+                  viewManagerEpoch: this.viewManagerEpoch,
+                  modifiers: [
+                    new RemoveContextViewModifier(['timeline', 'mediaViewer']),
+                  ],
+                });
+              } else if (ViewItemClassifier.isFolder(item)) {
+                navigateDownIntoFolder(item, this._getFolderNavigationParameters());
+              }
+            }}
+          >
+          </advanced-camera-card-thumbnail>`;
+        },
+      )}
     `;
   }
 
@@ -227,7 +240,7 @@ export class AdvancedCameraCardGallery extends LitElement {
         ${showFilter && this.galleryConfig
           ? html` <advanced-camera-card-media-filter
               .hass=${this.hass}
-              .cameraManager=${this.cameraManager}
+              .cameraManagerEpoch=${this.cameraManagerEpoch}
               .foldersManager=${this.foldersManager}
               .viewManagerEpoch=${this.viewManagerEpoch}
               slot=${filterMode}
@@ -237,10 +250,12 @@ export class AdvancedCameraCardGallery extends LitElement {
         ${!hasItems
           ? renderNoMediaNotification(
               {
-                cameraID: this.viewManagerEpoch?.manager.getView()?.camera ?? null,
+                query: this.viewManagerEpoch?.manager.getView()?.query,
+                cameraID: this.viewManagerEpoch?.manager.getView()?.camera,
                 inProgress: isLoading,
               },
-              this.cameraManager,
+              this.cameraManagerEpoch?.manager,
+              this.foldersManager,
             )
           : html`<advanced-camera-card-gallery-core
               .hass=${this.hass}

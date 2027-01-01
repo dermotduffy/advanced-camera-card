@@ -13,7 +13,7 @@ import type {
   BrowseMediaMetadata,
   RichBrowseMedia,
 } from '../../../ha/browse-media/types';
-import { isValidDate } from '../../../utils/date/validity';
+import { getEndTimeIfAfterStartTime, isValidDate } from '../../../utils/date/validity';
 import { regexpExtract } from '../../../utils/regexp-extract';
 import { REGEXP_GROUP_VALUE_KEY } from './types';
 
@@ -42,7 +42,7 @@ export class MetadataGenerator {
     parsers?: Parser[],
     parent?: RichBrowseMedia<BrowseMediaMetadata>,
   ): BrowseMediaMetadata | null {
-    const metadata = this._wrapEndTimeToNextDayIfNecessary({
+    const metadata = this._resolveEndTime({
       ...this._generateInherited(parent?._metadata),
       ...this.generateUninherited(media, parsers, parent?._metadata?.startTime),
     });
@@ -99,16 +99,20 @@ export class MetadataGenerator {
     return Object.keys(metadata).length > 0 ? metadata : null;
   }
 
-  // An end time before the start time (e.g. `22:18:51 - 00:00:00`) crosses
-  // midnight.
-  private _wrapEndTimeToNextDayIfNecessary(
-    metadata: BrowseMediaMetadata,
-  ): BrowseMediaMetadata {
-    return metadata.startTime &&
-      metadata.endTime &&
+  private _resolveEndTime(metadata: BrowseMediaMetadata): BrowseMediaMetadata {
+    if (!metadata.startTime || !metadata.endTime) {
+      return metadata;
+    }
+    const endTime = getEndTimeIfAfterStartTime(
+      metadata.startTime,
+
+      // An end time before the start time (e.g. `22:18:51 - 00:00:00`) crosses
+      // midnight.
       metadata.endTime < metadata.startTime
-      ? { ...metadata, endTime: addDays(metadata.endTime, 1) }
-      : metadata;
+        ? addDays(metadata.endTime, 1)
+        : metadata.endTime,
+    );
+    return { ...omit(metadata, 'endTime'), ...(endTime && { endTime }) };
   }
 
   private _getValueToParse(parser: DateValueParser, media: BrowseMedia): string | null {

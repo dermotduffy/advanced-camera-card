@@ -30,26 +30,17 @@ import { createView, createViewWithMedia } from '../view/test-utils';
 const createFolderQuery = (
   folder: ReturnType<typeof createFolder>,
   path: FolderPathLevel[] = [{}],
-): UnifiedQuery => {
-  const query = new UnifiedQuery();
-  query.addNode({
-    source: QuerySource.Folder,
-    folder,
-    path,
-  });
-  return query;
-};
+): UnifiedQuery =>
+  new UnifiedQuery({ nodes: [{ source: QuerySource.Folder, folder, path }] });
 
 const createCameraQuery = (): UnifiedQuery => {
-  const query = new UnifiedQuery();
   const eventNode: EventQuery = {
     source: QuerySource.Camera,
     type: QueryType.Event,
     cameraIDs: new Set(['camera1']),
     hasClip: true,
   };
-  query.addNode(eventNode);
-  return query;
+  return new UnifiedQuery({ nodes: [eventNode] });
 };
 
 const createHarness = (options?: {
@@ -251,8 +242,12 @@ describe('getUpFolderItem', () => {
 
   it('should return null when the view shows more than one folder', () => {
     const folder = createFolder();
-    const query = createFolderQuery(folder);
-    query.addNode({ source: QuerySource.Folder, folder: createFolder(), path: [{}] });
+    const query = new UnifiedQuery({
+      nodes: [
+        { source: QuerySource.Folder, folder, path: [{}] },
+        { source: QuerySource.Folder, folder: createFolder(), path: [{}] },
+      ],
+    });
 
     const { foldersManager, navigationParameters } = createHarness({
       query,

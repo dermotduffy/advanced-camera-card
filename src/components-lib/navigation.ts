@@ -6,9 +6,12 @@ import { ViewFolder, type ViewMedia } from '../view/item';
 import { createLastSpan, type UnifiedQuery } from '../view/unified-query';
 import type { UnifiedQueryBuilder } from '../view/unified-query-builder';
 
-export interface FolderNavigationParamaters {
+export interface FolderLocationParameters {
   viewManagerEpoch: ViewManagerEpoch;
   foldersManager: FoldersManager;
+}
+
+export interface FolderNavigationParamaters extends FolderLocationParameters {
   builder: UnifiedQueryBuilder;
 }
 
@@ -26,7 +29,7 @@ const getSingleFolderQuery = (query?: UnifiedQuery | null): FolderQuery | null =
   return folderQueries?.length === 1 ? folderQueries[0] : null;
 };
 
-const getUpQuery = (options: FolderNavigationParamaters): FolderQuery | null => {
+const getUpQuery = (options: FolderLocationParameters): FolderQuery | null => {
   const folderQuery = getSingleFolderQuery(
     options.viewManagerEpoch.manager.getView()?.query,
   );
@@ -106,7 +109,7 @@ export const navigateToMedia = (
 };
 
 export const getUpFolderItem = (
-  options?: FolderNavigationParamaters | null,
+  options?: FolderLocationParameters | null,
 ): ViewFolder | null => {
   if (!options) {
     return null;

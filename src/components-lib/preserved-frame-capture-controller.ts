@@ -6,15 +6,16 @@ import type {
   MediaLoadedInfoEventDetail,
   UnsubscribeCallback,
 } from '../types';
-import { onAbort } from '../utils/abort-signal';
 import {
   sharedDocumentVisibility,
   type DocumentVisibility,
 } from '../utils/document-visibility';
+import type { ZoomSettingsObserved } from './zoom/types';
 
 interface PreservedFrameCaptureControllerOptions {
   getManager: () => PreservedFrameManager | null;
   getMediaLoadedInfo: () => MediaLoadedInfo | null;
+  getZoomSettingsObserved?: () => ZoomSettingsObserved | null;
 
   documentVisibility?: DocumentVisibility;
 }
@@ -55,8 +56,17 @@ export class PreservedFrameCaptureController implements ReactiveController {
   }
 
   private _handleMediaLoaded = (ev: CustomEvent<MediaLoadedInfoEventDetail>): void => {
-    const info = ev.detail.info;
-    onAbort(ev.detail.signal, () => this._capture(info));
+    const { info, signal } = ev.detail;
+    if (info.targetID && info.mediaPlayerController) {
+      this._options
+        .getManager()
+        ?.captureOnAbort(
+          info.targetID,
+          info.mediaPlayerController,
+          signal,
+          this._options.getZoomSettingsObserved,
+        );
+    }
   };
 
   private _capture(info: MediaLoadedInfo | null): void {
@@ -65,6 +75,12 @@ export class PreservedFrameCaptureController implements ReactiveController {
       return;
     }
 
-    manager.capture(info.targetID, info.mediaPlayerController).catch(() => {});
+    manager
+      .capture(
+        info.targetID,
+        info.mediaPlayerController,
+        this._options.getZoomSettingsObserved?.(),
+      )
+      .catch(() => {});
   }
 }

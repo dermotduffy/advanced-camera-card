@@ -5,7 +5,7 @@ import { createIssueManager } from '../../../src/card-controller/issues/factory'
 import { IssueManager } from '../../../src/card-controller/issues/issue-manager';
 import { ConditionStateManager } from '../../../src/condition-trigger/conditions/state-manager';
 import { createCardAPI } from '../../test-utils';
-import { createView } from '../../view/test-utils';
+import { createQueryFailure, createView } from '../../view/test-utils';
 import { createSubscriptionHealth } from '../test-utils';
 
 describe('createIssueManager', () => {
@@ -60,10 +60,7 @@ describe('createIssueManager', () => {
     vi.mocked(api.getConditionStateManager).mockReturnValue(stateManager);
     const manager = createIssueManager(api, createSubscriptionHealth());
 
-    manager.trigger('media_query', {
-      error: new Error('x'),
-      retry: { type: 'existing' },
-    });
+    manager.trigger('media_query', { failures: [createQueryFailure('camera')] });
     manager.trigger('initialization', { error: new Error('x') });
     manager.trigger('config_error', { error: new Error('x') });
     manager.trigger('view_incompatible', { error: new Error('x') });

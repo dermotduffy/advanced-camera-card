@@ -34,6 +34,15 @@ describe('getTriggerEventType', () => {
         }),
       ).toBe('end');
     });
+
+    it('should return "end" when the entity goes missing', () => {
+      expect(
+        getTriggerEventType({
+          entityID: 'binary_sensor.motion',
+          oldState: createStateEntity({ state: 'on' }),
+        }),
+      ).toBe('end');
+    });
   });
 
   describe('for event entities', () => {
@@ -88,5 +97,14 @@ describe('getTriggerEventType', () => {
         ).toBeNull();
       },
     );
+
+    it('should return null when the entity goes missing', () => {
+      expect(
+        getTriggerEventType({
+          entityID: 'event.front_door_doorbell',
+          oldState: createStateEntity({ state: '2026-05-24T12:00:00.000+00:00' }),
+        }),
+      ).toBeNull();
+    });
   });
 });

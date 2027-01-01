@@ -81,13 +81,13 @@ describe('ViewTrigger', () => {
     expect(callback).toHaveBeenCalledTimes(2);
   });
 
-  it('should stop triggering after destroy', () => {
+  it('should stop triggering after unsubscribing', () => {
     const { viewTrigger, stateManager, callback } = create({
       trigger: 'view',
       views: ['live'],
     });
     viewTrigger.subscribe(callback);
-    viewTrigger.destroy();
+    viewTrigger.unsubscribe();
 
     stateManager.setState({ view: 'live' });
     expect(callback).not.toHaveBeenCalled();

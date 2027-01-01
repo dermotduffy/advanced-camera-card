@@ -8,12 +8,12 @@ import {
 } from 'lit';
 import { customElement, property } from 'lit/decorators.js';
 
-import type { CameraManager } from '../../camera-manager/manager.js';
+import type { CameraManagerEpoch } from '../../camera-manager/lifecycle.js';
+import type { FoldersManager } from '../../card-controller/folders/manager.js';
 import type { ViewItemManager } from '../../card-controller/view/item-manager.js';
 import type { ViewManagerEpoch } from '../../card-controller/view/types.js';
 import type { CardWideConfig } from '../../config/schema/types.js';
 import type { ViewerConfig } from '../../config/schema/viewer.js';
-import type { ResolvedMediaCache } from '../../ha/resolved-media.js';
 import type { HomeAssistant } from '../../ha/types.js';
 
 import '../../patches/ha-hls-player.js';
@@ -46,10 +46,10 @@ export class AdvancedCameraCardViewer extends LitElement {
   public viewerConfig?: ViewerConfig;
 
   @property({ attribute: false })
-  public resolvedMediaCache?: ResolvedMediaCache;
+  public cameraManagerEpoch?: CameraManagerEpoch;
 
   @property({ attribute: false })
-  public cameraManager?: CameraManager;
+  public foldersManager?: FoldersManager;
 
   @property({ attribute: false })
   public cardWideConfig?: CardWideConfig;
@@ -74,7 +74,7 @@ export class AdvancedCameraCardViewer extends LitElement {
       !this.hass ||
       !this.viewManagerEpoch ||
       !this.viewerConfig ||
-      !this.cameraManager ||
+      !this.cameraManagerEpoch ||
       !this.cardWideConfig
     ) {
       return;
@@ -86,10 +86,12 @@ export class AdvancedCameraCardViewer extends LitElement {
       // media.
       return renderNoMediaNotification(
         {
-          cameraID: this.viewManagerEpoch.manager.getView()?.camera ?? null,
+          query: this.viewManagerEpoch.manager.getView()?.query,
+          cameraID: this.viewManagerEpoch.manager.getView()?.camera,
           inProgress: !!this.viewManagerEpoch.manager.getView()?.context?.loading?.query,
         },
-        this.cameraManager,
+        this.cameraManagerEpoch.manager,
+        this.foldersManager,
       );
     }
 
@@ -97,8 +99,8 @@ export class AdvancedCameraCardViewer extends LitElement {
       .hass=${this.hass}
       .viewManagerEpoch=${this.viewManagerEpoch}
       .viewerConfig=${this.viewerConfig}
-      .resolvedMediaCache=${this.resolvedMediaCache}
-      .cameraManager=${this.cameraManager}
+      .cameraManagerEpoch=${this.cameraManagerEpoch}
+      .foldersManager=${this.foldersManager}
       .cardWideConfig=${this.cardWideConfig}
       .viewItemManager=${this.viewItemManager}
     >

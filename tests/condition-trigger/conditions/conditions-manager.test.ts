@@ -20,6 +20,16 @@ const templateManager = createMockTemplateRenderer();
 // This file covers the manager's own orchestration: building/destroying evaluators,
 // listener management, trigger-data merging, and notifying (or not) on changes.
 
+// A media query for `stubMatchMedia()` to return, whose result the test controls.
+class FakeMediaQuery extends EventTarget {
+  public matches = false;
+
+  public setMatches(matches: boolean): void {
+    this.matches = matches;
+    this.dispatchEvent(new Event('change'));
+  }
+}
+
 // @vitest-environment jsdom
 describe('ConditionsManager', () => {
   afterEach(() => {
@@ -39,6 +49,7 @@ describe('ConditionsManager', () => {
       templateManager,
       stateManager,
     );
+    manager.subscribe();
 
     const listener = vi.fn();
     manager.addListener(listener);
@@ -57,6 +68,7 @@ describe('ConditionsManager', () => {
       templateManager,
       stateManager,
     );
+    manager.subscribe();
 
     const listener = vi.fn();
     manager.addListener(listener);
@@ -71,36 +83,142 @@ describe('ConditionsManager', () => {
     });
   });
 
-  it('should re-evaluate and notify when a subscribed condition source changes', () => {
-    const addEventListener = vi.fn();
-    const removeEventListener = vi.fn();
-    stubMatchMedia()
-      .mockReturnValueOnce({
-        addEventListener: addEventListener,
-        removeEventListener: removeEventListener,
-      } as unknown as MediaQueryList)
-      .mockReturnValueOnce({
-        matches: false,
-      } as unknown as MediaQueryList)
-      .mockReturnValueOnce({
-        matches: true,
-      } as unknown as MediaQueryList);
+  // Each case creates a manager whose condition does not match until `change()`.
+  describe.each([
+    [
+      'a state change',
+      () => {
+        const stateManager = new ConditionStateManager();
+        return {
+          manager: new ConditionsManager(
+            [{ condition: 'fullscreen', fullscreen: true }],
+            templateManager,
+            stateManager,
+          ),
+          change: () => stateManager.setState({ fullscreen: true }),
+        };
+      },
+    ],
+    [
+      'a screen change',
+      () => {
+        const screen = new FakeMediaQuery();
+        stubMatchMedia().mockReturnValue(screen);
+        return {
+          manager: new ConditionsManager(
+            [{ condition: 'screen', media_query: 'whatever' }],
+            templateManager,
+          ),
+          change: () => screen.setMatches(true),
+        };
+      },
+    ],
+    [
+      'the end of a `for` duration',
+      () => {
+        const stateManager = new ConditionStateManager();
+        stateManager.setState({
+          hass: createHASS({
+            'binary_sensor.door': createStateEntity({
+              state: 'on',
+              last_changed: new Date().toISOString(),
+            }),
+          }),
+        });
+        return {
+          manager: new ConditionsManager(
+            [
+              {
+                condition: 'state',
+                entity: 'binary_sensor.door',
+                state: 'on',
+                for: '00:00:05',
+              },
+            ],
+            templateManager,
+            stateManager,
+          ),
+          change: () => vi.advanceTimersByTime(6000),
+        };
+      },
+    ],
+  ])('should react to %s only while subscribed', (_name, createCase) => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
 
+    const setup = () => {
+      const { manager, change } = createCase();
+      const listener = vi.fn();
+      manager.addListener(listener);
+      return { manager, listener, change };
+    };
+
+    it('should not call listeners before subscribing', () => {
+      const { listener, change } = setup();
+
+      change();
+
+      expect(listener).not.toHaveBeenCalled();
+    });
+
+    it('should call listeners once while subscribed', () => {
+      const { manager, listener, change } = setup();
+
+      // A second `subscribe()` must not cause a second call.
+      manager.subscribe();
+      manager.subscribe();
+      expect(listener).not.toHaveBeenCalled();
+      change();
+
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect(manager.getEvaluation()).toEqual({ result: true });
+    });
+
+    it('should call listeners when subscribing after the change', () => {
+      const { manager, listener, change } = setup();
+      change();
+
+      manager.subscribe();
+
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect(manager.getEvaluation()).toEqual({ result: true });
+    });
+
+    it.each([
+      ['unsubscribing', (manager: ConditionsManager) => manager.unsubscribe()],
+      ['being destroyed', (manager: ConditionsManager) => manager.destroy()],
+    ])('should ignore the change after %s', (_name, stop) => {
+      const { manager, listener, change } = setup();
+      manager.subscribe();
+      stop(manager);
+
+      change();
+
+      expect(listener).not.toHaveBeenCalled();
+      expect(manager.getEvaluation()).toEqual({ result: false });
+    });
+  });
+
+  it('should leave no listener on the screen after subscribing twice and unsubscribing', () => {
+    const screen = new FakeMediaQuery();
+    stubMatchMedia().mockReturnValue(screen);
+    const added = vi.spyOn(screen, 'addEventListener');
+    const removed = vi.spyOn(screen, 'removeEventListener');
     const manager = new ConditionsManager(
       [{ condition: 'screen' as const, media_query: 'whatever' }],
       templateManager,
     );
 
-    const listener = vi.fn();
-    manager.addListener(listener);
+    manager.subscribe();
+    manager.subscribe();
+    manager.unsubscribe();
 
-    // Fire the media-query change; the manager re-evaluates and notifies.
-    addEventListener.mock.calls[0][1]();
-    expect(listener).toHaveBeenCalledWith({ result: true }, undefined);
-
-    // Destroy tears the subscription down.
-    manager.destroy();
-    expect(removeEventListener).toHaveBeenCalled();
+    expect(added).toHaveBeenCalledTimes(2);
+    expect(removed.mock.calls).toEqual(added.mock.calls);
   });
 
   describe('should handle a state condition with for', () => {
@@ -135,11 +253,13 @@ describe('ConditionsManager', () => {
     }): ConditionsManager => {
       const stateManager = options?.stateManager ?? new ConditionStateManager();
       stateManager.setState(createDoorState('on'));
-      return new ConditionsManager(
+      const manager = new ConditionsManager(
         options?.conditions ?? [doorOpenFor5s],
         templateManager,
         stateManager,
       );
+      manager.subscribe();
+      return manager;
     };
 
     it('should notify once the duration passes without further state updates', () => {
@@ -215,6 +335,7 @@ describe('ConditionsManager', () => {
         templateManager,
         stateManager,
       );
+      manager.subscribe();
 
       const listener = vi.fn();
       manager.addListener(listener);
@@ -244,6 +365,7 @@ describe('ConditionsManager', () => {
         templateManager,
         stateManager,
       );
+      manager.subscribe();
 
       const listener = vi.fn();
       manager.addListener(listener);
@@ -261,6 +383,7 @@ describe('ConditionsManager', () => {
         templateManager,
         stateManager,
       );
+      manager.subscribe();
 
       const listener = vi.fn();
       manager.addListener(listener);
@@ -278,6 +401,7 @@ describe('ConditionsManager', () => {
         templateManager,
         stateManager,
       );
+      manager.subscribe();
 
       const listener = vi.fn();
       manager.addListener(listener);
@@ -316,6 +440,7 @@ describe('ConditionsManager', () => {
         templateManager,
         stateManager,
       );
+      manager.subscribe();
 
       // The disabled condition is ignored, so with no remaining conditions the
       // result is true even though fullscreen does not match.
@@ -331,6 +456,7 @@ describe('ConditionsManager', () => {
         templateManager,
         stateManager,
       );
+      manager.subscribe();
 
       stateManager.setState({ fullscreen: false });
       expect(manager.getEvaluation()).toEqual({ result: false });
@@ -355,6 +481,7 @@ describe('ConditionsManager', () => {
         templateManager,
         stateManager,
       );
+      manager.subscribe();
 
       stateManager.setState({ fullscreen: false });
 
@@ -377,6 +504,7 @@ describe('ConditionsManager', () => {
         templateManager,
         stateManager,
       );
+      manager.subscribe();
 
       stateManager.setState({ fullscreen: false });
 
@@ -396,6 +524,7 @@ describe('ConditionsManager', () => {
         templateManager,
         stateManager,
       );
+      manager.subscribe();
 
       stateManager.setState({ fullscreen: false });
 
@@ -421,6 +550,7 @@ describe('ConditionsManager', () => {
         templateManager,
         stateManager,
       );
+      manager.subscribe();
 
       // Flag off: the condition is disabled and ignored, so the result is true.
       expect(manager.getEvaluation()).toEqual({ result: true });

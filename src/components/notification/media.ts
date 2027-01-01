@@ -1,11 +1,14 @@
 import type { TemplateResult } from 'lit';
 
 import type { CameraManager } from '../../camera-manager/manager.js';
+import type { FoldersManager } from '../../card-controller/folders/manager.js';
 import {
   createMediaNotification,
   type MediaNotificationOptions,
 } from '../../components-lib/notification/media.js';
+import { getMediaTargetTitle } from '../../components-lib/notification/source-title.js';
 import { localize } from '../../localize/localize.js';
+import type { UnifiedQuery } from '../../view/unified-query.js';
 import { renderNotificationBlock } from './block.js';
 
 // Render the standard media notification block: a short titled heading (with
@@ -18,7 +21,8 @@ export function renderMediaNotification(
 }
 
 interface NoMediaOptions {
-  cameraID: string | null;
+  query?: UnifiedQuery | null;
+  cameraID?: string | null;
   inProgress?: boolean;
 }
 
@@ -26,17 +30,13 @@ interface NoMediaOptions {
 export function renderNoMediaNotification(
   options: NoMediaOptions,
   cameraManager?: CameraManager,
+  foldersManager?: FoldersManager,
 ): TemplateResult {
-  const cameraID =
-    options.cameraID ?? cameraManager?.getStore().getDefaultCameraID() ?? null;
-  const targetTitle = cameraID
-    ? cameraManager?.getCameraMetadata(cameraID)?.title ?? cameraID
-    : undefined;
-
   return renderMediaNotification({
     title: localize(options.inProgress ? 'error.awaiting_media' : 'common.no_media'),
     icon: 'mdi:multimedia',
-    targetTitle,
+    targetTitle:
+      getMediaTargetTitle(options, cameraManager, foldersManager) ?? undefined,
     inProgress: !!options.inProgress,
     troubleshooting: false,
   });

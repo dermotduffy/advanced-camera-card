@@ -45,7 +45,6 @@ import { ViewItemClassifier } from '../../../view/item-classifier';
 import type { ViewItemCapabilities } from '../../../view/types';
 import type { TemplateRenderer } from '../../templates';
 import type {
-  DownloadHelpers,
   EngineOptions,
   FolderPathLevel,
   FolderQuery,
@@ -121,13 +120,12 @@ export class HAFoldersEngine implements FoldersEngine {
   public async getDownloadPath(
     hass: HomeAssistant,
     item: ViewItem,
-    helpers?: DownloadHelpers,
   ): Promise<Endpoint | null> {
     if (!ViewItemClassifier.isMedia(item)) {
       return null;
     }
 
-    return getMediaDownloadPath(hass, item.getContentID(), helpers?.resolvedMediaCache);
+    return getMediaDownloadPath(hass, item.getContentID());
   }
 
   public async favorite(

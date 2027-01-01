@@ -6,7 +6,6 @@ import {
   type TemplateResult,
 } from 'lit';
 import { customElement } from 'lit/decorators.js';
-import { classMap } from 'lit/directives/class-map.js';
 import { ifDefined } from 'lit/directives/if-defined.js';
 import { createRef, ref, type Ref } from 'lit/directives/ref.js';
 import { styleMap } from 'lit/directives/style-map.js';
@@ -66,6 +65,7 @@ import type { MediaLoadedInfoEventDetail } from './types.js';
 import { hasAction } from './utils/action.js';
 import { getReleaseVersion } from './utils/build-info.js';
 import type { Diagnostics } from './utils/diagnostics.js';
+import { getViewTargetID } from './view/target-id.js';
 
 // ***************************************************************************
 //                         General Card-Wide Notes
@@ -364,6 +364,7 @@ export class AdvancedCameraCard extends LitElement {
             ? this._controller.getPreservedFrameManager().getShowingFrame(view.camera)
             : null,
         })}
+        .targetID=${(view && getViewTargetID(view)) ?? undefined}
         .config=${this._config.status_bar}
         .autoHideState=${this._getAutoHideState()}
       ></advanced-camera-card-status-bar>
@@ -371,7 +372,7 @@ export class AdvancedCameraCard extends LitElement {
   }
 
   protected updated(): void {
-    if (this._controller.getInitializationManager().areMandatoryAspectsInitialized()) {
+    if (this._controller.getInitializationManager().isReady()) {
       void this._controller.getQueryStringManager().executeIfNecessary();
     }
   }
@@ -396,22 +397,6 @@ export class AdvancedCameraCard extends LitElement {
     if (!this._hass) {
       return;
     }
-
-    const outerlayUsed =
-      this._config?.menu.style === 'outside' ||
-      this._config?.status_bar.style === 'outside';
-
-    const mainClasses = {
-      main: true,
-      'curve-top':
-        !outerlayUsed ||
-        (this._config?.menu.position !== 'top' &&
-          this._config?.status_bar.position !== 'top'),
-      'curve-bottom':
-        !outerlayUsed ||
-        (this._config?.menu.position !== 'bottom' &&
-          this._config?.status_bar.position !== 'bottom'),
-    };
 
     const actions = this._controller.getActionsManager().getMergedActions();
     const cameraManager = this._controller.getCameraManager();
@@ -482,17 +467,16 @@ export class AdvancedCameraCard extends LitElement {
             : ''}
           ${this._renderMenuStatusContainer('top')}
           ${this._renderMenuStatusContainer('overlay')}
-          <div ${ref(this._refMain)} class="${classMap(mainClasses)}">
+          <div ${ref(this._refMain)} class="main">
             <advanced-camera-card-views
               ${ref(this._refViews)}
               .hass=${this._hass}
               .stateWatcher=${this._controller.getHASSManager().getStateWatcher()}
               .viewManagerEpoch=${this._controller.getViewManager().getEpoch()}
-              .cameraManager=${cameraManager}
+              .cameraManagerEpoch=${cameraManager.getEpoch()}
               .foldersManager=${this._controller.getFoldersManager()}
               .viewItemManager=${this._controller.getViewItemManager()}
               .preservedFrameManager=${this._controller.getPreservedFrameManager()}
-              .resolvedMediaCache=${this._controller.getResolvedMediaCache()}
               .config=${this._controller.getConfigManager().getConfig()}
               .cardWideConfig=${this._controller.getConfigManager().getCardWideConfig()}
               .rawConfig=${this._controller.getConfigManager().getRawConfig()}

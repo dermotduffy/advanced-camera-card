@@ -1,0 +1,49 @@
+type: custom:advanced-camera-card
+cameras:
+  - camera_entity: camera.parking_lot
+  - camera_entity: camera.stairwell
+elements:
+  - type: custom:advanced-camera-card-conditional
+    conditions:
+      - condition: camera
+        cameras:
+          - camera.parking_lot
+    elements:
+      - type: custom:advanced-camera-card-menu-submenu
+        icon: mdi:car
+        permanent: true
+        items:
+          - title: Parking Lot Lights
+            icon: mdi:lightbulb
+            entity: light.parking_lot_lights
+            tap_action:
+              action: toggle
+      - type: custom:advanced-camera-card-menu-state-icon
+        entity: light.parking_lot_lights
+        permanent: true
+  - type: custom:advanced-camera-card-conditional
+    conditions:
+      - condition: camera
+        cameras:
+          - camera.stairwell
+    elements:
+      - type: custom:advanced-camera-card-menu-submenu
+        icon: mdi:stairs
+        permanent: true
+        items:
+          - title: Stairwell Lights
+            icon: mdi:lightbulb
+            entity: light.stairwell_lights
+            tap_action:
+              action: toggle
+          - title: Stairwell Lamp
+            icon: mdi:lightbulb
+            entity: light.stairwell_lamp
+            tap_action:
+              action: toggle
+      - type: custom:advanced-camera-card-menu-state-icon
+        entity: light.stairwell_lights
+        permanent: true
+      - type: custom:advanced-camera-card-menu-state-icon
+        entity: light.stairwell_lamp
+        permanent: true

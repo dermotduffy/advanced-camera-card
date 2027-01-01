@@ -8,6 +8,7 @@ import type {
   HassServiceTarget,
   MessageBase,
 } from 'home-assistant-js-websocket';
+import type { ReadonlyDeep } from 'type-fest';
 import { z } from 'zod';
 
 declare global {
@@ -107,11 +108,21 @@ export interface ServiceCallRequest {
   target?: HassServiceTarget;
 }
 
+// The subset of an entity registry entry that Home Assistant keeps in
+// `hass.entities`, which holds every enabled entity.
+export interface EntityRegistryDisplayEntry {
+  entity_id: string;
+  device_id?: string;
+  hidden?: boolean;
+  platform?: string;
+}
+
 export interface HomeAssistant {
   auth: Auth;
   connection: Connection;
   connected: boolean;
   states: HassEntities;
+  entities: Record<string, EntityRegistryDisplayEntry>;
   services: HassServices;
   config: HassConfig;
   themes: Themes;
@@ -135,8 +146,8 @@ export interface HomeAssistant {
   callService: (
     domain: ServiceCallRequest['domain'],
     service: ServiceCallRequest['service'],
-    serviceData?: ServiceCallRequest['serviceData'],
-    target?: ServiceCallRequest['target'],
+    serviceData?: ReadonlyDeep<ServiceCallRequest['serviceData']>,
+    target?: ReadonlyDeep<ServiceCallRequest['target']>,
   ) => Promise<void>;
   callApi: <T>(
     method: 'GET' | 'POST' | 'PUT' | 'DELETE',
@@ -235,7 +246,9 @@ export interface ActionHandlerOptions {
 export interface HassStateDifference {
   entityID: string;
   oldState?: HassEntity;
-  newState: HassEntity;
+
+  // Not set when the entity is missing (e.g. Home Assistant is still starting).
+  newState?: HassEntity;
 }
 
 // *************************************************************************

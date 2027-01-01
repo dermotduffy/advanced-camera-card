@@ -1,4 +1,5 @@
 import { ReactiveElement } from 'lit';
+import { isEqual } from 'lodash-es';
 import { assert, vi } from 'vitest';
 
 import type { ZoomSettingsObserved } from '../../src/components-lib/zoom/types';
@@ -6,6 +7,7 @@ import type {
   AdvancedCameraCardSelect,
   SelectValues,
 } from '../../src/components/select';
+import type { AdvancedCameraCardThumbnail } from '../../src/components/thumbnail/thumbnail';
 import type {
   PartialAdvancedCameraCardConfig,
   RawAdvancedCameraCardConfig,
@@ -17,7 +19,7 @@ import { createLogAction } from '../../src/utils/action';
 import { isRecord, isTruthy } from '../../src/utils/basic';
 import { fireAdvancedCameraCardEvent } from '../../src/utils/fire-advanced-camera-card-event';
 import { Timer } from '../../src/utils/timer';
-import { clickElement, deepQuery, deepQueryAll, holdElement } from './dom';
+import { clickElement, deepQuery, deepQueryAll, holdElement, hoverElement } from './dom';
 import { FakeHASS, type FakeEntityOptions } from './fake-hass';
 import { createFixtureURL, SNAPSHOT_FIXTURE_FILENAME } from './fixtures';
 import { defineHAElementStubs } from './ha-element-stubs';
@@ -51,6 +53,45 @@ export const createStillImageCameraConfig = (
     refresh_seconds: 0,
   },
 });
+
+const getCameraPictureURL = (cameraEntity: string): string =>
+  `${STILL_FIXTURE_URL}?camera=${cameraEntity}`;
+
+/**
+ * Configure cameras that each show a picture with a URL of its own, so that
+ * `waitForCameraPicture` can tell them apart.
+ */
+export const createPictureCameraConfigs = (
+  cameraEntities: string[],
+): RawAdvancedCameraCardConfig[] =>
+  cameraEntities.map((cameraEntity) =>
+    createStillImageCameraConfig(cameraEntity, getCameraPictureURL(cameraEntity)),
+  );
+
+/**
+ * Wait for the picture of a camera from `createPictureCameraConfigs` to be in
+ * view, as a carousel also renders cameras that are scrolled out of view.
+ */
+export const waitForCameraPicture = async (
+  card: MountedCard,
+  cameraEntity: string,
+): Promise<void> => {
+  await card.waitForRender(() => {
+    const box = card.card.getBoundingClientRect();
+    return (
+      deepQueryAll<HTMLImageElement>(card.card, 'img').some((image) => {
+        const center =
+          image.getBoundingClientRect().left + image.getBoundingClientRect().width / 2;
+        return (
+          image.src.includes(`?camera=${cameraEntity}`) &&
+          image.naturalWidth > 0 &&
+          center > box.left &&
+          center < box.right
+        );
+      }) || null
+    );
+  }, `the picture of ${cameraEntity}`);
+};
 
 export interface FakeCameraDescription {
   entityID: string;
@@ -154,6 +195,28 @@ export const createInitializedAutomation = (): RawAdvancedCameraCardConfig => ({
   triggers: [{ trigger: 'initialized' }],
   actions: [createLogAction(CARD_INITIALIZED_MESSAGE.source)],
 });
+
+/**
+ * Disconnect the card from the page and connect it again, as Home Assistant does
+ * when the user switches to another dashboard tab and returns. The card must be
+ * configured with `createInitializedAutomation()`, which shows when it has started
+ * again.
+ */
+export const reconnectCard = async (card: MountedCard): Promise<void> => {
+  await card.console.waitForMessage(CARD_INITIALIZED_MESSAGE);
+  const count = card.console.countMessages(CARD_INITIALIZED_MESSAGE);
+
+  card.detach();
+
+  // Let every element finish reacting to leaving the page.
+  await flushPromises();
+
+  // Give the card the current state only after it is back on the page.
+  card.attach();
+  card.renewHASS();
+
+  await card.console.waitForMessage(CARD_INITIALIZED_MESSAGE, { count: count + 1 });
+};
 
 const isMediaLoadedInfoEventDetail = (
   detail: unknown,
@@ -286,13 +349,9 @@ export const setMediaFilter = async (
   label: string,
   value: SelectValues,
 ): Promise<void> => {
-  const select = deepQuery<AdvancedCameraCardSelect>(
-    card.card,
+  const select = await card.waitForSelector<AdvancedCameraCardSelect>(
     `advanced-camera-card-select[label="${label}"]`,
   );
-  if (!select) {
-    throw new Error(`There is no media filter selector labelled: ${label}`);
-  }
   select.value = value;
   fireAdvancedCameraCardEvent(select, 'select:change', value);
   await card.updateComplete;
@@ -307,12 +366,57 @@ export const getThumbnails = (root: ParentNode): HTMLElement[] =>
 export const getSelectedThumbnail = (root: ParentNode): HTMLElement | null =>
   deepQuery<HTMLElement>(root, 'advanced-camera-card-thumbnail.slide-selected');
 
-export const clickThumbnail = async (root: ParentNode, index: number): Promise<void> => {
-  const thumbnail = getThumbnails(root)[index];
+export const clickThumbnail = async (
+  card: MountedCard,
+  index: number,
+): Promise<void> => {
+  const thumbnail = getThumbnails(card.card)[index];
   if (!thumbnail) {
     throw new Error(`There is no thumbnail at index ${index} to click`);
   }
+
+  // A thumbnail only fetches its image once it is on screen.
+  thumbnail.scrollIntoView({ block: 'nearest' });
+
+  // The browser drops a click pressed on the loading placeholder and released
+  // on the image that replaced it. Instead, wait for the real thumbnail to
+  // load.
+  await card.waitForRender(
+    () => (deepQuery(thumbnail, '.skeleton') ? null : true),
+    `thumbnail ${index} to finish loading`,
+  );
+
   await clickElement(thumbnail);
+};
+
+/**
+ * Hover a thumbnail and wait for its controls to slide into place, ready to be
+ * clicked.
+ */
+export const hoverThumbnail = async (
+  card: MountedCard,
+  index: number,
+): Promise<void> => {
+  const thumbnail = getThumbnails(card.card)[index];
+  if (!thumbnail) {
+    throw new Error(`There is no thumbnail at index ${index} to hover`);
+  }
+
+  await hoverElement(thumbnail);
+
+  // Wait for the controls to stop moving, so that a click on one lands the first
+  // time. Playwright retries a click on a moving control and scrolls the page as
+  // it does, after which WebKit may decide the pointer has left the thumbnail
+  // and re-hide the controls.
+  await card.waitForRender(() => {
+    const controls = deepQuery(thumbnail, '.controls');
+
+    // A CSS transform holds the controls out of place until they have finished
+    // sliding in.
+    return controls && new DOMMatrix(getComputedStyle(controls).transform).isIdentity
+      ? true
+      : null;
+  }, `the controls of thumbnail ${index} to slide into place`);
 };
 
 export const holdThumbnail = async (root: ParentNode, index: number): Promise<void> => {
@@ -330,6 +434,23 @@ export const waitForThumbnails = async (
   await card.waitForRender(
     () => (getThumbnails(card.card).length === count ? true : null),
     `${count} thumbnail(s)`,
+  );
+};
+
+export const waitForThumbnailIDs = async (
+  card: MountedCard,
+  ids: string[],
+): Promise<void> => {
+  await card.waitForRender(
+    () =>
+      isEqual(
+        deepQueryAll<AdvancedCameraCardThumbnail>(
+          card.card,
+          'advanced-camera-card-thumbnail',
+        ).map((thumbnail) => thumbnail.item?.getID()),
+        ids,
+      ) || null,
+    `the thumbnails ${ids.join(', ')}`,
   );
 };
 
@@ -355,18 +476,23 @@ export const waitForMediaViewerMedia = async (
  * is within it, so that is what a real pointer can reach.
  */
 export const clickNextPreviousMedia = async (
-  root: ParentNode,
+  card: MountedCard,
   side: 'left' | 'right',
 ): Promise<void> => {
-  const control = deepQuery(
-    root,
-    `advanced-camera-card-next-previous-control[slot="${side}"]`,
-  );
-  const clickable = control ? deepQuery(control, '.controls') : null;
-  if (!clickable) {
-    throw new Error(`The media viewer is showing no ${side} control`);
-  }
-  await clickElement(clickable);
+  // Wait for the viewer to resize to fit its first media: a control that moves
+  // between the press and the release of a click never receives the click.
+  await card.events.waitForFirst('advanced-camera-card:media:loaded');
+
+  // Wait for the control's thumbnail to replace its loading placeholder, as the
+  // browser drops a click pressed on one and released on the other.
+  const thumbnail = await card.waitForRender(() => {
+    const control = deepQuery(
+      card.card,
+      `advanced-camera-card-next-previous-control[slot="${side}"]`,
+    );
+    return control ? deepQuery(control, 'img.controls') : null;
+  }, `the thumbnail on the ${side} control`);
+  await clickElement(thumbnail);
 };
 
 // Enough wheel movement to drag the media viewer a whole media item along.

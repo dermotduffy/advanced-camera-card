@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import type { KeyedIssueDescription } from '../../src/card-controller/issues/types';
 import { StatusBarItemManager } from '../../src/card-controller/status-bar-item-manager';
 import type { StatusBarString } from '../../src/config/schema/actions/types';
+import { statusBarConfigSchema } from '../../src/config/schema/status-bar';
+import type { Severity } from '../../src/severity';
+import { createNotificationAction } from '../../src/utils/action';
 import { formatDateTime } from '../../src/utils/date/localized';
 import { QueryResults } from '../../src/view/query-results';
 import { createCameraManager, createStore } from '../camera-manager/test-utils';
@@ -445,6 +449,132 @@ describe('StatusBarItemManager', () => {
         expect(items).toContainEqual(
           expect.objectContaining({
             icon: 'mdi:update',
+            priority: 90,
+          }),
+        );
+      });
+    });
+
+    describe('issue title', () => {
+      const createIssue = (
+        severity: Severity,
+        heading: string | null,
+      ): KeyedIssueDescription => ({
+        key: 'media_query',
+        issue: {
+          icon: 'mdi:alert',
+          severity,
+          notification: heading ? { heading: { text: heading } } : {},
+        },
+      });
+
+      const createLiveCameraManager = () => {
+        const cameraManager = createCameraManager(
+          createStore([{ cameraID: 'camera-1' }]),
+        );
+        vi.mocked(cameraManager.getCameraMetadata).mockReturnValue({
+          title: 'Camera Title',
+          icon: { icon: 'mdi:camera' },
+        });
+        return cameraManager;
+      };
+
+      it('should show the heading of the first high severity issue in a view without a title', () => {
+        const manager = new StatusBarItemManager(createCardAPI());
+        const firstHigh = createIssue('high', 'First high');
+
+        expect(
+          manager.calculateItems({
+            view: createView({ view: 'gallery' }),
+            issues: [
+              createIssue('medium', 'Medium'),
+              createIssue('high', null),
+              firstHigh,
+              createIssue('high', 'Second high'),
+            ],
+          }),
+        ).toContainEqual({
+          type: 'custom:advanced-camera-card-status-bar-string' as const,
+          string: 'Error: First high',
+          expand: true,
+          actions: {
+            tap_action: createNotificationAction(firstHigh.issue.notification),
+          },
+        });
+      });
+
+      it.each([['medium' as const], ['low' as const]])(
+        'should not show for a %s severity issue',
+        (severity) => {
+          const manager = new StatusBarItemManager(createCardAPI());
+
+          expect(
+            manager.calculateItems({
+              view: createView({ view: 'gallery' }),
+              issues: [createIssue(severity, 'Title')],
+            }),
+          ).not.toContainEqual(expect.objectContaining({ string: 'Error: Title' }));
+        },
+      );
+
+      it('should not show without an issue heading', () => {
+        const manager = new StatusBarItemManager(createCardAPI());
+
+        expect(
+          manager.calculateItems({
+            view: createView({ view: 'gallery' }),
+            issues: [createIssue('high', null)],
+          }),
+        ).not.toContainEqual(
+          expect.objectContaining({
+            type: 'custom:advanced-camera-card-status-bar-string' as const,
+          }),
+        );
+      });
+
+      it('should not show beside a title', () => {
+        const manager = new StatusBarItemManager(createCardAPI());
+
+        expect(
+          manager.calculateItems({
+            cameraManager: createLiveCameraManager(),
+            view: createView({ view: 'live', camera: 'camera-1' }),
+            issues: [createIssue('high', 'Title')],
+          }),
+        ).not.toContainEqual(expect.objectContaining({ string: 'Error: Title' }));
+      });
+
+      it('should show in place of a disabled title', () => {
+        const manager = new StatusBarItemManager(createCardAPI());
+
+        expect(
+          manager.calculateItems({
+            statusConfig: statusBarConfigSchema.parse({
+              items: { title: { enabled: false } },
+            }),
+            cameraManager: createLiveCameraManager(),
+            view: createView({ view: 'live', camera: 'camera-1' }),
+            issues: [createIssue('high', 'Title')],
+          }),
+        ).toContainEqual(expect.objectContaining({ string: 'Error: Title' }));
+      });
+
+      it('should apply the issues settings', () => {
+        const manager = new StatusBarItemManager(createCardAPI());
+
+        expect(
+          manager.calculateItems({
+            statusConfig: statusBarConfigSchema.parse({
+              items: { issues: { enabled: false, priority: 90 } },
+            }),
+            view: createView({ view: 'gallery' }),
+            issues: [createIssue('high', 'Title')],
+          }),
+        ).toContainEqual(
+          expect.objectContaining({
+            string: 'Error: Title',
+            enabled: false,
+            permanent: true,
             priority: 90,
           }),
         );

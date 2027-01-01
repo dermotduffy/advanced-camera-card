@@ -3,14 +3,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import { ResolvedMediaController } from '../../src/components-lib/resolved-media-controller';
-import { ResolvedMediaCache, resolveMedia } from '../../src/ha/resolved-media';
-import type * as HAResolvedMedia from '../../src/ha/resolved-media';
-import type { HomeAssistant, ResolvedMedia } from '../../src/ha/types';
+import { resolveMedia } from '../../src/ha/resolved-media';
+import type { ResolvedMedia } from '../../src/ha/types';
 import { createHASS, flushPromises } from '../test-utils';
 import { createPromiseWithResolvers } from '../utils/test-utils';
 
-vi.mock('../../src/ha/resolved-media', async (importOriginal) => ({
-  ...(await importOriginal<typeof HAResolvedMedia>()),
+vi.mock('../../src/ha/resolved-media', () => ({
   resolveMedia: vi.fn(),
 }));
 
@@ -39,36 +37,19 @@ describe('ResolvedMediaController', () => {
   it('should resolve media and request a host update', async () => {
     const host = mock<ReactiveControllerHost>();
     const hass = createHASS();
-    const cache = new ResolvedMediaCache();
     const resolvedMedia = createResolvedMedia();
     vi.mocked(resolveMedia).mockResolvedValue(resolvedMedia);
 
     const controller = new ResolvedMediaController(host, () => ({
       hass: hass,
       contentID: CONTENT_ID,
-      cache: cache,
     }));
 
     await controller.hostUpdate();
 
-    expect(resolveMedia).toHaveBeenCalledWith(hass, CONTENT_ID, cache);
+    expect(resolveMedia).toHaveBeenCalledWith(hass, CONTENT_ID);
     expect(controller.getValue()).toBe(resolvedMedia);
     expect(host.requestUpdate).toHaveBeenCalled();
-  });
-
-  it('should resolve media without a cache', async () => {
-    const host = mock<ReactiveControllerHost>();
-    const hass = createHASS();
-    vi.mocked(resolveMedia).mockResolvedValue(createResolvedMedia());
-
-    const controller = new ResolvedMediaController(host, () => ({
-      hass: hass,
-      contentID: CONTENT_ID,
-    }));
-
-    await controller.hostUpdate();
-
-    expect(resolveMedia).toHaveBeenCalledWith(hass, CONTENT_ID, null);
   });
 
   it('should not resolve media without hass', async () => {
@@ -179,90 +160,27 @@ describe('ResolvedMediaController', () => {
     expect(controller.getValue()).toBeNull();
   });
 
-  it('should apply a cached value without awaiting', () => {
-    const host = mock<ReactiveControllerHost>();
-    const cache = new ResolvedMediaCache();
-    const resolvedMedia = createResolvedMedia();
-    cache.set(CONTENT_ID, resolvedMedia);
-
-    const controller = new ResolvedMediaController(host, () => ({
-      hass: createHASS(),
-      contentID: CONTENT_ID,
-      cache: cache,
-    }));
-
-    controller.hostUpdate();
-
-    expect(controller.getValue()).toBe(resolvedMedia);
-    expect(resolveMedia).not.toHaveBeenCalled();
-  });
-
-  it('should ignore a slow result superseded by a cached value', async () => {
-    const cache = new ResolvedMediaCache();
-    const cached = createResolvedMedia('http://cached');
-    cache.set(OTHER_CONTENT_ID, cached);
-
-    const options = { hass: createHASS(), contentID: CONTENT_ID, cache: cache };
-    const deferred = createPromiseWithResolvers<ResolvedMedia>();
-    vi.mocked(resolveMedia).mockReturnValueOnce(deferred.promise);
+  it('should resolve media again when it is shown again', async () => {
+    const options = { hass: createHASS(), contentID: CONTENT_ID };
+    const fresh = createResolvedMedia('http://fresh');
+    vi.mocked(resolveMedia)
+      .mockResolvedValueOnce(createResolvedMedia('http://earlier'))
+      .mockResolvedValueOnce(createResolvedMedia('http://other'))
+      .mockResolvedValueOnce(fresh);
 
     const controller = new ResolvedMediaController(
       mock<ReactiveControllerHost>(),
       () => options,
     );
 
-    const slowUpdate = controller.hostUpdate();
-
+    await controller.hostUpdate();
     options.contentID = OTHER_CONTENT_ID;
-    controller.hostUpdate();
-    expect(controller.getValue()).toBe(cached);
-
-    deferred.resolve(createResolvedMedia('http://slow'));
-    await slowUpdate;
-    await flushPromises();
-
-    expect(controller.getValue()).toBe(cached);
-  });
-
-  it('should treat an absent cache and a null cache as the same inputs', async () => {
-    const options: { hass: HomeAssistant; contentID: string; cache?: null } = {
-      hass: createHASS(),
-      contentID: CONTENT_ID,
-    };
-    vi.mocked(resolveMedia).mockResolvedValue(createResolvedMedia());
-
-    const controller = new ResolvedMediaController(
-      mock<ReactiveControllerHost>(),
-      () => options,
-    );
-
+    await controller.hostUpdate();
+    options.contentID = CONTENT_ID;
     await controller.hostUpdate();
 
-    options.cache = null;
-    await controller.hostUpdate();
-
-    expect(resolveMedia).toHaveBeenCalledTimes(1);
-  });
-
-  it('should request again when the cache changes', async () => {
-    const options = {
-      hass: createHASS(),
-      contentID: CONTENT_ID,
-      cache: new ResolvedMediaCache(),
-    };
-    vi.mocked(resolveMedia).mockResolvedValue(createResolvedMedia());
-
-    const controller = new ResolvedMediaController(
-      mock<ReactiveControllerHost>(),
-      () => options,
-    );
-
-    await controller.hostUpdate();
-
-    options.cache = new ResolvedMediaCache();
-    await controller.hostUpdate();
-
-    expect(resolveMedia).toHaveBeenCalledTimes(2);
+    expect(resolveMedia).toHaveBeenCalledTimes(3);
+    expect(controller.getValue()).toBe(fresh);
   });
 
   it('should ignore a slow result for superseded inputs', async () => {

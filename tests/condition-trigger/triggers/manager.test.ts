@@ -104,6 +104,22 @@ describe('TriggersManager', () => {
     expect(listener).not.toHaveBeenCalled();
   });
 
+  it('should trigger only while subscribed', () => {
+    const { manager, stateManager, listener } = create([
+      { trigger: 'camera', cameras: ['front'] },
+    ]);
+    manager.addListener(listener);
+
+    manager.unsubscribe();
+    stateManager.setState({ camera: 'front' });
+    expect(listener).not.toHaveBeenCalled();
+
+    manager.subscribe();
+    stateManager.setState({ camera: 'back' });
+    stateManager.setState({ camera: 'front' });
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
   it('should subscribe its evaluators only once', () => {
     const { manager, stateManager, listener } = create([
       { trigger: 'camera', cameras: ['front'] },

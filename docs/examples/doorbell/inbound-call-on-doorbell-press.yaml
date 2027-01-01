@@ -1,0 +1,14 @@
+type: custom:advanced-camera-card
+cameras:
+  - camera_entity: camera.doorbell
+    # Two-way audio needs `go2rtc` with `webrtc`, or the `ha` live provider
+    # on Home Assistant 2026.11 and later.
+    live_provider: go2rtc
+    go2rtc:
+      modes:
+        - webrtc
+    triggers:
+      entities:
+        - event.doorbell
+profiles:
+  - doorbell

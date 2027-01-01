@@ -7,6 +7,11 @@
   overflow-x: clip;
   overflow-y: auto;
 
+  // Browsers do not scroll-anchor at the top, where newer media loads, so the
+  // gallery core controller anchors itself; native anchoring would double the
+  // controller's scroll adjustments.
+  overflow-anchor: none;
+
   // Hide scrollbar: IE and Edge
   -ms-overflow-style: none;
 

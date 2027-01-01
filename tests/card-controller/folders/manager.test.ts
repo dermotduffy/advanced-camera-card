@@ -5,13 +5,12 @@ import type { FoldersExecutor } from '../../../src/card-controller/folders/execu
 import { FoldersManager } from '../../../src/card-controller/folders/manager';
 import type { FolderQuery } from '../../../src/card-controller/folders/types';
 import type { FolderConfigWithoutID } from '../../../src/config/schema/folders';
-import { ResolvedMediaCache } from '../../../src/ha/resolved-media';
 import { QuerySource } from '../../../src/query-source';
 import type { Endpoint } from '../../../src/types';
 import { ViewFolder } from '../../../src/view/item';
 import type { ViewItemCapabilities } from '../../../src/view/types';
 import { createCardAPI, createFolder, createHASS } from '../../test-utils';
-import { TestViewMedia } from '../../view/test-utils';
+import { createQueryOutcome, TestViewMedia } from '../../view/test-utils';
 
 describe('FoldersManager', () => {
   it('should initialize with no folders', () => {
@@ -187,9 +186,9 @@ describe('FoldersManager', () => {
         path: [{}],
       };
 
-      expect(await manager.expandFolder(query, conditionState, engineOptions)).toEqual([
-        media,
-      ]);
+      expect(await manager.expandFolder(query, conditionState, engineOptions)).toEqual(
+        createQueryOutcome([media]),
+      );
 
       expect(executor.expandFolder).toHaveBeenCalledWith(
         hass,
@@ -211,12 +210,12 @@ describe('FoldersManager', () => {
           folder,
           path: [{}],
         }),
-      ).toBeNull();
+      ).toEqual(createQueryOutcome([]));
 
       expect(executor.expandFolder).not.toHaveBeenCalled();
     });
 
-    it('should return null for query with unsupported filters', async () => {
+    it('should return no items for a query with unsupported filters', async () => {
       const hass = createHASS();
       const api = createCardAPI();
       vi.mocked(api.getHASSManager().getHASS).mockReturnValue(hass);
@@ -232,8 +231,46 @@ describe('FoldersManager', () => {
         favorite: true,
       };
 
-      expect(await manager.expandFolder(query)).toBeNull();
+      expect(await manager.expandFolder(query)).toEqual(createQueryOutcome([]));
       expect(executor.expandFolder).not.toHaveBeenCalled();
+    });
+
+    it('should return no items and no failures for a folder without results', async () => {
+      const api = createCardAPI();
+      vi.mocked(api.getHASSManager().getHASS).mockReturnValue(createHASS());
+      const executor = mock<FoldersExecutor>();
+      executor.expandFolder.mockResolvedValue(null);
+      const manager = new FoldersManager(api, executor);
+
+      expect(
+        await manager.expandFolder({
+          source: QuerySource.Folder,
+          folder: createFolder({ id: 'folder-1' }),
+          path: [{}],
+        }),
+      ).toEqual(createQueryOutcome([]));
+    });
+
+    it('should return a failure for the folder when the executor throws an error', async () => {
+      const api = createCardAPI();
+      vi.mocked(api.getHASSManager().getHASS).mockReturnValue(createHASS());
+      const error = new Error('browse failed');
+      const executor = mock<FoldersExecutor>();
+      executor.expandFolder.mockRejectedValue(error);
+      const manager = new FoldersManager(api, executor);
+
+      expect(
+        await manager.expandFolder({
+          source: QuerySource.Folder,
+          folder: createFolder({ id: 'folder-1' }),
+          path: [{}],
+        }),
+      ).toEqual(
+        createQueryOutcome(
+          [],
+          [{ error, source: QuerySource.Folder, ids: new Set(['folder-1']) }],
+        ),
+      );
     });
   });
 
@@ -295,8 +332,6 @@ describe('FoldersManager', () => {
       const api = createCardAPI();
       const hass = createHASS();
       vi.mocked(api.getHASSManager().getHASS).mockReturnValue(hass);
-      const cache = new ResolvedMediaCache();
-      vi.mocked(api.getResolvedMediaCache).mockReturnValue(cache);
 
       const executor = mock<FoldersExecutor>();
       const item = new TestViewMedia();
@@ -305,9 +340,7 @@ describe('FoldersManager', () => {
 
       const manager = new FoldersManager(api, executor);
       expect(await manager.getDownloadPath(item)).toEqual(endpoint);
-      expect(executor.getDownloadPath).toHaveBeenCalledWith(hass, item, {
-        resolvedMediaCache: cache,
-      });
+      expect(executor.getDownloadPath).toHaveBeenCalledWith(hass, item);
     });
   });
 

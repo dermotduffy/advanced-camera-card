@@ -1,38 +1,51 @@
-import { test } from '../fixtures';
 import {
-  FRIGATE_CAMERA_ENTITY,
-  FRIGATE_CAMERA_SIZE,
-  type PlaybackWatch,
-} from '../test-utils';
-import { expectCameraEntityToPlay, SHORT_WATCH } from './test-utils';
+  CAMERA_ENTITY_STAIRWELL,
+  CAMERA_ENTITY_TEST_SIGNAL_HLS,
+  VIDEO_SIZE_STAIRWELL,
+} from '../../../sandbox/setup/const';
+import { test } from '../fixtures';
+import type { PlaybackWatch } from '../test-utils';
+import {
+  expectCameraEntityToPlay,
+  SHORT_WATCH,
+  VIDEO_SURFACE_HA_PROVIDER_WEBRTC,
+} from './test-utils';
 
 // Home Assistant sends a HLS stream only once it has recorded a whole segment
 // (6s by default), so the first frame takes longer.
-const HLS_WATCH: PlaybackWatch = { ...SHORT_WATCH, firstFrameTimeoutSeconds: 15 };
+const HLS_WATCH: PlaybackWatch = { ...SHORT_WATCH, firstFrameTimeoutSeconds: 30 };
 
-const WEBRTC_SURFACE = 'advanced-camera-card-ha-web-rtc-player:not(.hidden) video';
+test.describe(() => {
+  // Home Assistant's go2rtc provider drops the browser's WebRTC candidates on a
+  // camera's first connection (home-assistant/core#197236), and Home
+  // Assistant's player gives up on a stream that never played. Playwright's
+  // retry makes a second connection, which go2rtc then answers in time.
+  //
+  // This can be removed when this PR has merged and been released:
+  // https://github.com/home-assistant/core/pull/197236
+  //
+  test.describe.configure({ retries: 1 });
 
-// Home Assistant's `ffmpeg` camera that offers only HLS (see
-// `../stack/home-assistant/configuration.yaml`).
-const HLS_CAMERA_ENTITY = 'camera.test_hls';
-
-// Home Assistant's go2rtc provider drops the browser's early WebRTC candidates
-// (home-assistant/core#197236), so this stream sometimes never connects.
-// Disable the test until the fix is merged.
-test.fixme('should play with WebRTC', async ({ page }) => {
-  await expectCameraEntityToPlay(page, 'ha', WEBRTC_SURFACE, SHORT_WATCH);
+  test('should play with WebRTC', async ({ page }) => {
+    await expectCameraEntityToPlay(
+      page,
+      'ha',
+      VIDEO_SURFACE_HA_PROVIDER_WEBRTC,
+      SHORT_WATCH,
+    );
+  });
 });
 
 // The Frigate integration answers this camera's WebRTC offers itself (see
-// `../global-setup.ts`).
+// `../../../sandbox/setup/setup.ts`).
 test('should play a Frigate camera with WebRTC', async ({ page }) => {
   await expectCameraEntityToPlay(
     page,
     'ha',
-    WEBRTC_SURFACE,
+    VIDEO_SURFACE_HA_PROVIDER_WEBRTC,
     SHORT_WATCH,
-    FRIGATE_CAMERA_ENTITY,
-    FRIGATE_CAMERA_SIZE,
+    CAMERA_ENTITY_STAIRWELL,
+    VIDEO_SIZE_STAIRWELL,
   );
 });
 
@@ -42,6 +55,6 @@ test('should play with HLS', async ({ page }) => {
     'ha',
     'advanced-camera-card-ha-hls-player video',
     HLS_WATCH,
-    HLS_CAMERA_ENTITY,
+    CAMERA_ENTITY_TEST_SIGNAL_HLS,
   );
 });

@@ -1,5 +1,14 @@
 import type { LitElement } from 'lit';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 
 import {
   GalleryCoreController,
@@ -31,6 +40,7 @@ describe('GalleryCoreController', () => {
     host?: LitElement;
     getSlot?: () => HTMLSlotElement | null;
     getSentinelBottom?: () => HTMLElement | null;
+    getSpacer?: () => HTMLElement | null;
     showLoaderTopCallback?: (show: boolean) => void;
     showLoaderBottomCallback?: (show: boolean) => void;
   }) => {
@@ -38,6 +48,7 @@ describe('GalleryCoreController', () => {
       options?.host ?? createLitElement(),
       options?.getSlot ?? (() => null),
       options?.getSentinelBottom ?? (() => null),
+      options?.getSpacer ?? (() => null),
       options?.showLoaderTopCallback ?? (() => null),
       options?.showLoaderBottomCallback ?? (() => null),
     );
@@ -169,6 +180,9 @@ describe('GalleryCoreController', () => {
     expect(vi.mocked(ResizeObserver).mock.results[0].value.observe).toHaveBeenCalledWith(
       host,
     );
+    expect(host.addEventListener).toHaveBeenCalledWith('scroll', expect.anything(), {
+      passive: true,
+    });
     expect(host.addEventListener).toHaveBeenCalledWith('wheel', expect.anything(), {
       passive: true,
     });
@@ -192,12 +206,31 @@ describe('GalleryCoreController', () => {
     expect(
       vi.mocked(IntersectionObserver).mock.results[0].value.disconnect,
     ).toHaveBeenCalled();
+    expect(host.removeEventListener).toHaveBeenCalledWith('scroll', expect.anything());
     expect(host.removeEventListener).toHaveBeenCalledWith('wheel', expect.anything());
     expect(host.removeEventListener).toHaveBeenCalledWith(
       'touchstart',
       expect.anything(),
     );
     expect(host.removeEventListener).toHaveBeenCalledWith('touchend', expect.anything());
+  });
+
+  it('should restore the scroll position when the host is reconnected', () => {
+    const host = createLitElement();
+    const controller = createController({ host });
+    controller.hostConnected();
+    expect(host.scrollTop).toBe(0);
+
+    host.scrollTop = 100;
+    host.dispatchEvent(new Event('scroll'));
+    controller.hostDisconnected();
+
+    // Clear the scroll position (as a browser does) when an element is removed
+    // from the DOM.
+    host.scrollTop = 0;
+
+    controller.hostConnected();
+    expect(host.scrollTop).toBe(100);
   });
 
   describe('should set the number of columns', () => {
@@ -279,6 +312,76 @@ describe('GalleryCoreController', () => {
     });
   });
 
+  describe('should keep items in their original columns as newer items load above them', () => {
+    const createItems = (count: number): HTMLElement[] =>
+      Array.from({ length: count }, () => document.createElement('div'));
+
+    // A gallery 5 columns wide, holding two items.
+    const createColumnHost = (): {
+      host: LitElement;
+      spacer: HTMLElement;
+      controller: GalleryCoreController;
+    } => {
+      const slot = createSlot();
+      const host = createSlotHost({ slot, children: createItems(2) });
+      Object.defineProperty(host, 'clientWidth', { value: 500, configurable: true });
+      const spacer = document.createElement('div');
+
+      const controller = createController({
+        host,
+        getSlot: () => slot,
+        getSpacer: () => spacer,
+      });
+      controller.setOptions({ columnWidth: 100 });
+      controller.updateContents();
+      return { host, spacer, controller };
+    };
+
+    it('should span the spacer over the empty cells when newer items fill part of a row', () => {
+      const { host, spacer, controller } = createColumnHost();
+
+      host.prepend(...createItems(3));
+      controller.updateContents();
+
+      expect(spacer.hidden).toBe(false);
+      expect(spacer.style.gridColumn).toBe('span 2');
+    });
+
+    it('should hide the spacer when newer items fill whole rows', () => {
+      const { host, spacer, controller } = createColumnHost();
+
+      host.prepend(...createItems(3));
+      controller.updateContents();
+      host.prepend(...createItems(2));
+      controller.updateContents();
+
+      expect(spacer.hidden).toBe(true);
+    });
+
+    it('should resize the spacer when the number of columns changes', () => {
+      const { host, spacer, controller } = createColumnHost();
+
+      host.prepend(...createItems(3));
+      controller.updateContents();
+      Object.defineProperty(host, 'clientWidth', { value: 400 });
+      callResizeHandler([{ target: host, width: 400, height: 200 }]);
+
+      expect(spacer.style.gridColumn).toBe('span 1');
+    });
+
+    it('should keep the new first item in the first column once the old one is removed', () => {
+      const { host, spacer, controller } = createColumnHost();
+
+      host.replaceChildren(...createItems(2));
+      controller.updateContents();
+      expect(spacer.hidden).toBe(true);
+
+      host.prepend(...createItems(1));
+      controller.updateContents();
+      expect(spacer.style.gridColumn).toBe('span 4');
+    });
+  });
+
   describe('should extend gallery', () => {
     describe('should extend gallery up', () => {
       describe('should extend gallery up with wheel events', () => {
@@ -314,7 +417,6 @@ describe('GalleryCoreController', () => {
 
         it('should not extend up with wheel event when not at top of component', async () => {
           const host = createLitElement();
-          host.scrollTop = 100;
           const showLoaderTop = vi.fn();
           const controller = createController({
             host,
@@ -323,6 +425,7 @@ describe('GalleryCoreController', () => {
 
           controller.setOptions({ extendUp: true });
           controller.hostConnected();
+          host.scrollTop = 100;
 
           host.dispatchEvent(new WheelEvent('wheel', { deltaY: -100 }));
 
@@ -413,7 +516,6 @@ describe('GalleryCoreController', () => {
 
         it('should not extend up with touch when when not at top of component', async () => {
           const host = createLitElement();
-          host.scrollTop = 100;
           const showLoaderTop = vi.fn();
           const controller = createController({
             host,
@@ -422,6 +524,7 @@ describe('GalleryCoreController', () => {
 
           controller.setOptions({ extendUp: true });
           controller.hostConnected();
+          host.scrollTop = 100;
 
           host.dispatchEvent(
             createTouchEvent('touchstart', {
@@ -521,6 +624,7 @@ describe('GalleryCoreController', () => {
         // in flight can stop the second gesture.
         vi.advanceTimersByTime(10000);
         host.dispatchEvent(new WheelEvent('wheel', { deltaY: -100 }));
+        await flushPromises();
 
         expect(extendUpCallback).toHaveBeenCalledTimes(1);
 
@@ -557,6 +661,138 @@ describe('GalleryCoreController', () => {
 
         await flushPromises();
         expect(sleep).not.toHaveBeenCalled();
+      });
+
+      describe('should keep the first item in place while newer items load', () => {
+        // A gallery whose first item sits `top` pixels into the gallery's
+        // contents, wherever the gallery is scrolled.
+        const createAnchorHost = (): {
+          host: LitElement;
+          slot: HTMLSlotElement;
+          first: HTMLElement;
+          setTop: (top: number) => void;
+        } => {
+          const first = document.createElement('div');
+          const slot = createSlot();
+          const host = createSlotHost({
+            slot,
+            children: [first, document.createElement('div')],
+          });
+          document.body.append(host);
+          host.scrollTop = 0;
+
+          // The first item starts below a progress indicator 10 pixels tall.
+          let top = 10;
+
+          // jsdom does no layout, so the first item reports where it would be:
+          // `top` pixels into the contents (moved by `setTop`), less how far the
+          // gallery has scrolled.
+          first.getBoundingClientRect = vi
+            .fn()
+            .mockImplementation(() => ({ top: top - host.scrollTop }));
+          return { host, slot, first, setTop: (value) => (top = value) };
+        };
+
+        const extendUp = async (
+          host: LitElement,
+          controller: GalleryCoreController,
+          whileExtending: () => void,
+        ): Promise<void> => {
+          controller.setOptions({ extendUp: true });
+          controller.hostConnected();
+
+          host.addEventListener(
+            'advanced-camera-card:gallery:extend:up',
+            (ev: Event) => {
+              whileExtending();
+              (ev as CustomEvent<GalleryExtendEvent>).detail.resolve();
+            },
+          );
+
+          host.dispatchEvent(new WheelEvent('wheel', { deltaY: -100 }));
+          await flushPromises();
+        };
+
+        it('should scroll by the height of the items added above it', async () => {
+          const frames: FrameRequestCallback[] = [];
+          const requestAnimationFrame = vi
+            .spyOn(window, 'requestAnimationFrame')
+            .mockImplementation((callback) => frames.push(callback));
+          onTestFinished(() => requestAnimationFrame.mockRestore());
+
+          const { host, slot, setTop } = createAnchorHost();
+          const controller = createController({ host, getSlot: () => slot });
+
+          let scrollTop: number | null = null;
+          await extendUp(host, controller, () => {
+            // The added items change height when they draw (moving the first item
+            // from 1000 pixels to 210), so the controller must measure them in
+            // the next frame.
+            setTop(1000);
+            controller.updateContents();
+            setTop(210);
+
+            frames.forEach((callback) => callback(0));
+            scrollTop = host.scrollTop;
+          });
+
+          expect(scrollTop).toBe(200);
+          expect(host.scrollTop).toBe(200);
+        });
+
+        it('should scroll back by the height of the progress indicator once it is hidden', async () => {
+          const { host, slot, setTop } = createAnchorHost();
+          const controller = createController({
+            host,
+            getSlot: () => slot,
+            showLoaderTopCallback: (show) => {
+              if (!show) {
+                setTop(200);
+              }
+            },
+          });
+
+          await extendUp(host, controller, () => {
+            setTop(210);
+            controller.updateContents();
+          });
+
+          expect(host.scrollTop).toBe(190);
+        });
+
+        it('should not scroll once the first item is removed', async () => {
+          const { host, slot, first, setTop } = createAnchorHost();
+          const controller = createController({ host, getSlot: () => slot });
+
+          await extendUp(host, controller, () => {
+            setTop(210);
+            first.remove();
+            controller.updateContents();
+          });
+
+          expect(host.scrollTop).toBe(0);
+        });
+
+        it('should not scroll without items', async () => {
+          const slot = createSlot();
+          const host = createSlotHost({ slot });
+          host.scrollTop = 0;
+          const controller = createController({ host, getSlot: () => slot });
+
+          await extendUp(host, controller, () => controller.updateContents());
+
+          expect(host.scrollTop).toBe(0);
+        });
+
+        it('should not scroll without a slot', async () => {
+          const host = createLitElement();
+          host.scrollTop = 0;
+          const controller = createController({ host });
+
+          await extendUp(host, controller, () => controller.updateContents());
+
+          expect(host.scrollTop).toBe(0);
+        });
       });
     });
 

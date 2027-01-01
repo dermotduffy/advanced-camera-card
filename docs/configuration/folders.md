@@ -170,6 +170,14 @@ type: template
 | `type`           | Must be `template`.                                                    |
 | `value_template` | A [template](./templates.md?id=media-matching) to match media against. |
 
+Exclude media by name, e.g. a `snapshots` folder alongside the clips:
+
+```yaml
+matchers:
+  - type: template
+    value_template: "{{ acc.media.title != 'snapshots' }}"
+```
+
 ##### Matcher: `title`
 
 Match against the media item title.
@@ -301,8 +309,8 @@ An image that serves as the thumbnail of media in the same folder is automatical
 > `front-door` with thumbnails in `front-door/thumbnails/`), each thumbnail is
 > also shown as media in its own right when that folder is navigated to. To
 > avoid this, either keep thumbnails somewhere the card does not browse, or exclude
-> them with a [matcher](#matchers) (see [worked
-> example](../examples.md?id=thumbnails-in-a-subfolder-of-the-media)).
+> them with a [matcher](#matchers) (see the [thumbnail
+> examples](#thumbnail-examples)).
 
 ###### Thumbnail examples
 
@@ -326,8 +334,85 @@ parsers:
       regex_replace('\.[^.]+$', '.jpg') }}
 ```
 
-See [Folder Thumbnails](../examples.md?id=folder-thumbnails) for additional
-examples.
+A thumbnail with a different name to the media, e.g. `2026-08-28_14-30-00.mp4`
+and `2026-08-28_14-30-00_thumb.jpg`. `(?<value>.+?)` keeps the title up to an
+optional `_thumb` suffix and the file extension, so both titles yield
+`2026-08-28_14-30-00`:
+
+```yaml
+parsers:
+  - type: thumbnail
+    regexp: '^(?<value>.+?)(?:_thumb)?\.[^.]+$'
+```
+
+A thumbnail that keeps the media extension, e.g. `front-door.mp4` and
+`front-door.mp4.jpg`. `[^.]+` keeps everything up to the first `.`, so both
+titles yield `front-door`:
+
+```yaml
+parsers:
+  - type: thumbnail
+    regexp: '^(?<value>[^.]+)'
+```
+
+A folder of images, where each image is shown as its _own_ thumbnail without
+any other configuration:
+
+```yaml
+parsers:
+  - type: thumbnail
+```
+
+Thumbnails named after the media file in the same directory. The template builds
+the media source ID from the media title rather than rewriting its ID:
+
+```yaml
+parsers:
+  - type: thumbnail
+    value_template: >-
+      media-source://media_source/local/thumbs/{{ acc.media.title |
+      regex_replace('\.[^.]+$', '.jpg') }}
+```
+
+Thumbnails kept in a `thumbnails` folder inside the media folder, e.g.
+`front-door/clip.mp4` and `front-door/thumbnails/clip.jpg`. The card browses
+`front-door`, so it would also show the `thumbnails` folder. A matcher excludes
+the thumbnail folder, and the card still uses the images within it as
+thumbnails:
+
+```yaml
+path:
+  - matchers:
+      - type: template
+        value_template: "{{ acc.media.title != 'thumbnails' }}"
+    parsers:
+      - type: thumbnail
+        value_template: >-
+          media-source://media_source/local/front-door/thumbnails/{{
+          acc.media.title | regex_replace('\.[^.]+$', '.jpg') }}
+```
+
+Thumbnails served by a webserver, where the template renders an ordinary URL
+instead of a media source ID:
+
+```yaml
+parsers:
+  - type: thumbnail
+    value_template: >-
+      https://thumbs.mydomain.io/{{ acc.media.title |
+      regex_replace('\.[^.]+$', '.jpg') }}
+```
+
+One fixed image for a whole folder since a `value_template` that contains no
+template is just used as-is:
+
+```yaml
+parsers:
+  - type: thumbnail
+    value_template: media-source://media_source/local/branding/front-door.jpg
+```
+
+See [Folder Thumbnails](../examples.md?id=folder-thumbnails) for additional examples.
 
 ## Advanced
 

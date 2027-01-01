@@ -7,6 +7,7 @@ import type { RecordingSegment } from '../../camera-manager/types';
 import type { FoldersManager } from '../../card-controller/folders/manager';
 import type { ConditionStateManagerReadonlyInterface } from '../../condition-trigger/conditions/types';
 import type { FolderConfig } from '../../config/schema/folders';
+import { logQueryFailures } from '../../query-source';
 import { errorToConsole } from '../../utils/basic.js';
 import { capEndDate } from '../../utils/date/cap-end-date';
 import {
@@ -22,6 +23,7 @@ import type {
   ViewMedia,
 } from '../../view/item';
 import { ViewItemClassifier } from '../../view/item-classifier';
+import { QueryResults } from '../../view/query-results';
 import type { UnifiedQuery } from '../../view/unified-query';
 import { UnifiedQueryBuilder } from '../../view/unified-query-builder';
 import { UnifiedQueryRunner } from '../../view/unified-query-runner';
@@ -51,20 +53,25 @@ export type AdvancedCameraCardTimelineItem = TimelineItem & {
   // directly on the item object to render them as data-* HTML attributes for
   // CSS styling.
   severity?: string;
-} & ( // Ensure that if there's a media item there is a query it is associated with.
+} & ( // Ensure that a media item has the query that fetched it, and its results.
     | {
         media: ViewMedia;
         query: UnifiedQuery;
+        queryResults: QueryResults;
       }
     | {
         media?: never;
         query?: never;
+        queryResults?: never;
       }
   );
 
 interface AdvancedCameraCardGroup {
   id: string;
   content: string;
+
+  // The position of the group's row, counted from the top.
+  order: number;
 }
 
 // Events and reviews each get their own timeline item. Recordings do not: they
@@ -116,7 +123,7 @@ export class TimelineDataSource {
     this._shape = shape;
     this._showRecordings = showRecordings;
 
-    this._groups = this._generateGroups();
+    this._groups = new DataSet(this._generateGroups());
   }
 
   get dataset(): DataSet<AdvancedCameraCardTimelineItem> {
@@ -127,8 +134,29 @@ export class TimelineDataSource {
     return this._groups;
   }
 
-  get shape(): UnifiedQuery {
-    return this._shape;
+  /**
+   * Switch to a superset of the current shape (e.g. supporting additional
+   * cameras) while keeping the dataset's items, or return false for any other
+   * shape.
+   */
+  public extendShape(shape: UnifiedQuery): boolean {
+    if (!shape.isSupersetOf(this._shape)) {
+      return false;
+    }
+    if (shape.isEqual(this._shape)) {
+      return true;
+    }
+
+    this._shape = shape;
+    this._groups.update(this._generateGroups());
+
+    // These ranges were fetched for the previous shape only. A refresh still
+    // running for the previous shape adds its range to the set it began with,
+    // so replace the sets rather than clear them, to stop that range counting
+    // as fetched for the new shape.
+    this._recordingRanges = new MemoryRangeSet();
+    this._cache = new ExpiringMemoryRangeSet();
+    return true;
   }
 
   public areResultsFresh(resultsTimestamp: Date, query: UnifiedQuery): boolean {
@@ -143,7 +171,7 @@ export class TimelineDataSource {
     return `folder/${folderConfig.id}`;
   }
 
-  private _generateGroups(): DataSet<AdvancedCameraCardGroup> {
+  private _generateGroups(): AdvancedCameraCardGroup[] {
     const groups: AdvancedCameraCardGroup[] = [];
 
     // Add folder-based groups
@@ -153,6 +181,7 @@ export class TimelineDataSource {
       groups.push({
         id: folderID,
         content: folderQuery.folder.title ?? folderID,
+        order: groups.length,
       });
     }
 
@@ -163,10 +192,11 @@ export class TimelineDataSource {
       groups.push({
         id: this._getGroupIDForCamera(cameraID),
         content: cameraMetadata?.title ?? cameraID,
+        order: groups.length,
       });
     });
 
-    return new DataSet(groups);
+    return groups;
   }
 
   public rewriteEvent(id: IdType): void {
@@ -184,10 +214,21 @@ export class TimelineDataSource {
     }
   }
 
-  public addMediaToDataset(query: UnifiedQuery, mediaArray?: ViewItem[] | null): void {
+  public addMediaToDataset(
+    query: UnifiedQuery,
+    queryResults?: QueryResults | null,
+  ): void {
+    if (!queryResults) {
+      return;
+    }
+
     const data: AdvancedCameraCardTimelineItem[] = [];
 
-    for (const media of mediaArray ?? []) {
+    /* v8 ignore next: defensive guard, getResults() without a camera ID returns
+       the main results, which are never null -- @preserve */
+    const results = queryResults.getResults() ?? [];
+
+    for (const media of results) {
       if (!canMediaBeShownAsTimelineItem(media)) {
         continue;
       }
@@ -214,6 +255,7 @@ export class TimelineDataSource {
             severity: media.getSeverity() ?? undefined,
           }),
           query,
+          queryResults,
         });
       }
     }
@@ -230,9 +272,10 @@ export class TimelineDataSource {
 
   private async _refreshQuery(window: TimelineWindow): Promise<void> {
     const cacheFriendlyWindow = convertRangeToCacheFriendlyTimes(window);
+    const cache = this._cache;
 
     if (
-      this._cache.hasCoverage({
+      cache.hasCoverage({
         start: cacheFriendlyWindow.start,
         end: sub(capEndDate(cacheFriendlyWindow.end), {
           seconds: TIMELINE_FRESHNESS_TOLERANCE_SECONDS,
@@ -247,8 +290,18 @@ export class TimelineDataSource {
       end: cacheFriendlyWindow.end,
     });
 
-    this.addMediaToDataset(query, await this._runner.execute(query));
-    this._cache.add({
+    const queryResults = new QueryResults(await this._runner.execute(query));
+    this.addMediaToDataset(query, queryResults);
+
+    const failures = queryResults.getFailures();
+
+    // Do not cache failed queries.
+    if (failures.length) {
+      logQueryFailures(failures);
+      return;
+    }
+
+    cache.add({
       ...cacheFriendlyWindow,
       expires: add(new Date(), { seconds: TIMELINE_FRESHNESS_TOLERANCE_SECONDS }),
     });
@@ -315,10 +368,12 @@ export class TimelineDataSource {
       this._dataset.add(recordings);
     };
 
+    const recordingRanges = this._recordingRanges;
+
     // Calculate an end date that's slightly short of the current time to allow
     // for caching up to the freshness tolerance.
     if (
-      this._recordingRanges.hasCoverage({
+      recordingRanges.hasCoverage({
         start: window.start,
         end: sub(capEndDate(window.end), {
           seconds: TIMELINE_FRESHNESS_TOLERANCE_SECONDS,
@@ -329,32 +384,13 @@ export class TimelineDataSource {
     }
 
     const cacheFriendlyWindow = convertRangeToCacheFriendlyTimes(window);
-    const recordingQueries = this._cameraManager.generateDefaultRecordingSegmentsQueries(
+    const { results, failures } = await this._cameraManager.getRecordingSegments(
       cameraIDs,
-      {
-        start: cacheFriendlyWindow.start,
-        end: cacheFriendlyWindow.end,
-      },
+      cacheFriendlyWindow,
     );
+    logQueryFailures(failures);
 
-    if (!recordingQueries) {
-      return;
-    }
-    const results = await this._cameraManager.getRecordingSegments(recordingQueries);
-
-    const newSegments: Map<string, RecordingSegment[]> = new Map();
-    for (const [query, result] of results) {
-      for (const cameraID of query.cameraIDs) {
-        let destination: RecordingSegment[] | undefined = newSegments.get(cameraID);
-        if (!destination) {
-          destination = [];
-          newSegments.set(cameraID, destination);
-        }
-        result.segments.forEach((segment) => destination?.push(segment));
-      }
-    }
-
-    for (const [cameraID, segments] of newSegments.entries()) {
+    for (const [cameraID, segments] of results) {
       const existingRecordings = getExistingRecordingsForCameraID(cameraID);
       const mergedRecordings = existingRecordings.concat(
         segments.map((segment) => convertSegmentToRecording(cameraID, segment)),
@@ -368,7 +404,13 @@ export class TimelineDataSource {
       addRecordings(compressedRecordings);
     }
 
-    this._recordingRanges.add({
+    // Do not cache the window when a request fails, or when no camera returns
+    // results (e.g. while the cameras are initializing).
+    if (failures.length || !results.size) {
+      return;
+    }
+
+    recordingRanges.add({
       start: cacheFriendlyWindow.start,
       end: cacheFriendlyWindow.end,
     });

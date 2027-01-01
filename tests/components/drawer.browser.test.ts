@@ -1,4 +1,4 @@
-import { assert, describe, expect, it } from 'vitest';
+import { assert, describe, expect, it, onTestFinished } from 'vitest';
 
 import type { AdvancedCameraCardDrawer } from '../../src/components/drawer';
 import { MountedCardFactory } from '../browser/mounted-card';
@@ -113,5 +113,27 @@ describe('drawer', () => {
     await drawer.updateComplete;
 
     expect(drawer.open).toBe(false);
+  });
+
+  it('should hide its control as soon as it is empty', async () => {
+    const drawer = document.createElement('advanced-camera-card-drawer');
+    const content = document.createElement('div');
+    content.style.width = '10px';
+    content.style.height = '10px';
+    drawer.append(content);
+    document.body.append(drawer);
+    onTestFinished(() => drawer.remove());
+
+    const getControlVisibility = (): string | null => {
+      const control = drawer.shadowRoot?.querySelector('.control');
+      return control ? getComputedStyle(control).visibility : null;
+    };
+    await expect.poll(getControlVisibility).toBe('visible');
+
+    content.remove();
+    await expect.poll(() => drawer.empty).toBe(true);
+    await drawer.updateComplete;
+
+    expect(getControlVisibility()).toBe('hidden');
   });
 });

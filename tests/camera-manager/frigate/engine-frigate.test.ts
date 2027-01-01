@@ -1,7 +1,10 @@
 import { afterEach, assert, describe, expect, it, vi } from 'vitest';
+import { mock } from 'vitest-mock-extended';
 
 import { RecordingSegmentsCache } from '../../../src/camera-manager/cache';
 import { Camera } from '../../../src/camera-manager/camera';
+import type { CameraManagerEngine } from '../../../src/camera-manager/engine';
+import { FrigateCamera } from '../../../src/camera-manager/frigate/camera';
 import {
   FrigateCameraManagerEngine,
   FrigateQueryResultsClassifier,
@@ -28,6 +31,11 @@ import type {
   FrigateRecordingQueryResults,
   FrigateReviewQueryResults,
 } from '../../../src/camera-manager/frigate/types';
+import type {
+  FrigateEventWatcher,
+  FrigateReviewWatcher,
+} from '../../../src/camera-manager/frigate/watcher';
+import { CameraManagerStore } from '../../../src/camera-manager/store';
 import {
   CameraManagerRequestCache,
   Engine,
@@ -39,7 +47,13 @@ import {
 import type { CameraConfig } from '../../../src/config/schema/cameras';
 import type { RawAdvancedCameraCardConfig } from '../../../src/config/types';
 import { QUERY_LIMIT_DEFAULT } from '../../../src/const';
-import { QuerySource, type Limited, type SortKey } from '../../../src/query-source';
+import type { EntityRegistryManager } from '../../../src/ha/registry/entity/types';
+import {
+  QuerySource,
+  type Limited,
+  type QueryFailure,
+  type SortKey,
+} from '../../../src/query-source';
 import type { Severity } from '../../../src/severity';
 import { ViewMedia, ViewMediaType } from '../../../src/view/item';
 import { createCameraConfig } from '../../config/test-utils';
@@ -52,7 +66,6 @@ import {
   createHASSManager,
 } from '../../test-utils';
 import { TestViewMedia } from '../../view/test-utils';
-import { createStore } from '../test-utils';
 
 vi.mock('../../../src/camera-manager/frigate/requests');
 
@@ -123,6 +136,48 @@ const createFrigateCameraConfig = (
     camera_entity: 'camera.office',
     ...config,
   });
+};
+
+const createFrigateStore = (
+  entries: {
+    cameraID: string;
+    config?: CameraConfig;
+    engine?: CameraManagerEngine;
+  }[],
+): CameraManagerStore => {
+  const store = new CameraManagerStore();
+  const cameras: Camera[] = [];
+  for (const entry of entries) {
+    const camera = new FrigateCamera(
+      entry.config ?? createFrigateCameraConfig(),
+      entry.engine ?? mock<CameraManagerEngine>(),
+      {
+        hassManager: createHASSManager(),
+        entityRegistryManager: mock<EntityRegistryManager>(),
+        frigateEventWatcher: mock<FrigateEventWatcher>(),
+        frigateReviewWatcher: mock<FrigateReviewWatcher>(),
+      },
+    );
+    camera.setID(entry.cameraID);
+    cameras.push(camera);
+  }
+  store.setCameras(cameras);
+  return store;
+};
+
+const createFrigateCamera = async (config?: RawAdvancedCameraCardConfig) => {
+  const camera = new FrigateCamera(
+    createFrigateCameraConfig(config),
+    mock<CameraManagerEngine>(),
+    {
+      hassManager: createHASSManager({ hass: createHASS() }),
+      entityRegistryManager: mock<EntityRegistryManager>(),
+      frigateEventWatcher: mock<FrigateEventWatcher>(),
+      frigateReviewWatcher: mock<FrigateReviewWatcher>(),
+    },
+  );
+  await camera.initialize();
+  return camera;
 };
 
 // @vitest-environment jsdom
@@ -242,7 +297,7 @@ describe('FrigateCameraManagerEngine', () => {
           zones: ['front_yard'],
         },
       });
-      const store = createStore([{ cameraID: 'camera-1', config, engine }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config, engine }]);
       const camera = store.getCamera('camera-1');
       assert(camera);
 
@@ -263,7 +318,7 @@ describe('FrigateCameraManagerEngine', () => {
           zones: ['backyard'],
         },
       });
-      const store = createStore([{ cameraID: 'camera-1', config, engine }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config, engine }]);
       const camera = store.getCamera('camera-1');
       assert(camera);
 
@@ -283,7 +338,7 @@ describe('FrigateCameraManagerEngine', () => {
           labels: ['person'],
         },
       });
-      const store = createStore([{ cameraID: 'camera-1', config, engine }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config, engine }]);
       const camera = store.getCamera('camera-1');
       assert(camera);
 
@@ -297,7 +352,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config, engine }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config, engine }]);
       const camera = store.getCamera('camera-1');
       assert(camera);
 
@@ -311,7 +366,7 @@ describe('FrigateCameraManagerEngine', () => {
     it('should get event with clip download path', async () => {
       const endpoint = await createEngine().getMediaDownloadPath(
         createHASS(),
-        createFrigateCameraConfig(),
+        await createFrigateCamera(),
         createClipMedia(),
       );
 
@@ -324,7 +379,7 @@ describe('FrigateCameraManagerEngine', () => {
     it('should get event with snapshot download path', async () => {
       const endpoint = await createEngine().getMediaDownloadPath(
         createHASS(),
-        createFrigateCameraConfig(),
+        await createFrigateCamera(),
         createSnapshotMedia(),
       );
 
@@ -338,7 +393,7 @@ describe('FrigateCameraManagerEngine', () => {
     it('should get recording download path', async () => {
       const endpoint = await createEngine().getMediaDownloadPath(
         createHASS(),
-        createFrigateCameraConfig(),
+        await createFrigateCamera(),
         createRecordingMedia(),
       );
 
@@ -352,7 +407,7 @@ describe('FrigateCameraManagerEngine', () => {
     it('should get no path for unknown type', async () => {
       const endpoint = await createEngine().getMediaDownloadPath(
         createHASS(),
-        createFrigateCameraConfig(),
+        await createFrigateCamera(),
         new ViewMedia(ViewMediaType.Clip, {
           cameraID: 'camera-1',
         }),
@@ -360,237 +415,15 @@ describe('FrigateCameraManagerEngine', () => {
       expect(endpoint).toBeNull();
     });
 
-    it('should get no path when client_id is unresolved', async () => {
+    it('should get no path for a camera that has not been initialized', async () => {
       const endpoint = await createEngine().getMediaDownloadPath(
         createHASS(),
-        createFrigateCameraConfig({
-          frigate: { camera_name: 'camera-1' },
+        new Camera(createFrigateCameraConfig(), mock<CameraManagerEngine>(), {
+          hassManager: createHASSManager(),
         }),
         createClipMedia(),
       );
       expect(endpoint).toBeNull();
-    });
-  });
-
-  describe('generateDefaultEventQuery', () => {
-    it('should batch cameras with same config', () => {
-      const engine = createEngine();
-      const config1 = createCameraConfig({
-        frigate: { camera_name: 'cam1', labels: ['person'] },
-      });
-      const config2 = createCameraConfig({
-        frigate: { camera_name: 'cam2', labels: ['person'] },
-      });
-      const store = createStore([
-        { cameraID: 'camera-1', config: config1 },
-        { cameraID: 'camera-2', config: config2 },
-      ]);
-
-      const queries = engine.generateDefaultEventQuery(
-        store,
-        new Set(['camera-1', 'camera-2']),
-      );
-
-      expect(queries).toHaveLength(1);
-      assert(queries);
-      expect(queries[0].cameraIDs).toEqual(new Set(['camera-1', 'camera-2']));
-      expect(queries[0].what).toEqual(new Set(['person']));
-    });
-
-    it('should fan out cameras with different configs', () => {
-      const engine = createEngine();
-      const config1 = createCameraConfig({
-        frigate: { camera_name: 'cam1', labels: ['person'] },
-      });
-      const config2 = createCameraConfig({
-        frigate: { camera_name: 'cam2', labels: ['car'] },
-      });
-      const store = createStore([
-        { cameraID: 'camera-1', config: config1 },
-        { cameraID: 'camera-2', config: config2 },
-      ]);
-
-      const queries = engine.generateDefaultEventQuery(
-        store,
-        new Set(['camera-1', 'camera-2']),
-      );
-
-      expect(queries).toHaveLength(2);
-    });
-
-    it('should fan out cameras with different zones', () => {
-      const engine = createEngine();
-      const config1 = createCameraConfig({
-        frigate: { camera_name: 'cam1', zones: ['front'] },
-      });
-      const config2 = createCameraConfig({
-        frigate: { camera_name: 'cam2', zones: ['back'] },
-      });
-      const store = createStore([
-        { cameraID: 'camera-1', config: config1 },
-        { cameraID: 'camera-2', config: config2 },
-      ]);
-
-      const queries = engine.generateDefaultEventQuery(
-        store,
-        new Set(['camera-1', 'camera-2']),
-      );
-
-      expect(queries).toHaveLength(2);
-      assert(queries);
-      expect(queries[0].where).toEqual(new Set(['front']));
-      expect(queries[1].where).toEqual(new Set(['back']));
-    });
-
-    it('should return null when no cameras produce queries', () => {
-      const engine = createEngine();
-      const store = createStore();
-
-      const queries = engine.generateDefaultEventQuery(
-        store,
-        new Set(['camera-nonexistent']),
-      );
-
-      expect(queries).toBeNull();
-    });
-
-    it('should include partial query overrides', () => {
-      const engine = createEngine();
-      const config = createCameraConfig({
-        frigate: { camera_name: 'cam1' },
-      });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
-      const start = new Date('2026-03-14');
-      const end = new Date('2026-03-15');
-
-      const queries = engine.generateDefaultEventQuery(store, new Set(['camera-1']), {
-        start,
-        end,
-        favorite: true,
-      });
-
-      assert(queries);
-      expect(queries[0].start).toEqual(start);
-      expect(queries[0].end).toEqual(end);
-      expect(queries[0].favorite).toBe(true);
-    });
-
-    it('should batch cameras with shared zones in event query', () => {
-      const config1 = createCameraConfig({
-        frigate: { camera_name: 'cam1', zones: ['front'] },
-      });
-      const config2 = createCameraConfig({
-        frigate: { camera_name: 'cam2', zones: ['front'] },
-      });
-      const store = createStore([
-        { cameraID: 'camera-1', config: config1 },
-        { cameraID: 'camera-2', config: config2 },
-      ]);
-
-      const queries = createEngine().generateDefaultEventQuery(
-        store,
-        new Set(['camera-1', 'camera-2']),
-      );
-
-      assert(queries);
-      expect(queries).toHaveLength(1);
-      expect(queries[0].where).toEqual(new Set(['front']));
-    });
-  });
-
-  describe('generateDefaultRecordingQuery', () => {
-    it('should generate recording query', () => {
-      const engine = createEngine();
-      const store = createStore();
-
-      const queries = engine.generateDefaultRecordingQuery(store, new Set(['camera-1']));
-
-      expect(queries).toHaveLength(1);
-      expect(queries[0].type).toBe(QueryType.Recording);
-      expect(queries[0].cameraIDs).toEqual(new Set(['camera-1']));
-    });
-
-    it('should include partial query overrides', () => {
-      const engine = createEngine();
-      const store = createStore();
-      const start = new Date('2026-03-14');
-
-      const queries = engine.generateDefaultRecordingQuery(
-        store,
-        new Set(['camera-1']),
-        { start },
-      );
-
-      expect(queries[0].start).toEqual(start);
-    });
-  });
-
-  describe('generateDefaultRecordingSegmentsQuery', () => {
-    it('should generate segments query with start and end', () => {
-      const engine = createEngine();
-      const store = createStore();
-      const start = new Date('2023-01-01T00:00:00Z');
-      const end = new Date('2023-01-01T01:00:00Z');
-
-      const queries = engine.generateDefaultRecordingSegmentsQuery(
-        store,
-        new Set(['camera-1']),
-        { start, end },
-      );
-
-      assert(queries);
-      expect(queries).toHaveLength(1);
-      expect(queries[0].start).toEqual(start);
-      expect(queries[0].end).toEqual(end);
-    });
-
-    it('should return null without start', () => {
-      const engine = createEngine();
-      const store = createStore();
-
-      const queries = engine.generateDefaultRecordingSegmentsQuery(
-        store,
-        new Set(['camera-1']),
-        { end: new Date() },
-      );
-
-      expect(queries).toBeNull();
-    });
-
-    it('should return null without end', () => {
-      const engine = createEngine();
-      const store = createStore();
-
-      const queries = engine.generateDefaultRecordingSegmentsQuery(
-        store,
-        new Set(['camera-1']),
-        { start: new Date() },
-      );
-
-      expect(queries).toBeNull();
-    });
-  });
-
-  describe('generateDefaultReviewQuery', () => {
-    it('should batch cameras with same config', () => {
-      const engine = createEngine();
-      const config1 = createCameraConfig({
-        frigate: { camera_name: 'cam1' },
-      });
-      const config2 = createCameraConfig({
-        frigate: { camera_name: 'cam2' },
-      });
-      const store = createStore([
-        { cameraID: 'camera-1', config: config1 },
-        { cameraID: 'camera-2', config: config2 },
-      ]);
-
-      const queries = engine.generateDefaultReviewQuery(
-        store,
-        new Set(['camera-1', 'camera-2']),
-      );
-
-      expect(queries).toHaveLength(1);
     });
   });
 
@@ -600,7 +433,7 @@ describe('FrigateCameraManagerEngine', () => {
       const media = createClipMedia();
       vi.mocked(retainEvent).mockResolvedValue();
 
-      await createEngine().favoriteMedia(hass, createFrigateCameraConfig(), media, true);
+      await createEngine().favoriteMedia(hass, await createFrigateCamera(), media, true);
 
       expect(retainEvent).toHaveBeenCalledWith(hass, 'frigate', 'event-id', true);
       expect(media.isFavorite()).toBe(true);
@@ -612,7 +445,7 @@ describe('FrigateCameraManagerEngine', () => {
 
       await createEngine().favoriteMedia(
         hass,
-        createFrigateCameraConfig(),
+        await createFrigateCamera(),
         createClipMedia(),
         false,
       );
@@ -628,7 +461,7 @@ describe('FrigateCameraManagerEngine', () => {
       const engine = createEngine({ requestCache });
       const hass = createHASS();
       const config = createFrigateCameraConfig();
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
       vi.mocked(getEvents).mockImplementation(async () => [
         createFrigateEvent({ camera: 'camera-1', id: 'event-id' }),
@@ -643,7 +476,7 @@ describe('FrigateCameraManagerEngine', () => {
         ...extra,
       });
       const generate = async (query: EventQuery): Promise<ViewMedia[]> => {
-        const results = await engine.getEvents(hass, store, query);
+        const results = (await engine.getEvents(hass, store, query)).results;
         assert(results);
         return engine.generateMediaFromEvents(
           hass,
@@ -662,7 +495,7 @@ describe('FrigateCameraManagerEngine', () => {
       expect(clip.isFavorite()).toBe(false);
       expect(snapshot.isFavorite()).toBe(false);
 
-      await engine.favoriteMedia(hass, config, clip, true);
+      await engine.favoriteMedia(hass, await createFrigateCamera(), clip, true);
 
       expect(retainEvent).toHaveBeenCalledWith(hass, 'frigate', 'event-id', true);
       expect(clip.isFavorite()).toBe(true);
@@ -678,7 +511,7 @@ describe('FrigateCameraManagerEngine', () => {
 
       await createEngine().favoriteMedia(
         createHASS(),
-        createFrigateCameraConfig(),
+        await createFrigateCamera(),
         clip,
         false,
       );
@@ -694,7 +527,7 @@ describe('FrigateCameraManagerEngine', () => {
       const otherConfig = createFrigateCameraConfig({
         frigate: { camera_name: 'camera-2', client_id: 'other-instance' },
       });
-      const store = createStore([
+      const store = createFrigateStore([
         { cameraID: 'camera-1', config },
         { cameraID: 'camera-2', config: otherConfig },
       ]);
@@ -710,7 +543,7 @@ describe('FrigateCameraManagerEngine', () => {
           source: QuerySource.Camera,
           cameraIDs: new Set([cameraID]),
         };
-        const results = await engine.getEvents(hass, store, query);
+        const results = (await engine.getEvents(hass, store, query)).results;
         assert(results);
         return engine.generateMediaFromEvents(
           hass,
@@ -724,7 +557,7 @@ describe('FrigateCameraManagerEngine', () => {
       const otherMedia = (await generate('camera-2'))[0];
       assert(media && otherMedia);
 
-      await engine.favoriteMedia(hass, config, media, true);
+      await engine.favoriteMedia(hass, await createFrigateCamera(), media, true);
 
       expect(media.isFavorite()).toBe(true);
       expect(otherMedia.isFavorite()).toBe(false);
@@ -735,7 +568,7 @@ describe('FrigateCameraManagerEngine', () => {
 
       await createEngine().favoriteMedia(
         createHASS(),
-        createFrigateCameraConfig(),
+        await createFrigateCamera(),
         media,
         true,
       );
@@ -756,7 +589,7 @@ describe('FrigateCameraManagerEngine', () => {
       );
       vi.mocked(setReviewsReviewed).mockResolvedValue();
 
-      await createEngine().reviewMedia(hass, createFrigateCameraConfig(), media, true);
+      await createEngine().reviewMedia(hass, await createFrigateCamera(), media, true);
 
       expect(setReviewsReviewed).toHaveBeenCalledWith(
         hass,
@@ -780,7 +613,7 @@ describe('FrigateCameraManagerEngine', () => {
       await expect(
         createEngine().reviewMedia(
           createHASS(),
-          createFrigateCameraConfig(),
+          await createFrigateCamera(),
           media,
           true,
         ),
@@ -794,7 +627,7 @@ describe('FrigateCameraManagerEngine', () => {
       const engine = createEngine({ requestCache });
       const hass = createHASS();
       const config = createFrigateCameraConfig();
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
       // Each fetch parses its own copy, so the two results below do not share
       // a review object.
@@ -804,7 +637,7 @@ describe('FrigateCameraManagerEngine', () => {
       vi.mocked(setReviewsReviewed).mockResolvedValue();
 
       const generate = async (query: ReviewQuery): Promise<ViewMedia[]> => {
-        const results = await engine.getReviews(hass, store, query);
+        const results = (await engine.getReviews(hass, store, query)).results;
         assert(results);
         return engine.generateMediaFromReviews(
           hass,
@@ -833,7 +666,7 @@ describe('FrigateCameraManagerEngine', () => {
       expect(first.isReviewed()).toBe(false);
       expect(second.isReviewed()).toBe(false);
 
-      await engine.reviewMedia(hass, config, first, true);
+      await engine.reviewMedia(hass, await createFrigateCamera(), first, true);
 
       expect(first.isReviewed()).toBe(true);
       expect(second.isReviewed()).toBe(true);
@@ -847,7 +680,7 @@ describe('FrigateCameraManagerEngine', () => {
       const otherConfig = createFrigateCameraConfig({
         frigate: { camera_name: 'camera-2', client_id: 'other-instance' },
       });
-      const store = createStore([
+      const store = createFrigateStore([
         { cameraID: 'camera-1', config },
         { cameraID: 'camera-2', config: otherConfig },
       ]);
@@ -863,7 +696,7 @@ describe('FrigateCameraManagerEngine', () => {
           source: QuerySource.Camera,
           cameraIDs: new Set([cameraID]),
         };
-        const results = await engine.getReviews(hass, store, query);
+        const results = (await engine.getReviews(hass, store, query)).results;
         assert(results);
         return engine.generateMediaFromReviews(
           hass,
@@ -877,7 +710,7 @@ describe('FrigateCameraManagerEngine', () => {
       const otherMedia = (await generate('camera-2'))[0];
       assert(media && otherMedia);
 
-      await engine.reviewMedia(hass, config, media, true);
+      await engine.reviewMedia(hass, await createFrigateCamera(), media, true);
 
       expect(media.isReviewed()).toBe(true);
       expect(otherMedia.isReviewed()).toBe(false);
@@ -895,7 +728,7 @@ describe('FrigateCameraManagerEngine', () => {
 
       await createEngine().reviewMedia(
         createHASS(),
-        createFrigateCameraConfig(),
+        await createFrigateCamera(),
         review,
         true,
       );
@@ -908,7 +741,7 @@ describe('FrigateCameraManagerEngine', () => {
 
       await createEngine().reviewMedia(
         createHASS(),
-        createFrigateCameraConfig(),
+        await createFrigateCamera(),
         media,
         true,
       );
@@ -928,43 +761,76 @@ describe('FrigateCameraManagerEngine', () => {
 
   describe('getEvents', () => {
     it('should return null for unsupported filters', async () => {
-      const result = await createEngine().getEvents(createHASS(), createStore(), {
-        type: QueryType.Event,
-        source: QuerySource.Camera,
-        cameraIDs: new Set(['camera-1']),
-        reviewed: true,
-      });
+      const results = (
+        await createEngine().getEvents(createHASS(), createFrigateStore([]), {
+          type: QueryType.Event,
+          source: QuerySource.Camera,
+          cameraIDs: new Set(['camera-1']),
+          reviewed: true,
+        })
+      ).results;
 
-      expect(result).toBeNull();
+      expect(results).toBeNull();
     });
 
     it('should fetch events successfully', async () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
       const event = createFrigateEvent({ camera: 'camera-1' });
       vi.mocked(getEvents).mockResolvedValue([event]);
 
-      const result = await createEngine().getEvents(createHASS(), store, {
-        type: QueryType.Event,
-        source: QuerySource.Camera,
-        cameraIDs: new Set(['camera-1']),
-      });
+      const results = (
+        await createEngine().getEvents(createHASS(), store, {
+          type: QueryType.Event,
+          source: QuerySource.Camera,
+          cameraIDs: new Set(['camera-1']),
+        })
+      ).results;
 
-      assert(result);
-      expect(result.size).toBe(1);
-      const queryResult = [...result.values()][0];
+      assert(results);
+      expect(results.size).toBe(1);
+      const queryResult = [...results.values()][0];
       assert(FrigateQueryResultsClassifier.isFrigateEventQueryResults(queryResult));
       expect(queryResult.events).toEqual([event]);
       expect(queryResult.cached).toBe(false);
+    });
+
+    it('should only fetch events for the queryable cameras', async () => {
+      const queryableConfig = createCameraConfig({
+        frigate: { camera_name: 'camera-1', client_id: 'client-1' },
+      });
+
+      // No client_id.
+      const unqueryableConfig = createCameraConfig({
+        frigate: { camera_name: 'camera-2' },
+      });
+
+      const store = createFrigateStore([
+        { cameraID: 'camera-1', config: queryableConfig },
+        { cameraID: 'camera-2', config: unqueryableConfig },
+      ]);
+      vi.mocked(getEvents).mockResolvedValue([]);
+
+      await createEngine().getEvents(createHASS(), store, {
+        type: QueryType.Event,
+        source: QuerySource.Camera,
+        cameraIDs: new Set(['camera-1', 'camera-2']),
+      });
+
+      expect(getEvents).toHaveBeenCalledTimes(1);
+      expect(getEvents).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ instance_id: 'client-1', cameras: ['camera-1'] }),
+      );
     });
 
     it('should ask Frigate for the default number of events without a limit', async () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
       vi.mocked(getEvents).mockResolvedValue([]);
 
       await createEngine().getEvents(createHASS(), store, {
@@ -981,7 +847,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
       const start = new Date('2023-01-01T00:00:00Z');
       const end = new Date('2023-01-02T00:00:00Z');
       vi.mocked(getEvents).mockResolvedValue([]);
@@ -1027,7 +893,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
       vi.mocked(getEvents).mockResolvedValue([]);
 
       await createEngine().getEvents(hass, store, {
@@ -1051,7 +917,7 @@ describe('FrigateCameraManagerEngine', () => {
         const config = createCameraConfig({
           frigate: { camera_name: 'camera-1', client_id: 'client-1' },
         });
-        const store = createStore([{ cameraID: 'camera-1', config }]);
+        const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
         vi.mocked(getEvents).mockResolvedValue([]);
 
         await createEngine().getEvents(hass, store, {
@@ -1071,17 +937,19 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
       expect(
-        await createEngine().getEvents(createHASS(), store, {
-          type: QueryType.Event,
-          source: QuerySource.Camera,
-          cameraIDs: new Set(['camera-1']),
-          limit: 5,
-          order: 'newest-first',
-          cursor: undatedCursor,
-        }),
+        (
+          await createEngine().getEvents(createHASS(), store, {
+            type: QueryType.Event,
+            source: QuerySource.Camera,
+            cameraIDs: new Set(['camera-1']),
+            limit: 5,
+            order: 'newest-first',
+            cursor: undatedCursor,
+          })
+        ).results,
       ).toBeNull();
       expect(getEvents).not.toHaveBeenCalled();
     });
@@ -1107,18 +975,20 @@ describe('FrigateCameraManagerEngine', () => {
         const config = createCameraConfig({
           frigate: { camera_name: 'camera-1', client_id: 'client-1' },
         });
-        const result = await createEngine().getEvents(
-          createHASS(),
-          createStore([{ cameraID: 'camera-1', config }]),
-          {
-            type: QueryType.Event,
-            source: QuerySource.Camera,
-            cameraIDs: new Set(['camera-1']),
-            cursor,
-            ...query,
-          },
-        );
-        const queryResult = result ? [...result.values()][0] : null;
+        const results = (
+          await createEngine().getEvents(
+            createHASS(),
+            createFrigateStore([{ cameraID: 'camera-1', config }]),
+            {
+              type: QueryType.Event,
+              source: QuerySource.Camera,
+              cameraIDs: new Set(['camera-1']),
+              cursor,
+              ...query,
+            },
+          )
+        ).results;
+        const queryResult = results ? [...results.values()][0] : null;
         assert(
           queryResult &&
             FrigateQueryResultsClassifier.isFrigateEventQueryResults(queryResult),
@@ -1175,7 +1045,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
       const event = createFrigateEvent({ camera: 'camera-1' });
 
       vi.mocked(getEvents).mockResolvedValue([event]);
@@ -1188,15 +1058,17 @@ describe('FrigateCameraManagerEngine', () => {
       });
 
       // Second call should use cache.
-      const result = await engine.getEvents(hass, store, {
-        type: QueryType.Event,
-        source: QuerySource.Camera,
-        cameraIDs: new Set(['camera-1']),
-      });
+      const results = (
+        await engine.getEvents(hass, store, {
+          type: QueryType.Event,
+          source: QuerySource.Camera,
+          cameraIDs: new Set(['camera-1']),
+        })
+      ).results;
 
       expect(getEvents).toHaveBeenCalledTimes(1);
-      assert(result);
-      const queryResult = [...result.values()][0];
+      assert(results);
+      const queryResult = [...results.values()][0];
       assert(FrigateQueryResultsClassifier.isFrigateEventQueryResults(queryResult));
       expect(queryResult.cached).toBe(true);
     });
@@ -1208,7 +1080,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
       vi.mocked(getEvents).mockResolvedValue([]);
 
@@ -1237,15 +1109,17 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'birdseye', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
-      const result = await createEngine().getEvents(createHASS(), store, {
-        type: QueryType.Event,
-        source: QuerySource.Camera,
-        cameraIDs: new Set(['camera-1']),
-      });
+      const results = (
+        await createEngine().getEvents(createHASS(), store, {
+          type: QueryType.Event,
+          source: QuerySource.Camera,
+          cameraIDs: new Set(['camera-1']),
+        })
+      ).results;
 
-      expect(result).toBeNull();
+      expect(results).toBeNull();
     });
 
     it('should group cameras by instance', async () => {
@@ -1258,7 +1132,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config3 = createCameraConfig({
         frigate: { camera_name: 'cam3', client_id: 'instance-2' },
       });
-      const store = createStore([
+      const store = createFrigateStore([
         { cameraID: 'camera-1', config: config1 },
         { cameraID: 'camera-2', config: config2 },
         { cameraID: 'camera-3', config: config3 },
@@ -1284,7 +1158,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config2 = createCameraConfig({
         frigate: { camera_name: 'cam2', client_id: 'instance-2' },
       });
-      const store = createStore([
+      const store = createFrigateStore([
         { cameraID: 'camera-1', config: config1 },
         { cameraID: 'camera-2', config: config2 },
       ]);
@@ -1300,7 +1174,7 @@ describe('FrigateCameraManagerEngine', () => {
       });
 
       await engine.getEvents(createHASS(), store, query);
-      const cached = await engine.getEvents(createHASS(), store, query);
+      const cached = (await engine.getEvents(createHASS(), store, query)).results;
 
       // One call per instance on the first query, none on the second.
       expect(getEvents).toHaveBeenCalledTimes(2);
@@ -1320,27 +1194,25 @@ describe('FrigateCameraManagerEngine', () => {
       ]);
     });
 
-    it('should send empty cameras list when camera_name is empty', async () => {
+    it('should not query a camera without a Frigate camera name', async () => {
       const hass = createHASS();
       const config = createCameraConfig({
         frigate: { camera_name: '', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
       vi.mocked(getEvents).mockResolvedValue([]);
 
-      const result = await createEngine().getEvents(hass, store, {
-        type: QueryType.Event,
-        source: QuerySource.Camera,
-        cameraIDs: new Set(['camera-1']),
-      });
+      const results = (
+        await createEngine().getEvents(hass, store, {
+          type: QueryType.Event,
+          source: QuerySource.Camera,
+          cameraIDs: new Set(['camera-1']),
+        })
+      ).results;
 
-      assert(result);
-      // Event query still runs but with no cameras filter.
-      expect(getEvents).toHaveBeenCalledWith(
-        hass,
-        expect.objectContaining({ cameras: [] }),
-      );
+      expect(results).toBeNull();
+      expect(getEvents).not.toHaveBeenCalled();
     });
 
     it('should cache events fetched when allowCached is false', async () => {
@@ -1350,7 +1222,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
       vi.mocked(getEvents).mockResolvedValue([]);
 
@@ -1377,14 +1249,16 @@ describe('FrigateCameraManagerEngine', () => {
 
   describe('getReviews', () => {
     it('should return null for unsupported filters', async () => {
-      const result = await createEngine().getReviews(createHASS(), createStore(), {
-        type: QueryType.Review,
-        source: QuerySource.Camera,
-        cameraIDs: new Set(['camera-1']),
-        favorite: true,
-      });
+      const results = (
+        await createEngine().getReviews(createHASS(), createFrigateStore([]), {
+          type: QueryType.Review,
+          source: QuerySource.Camera,
+          cameraIDs: new Set(['camera-1']),
+          favorite: true,
+        })
+      ).results;
 
-      expect(result).toBeNull();
+      expect(results).toBeNull();
     });
 
     it('should fan out requests for multiple severities', async () => {
@@ -1392,7 +1266,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
       const reviewHigh = createFrigateReview({ id: 'review-high' });
       const reviewMedium = createFrigateReview({ id: 'review-medium' });
@@ -1401,12 +1275,14 @@ describe('FrigateCameraManagerEngine', () => {
         .mockResolvedValueOnce([reviewHigh])
         .mockResolvedValueOnce([reviewMedium]);
 
-      const resultsMap = await createEngine().getReviews(hass, store, {
-        type: QueryType.Review,
-        source: QuerySource.Camera,
-        cameraIDs: new Set(['camera-1']),
-        severity: new Set<Severity>(['high', 'medium']),
-      });
+      const resultsMap = (
+        await createEngine().getReviews(hass, store, {
+          type: QueryType.Review,
+          source: QuerySource.Camera,
+          cameraIDs: new Set(['camera-1']),
+          severity: new Set<Severity>(['high', 'medium']),
+        })
+      ).results;
 
       expect(getReviews).toHaveBeenCalledTimes(2);
       expect(getReviews).toHaveBeenCalledWith(
@@ -1429,7 +1305,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
       vi.mocked(getReviews).mockResolvedValue([]);
 
@@ -1448,14 +1324,14 @@ describe('FrigateCameraManagerEngine', () => {
     });
 
     it.each([
-      ['newest' as const, undefined, undefined],
-      ['oldest' as const, 'oldest-first' as const, 'date_asc'],
-    ])('should ask Frigate for the %s reviews', async (_name, order, sort) => {
+      ['newest' as const, undefined, undefined, 5],
+      ['oldest' as const, 'oldest-first' as const, 'date_asc', QUERY_LIMIT_DEFAULT],
+    ])('should ask Frigate for the %s reviews', async (_name, order, sort, limit) => {
       const hass = createHASS();
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
       vi.mocked(getReviews).mockResolvedValue([]);
 
       await createEngine().getReviews(hass, store, {
@@ -1466,14 +1342,60 @@ describe('FrigateCameraManagerEngine', () => {
         order,
       });
 
-      expect(vi.mocked(getReviews).mock.calls[0][1].sort).toBe(sort);
+      const nativeQuery = vi.mocked(getReviews).mock.calls[0][1];
+      expect(nativeQuery.sort).toBe(sort);
+      expect(nativeQuery.limit).toBe(limit);
     });
+
+    it.each([
+      ['with a cursor', cursor, ['plus-1', 'plus-2']],
+      ['without a cursor', undefined, ['before-cursor', 'plus-1']],
+    ])(
+      'should return the oldest reviews of an oldest-first query %s when Frigate returns the newest first',
+      async (_name, queryCursor, expectedIDs) => {
+        const createReview = (id: string, secondsAfterCursorSecond: number) =>
+          createFrigateReview({
+            id,
+            camera: 'camera-1',
+            start_time: cursorSecond + secondsAfterCursorSecond,
+          });
+        const config = createCameraConfig({
+          frigate: { camera_name: 'camera-1', client_id: 'client-1' },
+        });
+        vi.mocked(getReviews).mockResolvedValue([
+          createReview('plus-3', 3),
+          createReview('plus-2', 2),
+          createReview('plus-1', 1),
+          createReview('before-cursor', 0.1),
+        ]);
+
+        const results = (
+          await createEngine().getReviews(
+            createHASS(),
+            createFrigateStore([{ cameraID: 'camera-1', config }]),
+            {
+              type: QueryType.Review,
+              source: QuerySource.Camera,
+              cameraIDs: new Set(['camera-1']),
+              limit: 2,
+              order: 'oldest-first',
+              cursor: queryCursor,
+            },
+          )
+        ).results;
+
+        assert(results);
+        const queryResult = [...results.values()][0];
+        assert(FrigateQueryResultsClassifier.isFrigateReviewQueryResults(queryResult));
+        expect(queryResult.reviews.map((review) => review.id)).toEqual(expectedIDs);
+      },
+    );
 
     it('should ignore low severity', async () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
       vi.mocked(getReviews).mockResolvedValue([]);
 
@@ -1492,7 +1414,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
       vi.mocked(getReviews).mockResolvedValue([]);
 
@@ -1517,7 +1439,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
       vi.mocked(getReviews).mockResolvedValue([]);
 
@@ -1544,7 +1466,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config2 = createCameraConfig({
         frigate: { camera_name: 'cam2', client_id: 'instance-2' },
       });
-      const store = createStore([
+      const store = createFrigateStore([
         { cameraID: 'camera-1', config: config1 },
         { cameraID: 'camera-2', config: config2 },
       ]);
@@ -1559,7 +1481,7 @@ describe('FrigateCameraManagerEngine', () => {
       ]);
 
       await engine.getReviews(createHASS(), store, query);
-      const cached = await engine.getReviews(createHASS(), store, query);
+      const cached = (await engine.getReviews(createHASS(), store, query)).results;
 
       // One call per instance on the first query, none on the second.
       expect(getReviews).toHaveBeenCalledTimes(2);
@@ -1584,7 +1506,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
       const start = new Date('2023-01-01T00:00:00Z');
       const end = new Date('2023-01-02T00:00:00Z');
 
@@ -1629,7 +1551,7 @@ describe('FrigateCameraManagerEngine', () => {
         const config = createCameraConfig({
           frigate: { camera_name: 'camera-1', client_id: 'client-1' },
         });
-        const store = createStore([{ cameraID: 'camera-1', config }]);
+        const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
         vi.mocked(getReviews).mockResolvedValue([]);
 
@@ -1657,7 +1579,7 @@ describe('FrigateCameraManagerEngine', () => {
         const config = createCameraConfig({
           frigate: { camera_name: 'camera-1', client_id: 'client-1' },
         });
-        const store = createStore([{ cameraID: 'camera-1', config }]);
+        const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
         vi.mocked(getReviews).mockResolvedValue([]);
 
         await createEngine().getReviews(hass, store, {
@@ -1677,17 +1599,19 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
       expect(
-        await createEngine().getReviews(createHASS(), store, {
-          type: QueryType.Review,
-          source: QuerySource.Camera,
-          cameraIDs: new Set(['camera-1']),
-          limit: 5,
-          order: 'newest-first',
-          cursor: undatedCursor,
-        }),
+        (
+          await createEngine().getReviews(createHASS(), store, {
+            type: QueryType.Review,
+            source: QuerySource.Camera,
+            cameraIDs: new Set(['camera-1']),
+            limit: 5,
+            order: 'newest-first',
+            cursor: undatedCursor,
+          })
+        ).results,
       ).toBeNull();
       expect(getReviews).not.toHaveBeenCalled();
     });
@@ -1697,7 +1621,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
       const cursorReview = createFrigateReview({
         id: 'cursor',
         camera: 'camera-1',
@@ -1710,17 +1634,19 @@ describe('FrigateCameraManagerEngine', () => {
       });
       vi.mocked(getReviews).mockResolvedValue([cursorReview, olderReview]);
 
-      const result = await createEngine().getReviews(hass, store, {
-        type: QueryType.Review,
-        source: QuerySource.Camera,
-        cameraIDs: new Set(['camera-1']),
-        limit: 5,
-        order: 'newest-first',
-        cursor,
-      });
+      const results = (
+        await createEngine().getReviews(hass, store, {
+          type: QueryType.Review,
+          source: QuerySource.Camera,
+          cameraIDs: new Set(['camera-1']),
+          limit: 5,
+          order: 'newest-first',
+          cursor,
+        })
+      ).results;
 
-      assert(result);
-      const queryResult = [...result.values()][0];
+      assert(results);
+      const queryResult = [...results.values()][0];
       assert(FrigateQueryResultsClassifier.isFrigateReviewQueryResults(queryResult));
       expect(queryResult.reviews).toEqual([olderReview]);
       expect(getReviews).toHaveBeenCalledWith(
@@ -1756,22 +1682,24 @@ describe('FrigateCameraManagerEngine', () => {
           query?.severity === 'alert' ? furtherReview : nearerReview,
         ]);
 
-        const result = await createEngine().getReviews(
-          createHASS(),
-          createStore([{ cameraID: 'camera-1', config }]),
-          {
-            type: QueryType.Review,
-            source: QuerySource.Camera,
-            cameraIDs: new Set(['camera-1']),
-            severity: new Set<Severity>(['high', 'medium']),
-            limit: 2,
-            order,
-            cursor,
-          },
-        );
+        const results = (
+          await createEngine().getReviews(
+            createHASS(),
+            createFrigateStore([{ cameraID: 'camera-1', config }]),
+            {
+              type: QueryType.Review,
+              source: QuerySource.Camera,
+              cameraIDs: new Set(['camera-1']),
+              severity: new Set<Severity>(['high', 'medium']),
+              limit: 2,
+              order,
+              cursor,
+            },
+          )
+        ).results;
 
-        assert(result);
-        const queryResult = [...result.values()][0];
+        assert(results);
+        const queryResult = [...results.values()][0];
         assert(FrigateQueryResultsClassifier.isFrigateReviewQueryResults(queryResult));
         expect(queryResult.reviews).toEqual([furtherReview, nearerReview]);
       },
@@ -1781,15 +1709,17 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'birdseye', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
-      const result = await createEngine().getReviews(createHASS(), store, {
-        type: QueryType.Review,
-        source: QuerySource.Camera,
-        cameraIDs: new Set(['camera-1']),
-      });
+      const results = (
+        await createEngine().getReviews(createHASS(), store, {
+          type: QueryType.Review,
+          source: QuerySource.Camera,
+          cameraIDs: new Set(['camera-1']),
+        })
+      ).results;
 
-      expect(result).toBeNull();
+      expect(results).toBeNull();
     });
 
     it('should cache reviews fetched when allowCached is false', async () => {
@@ -1799,7 +1729,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
       vi.mocked(getReviews).mockResolvedValue([]);
 
@@ -1826,21 +1756,23 @@ describe('FrigateCameraManagerEngine', () => {
 
   describe('getRecordings', () => {
     it('should return null for unsupported filters', async () => {
-      const result = await createEngine().getRecordings(createHASS(), createStore(), {
-        type: QueryType.Recording,
-        source: QuerySource.Camera,
-        cameraIDs: new Set(['camera-1']),
-        what: new Set(['person']),
-      });
+      const results = (
+        await createEngine().getRecordings(createHASS(), createFrigateStore([]), {
+          type: QueryType.Recording,
+          source: QuerySource.Camera,
+          cameraIDs: new Set(['camera-1']),
+          what: new Set(['person']),
+        })
+      ).results;
 
-      expect(result).toBeNull();
+      expect(results).toBeNull();
     });
 
     it('should fetch recordings successfully', async () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
       vi.mocked(getRecordingsSummary).mockResolvedValue([
         {
@@ -1850,15 +1782,17 @@ describe('FrigateCameraManagerEngine', () => {
         },
       ]);
 
-      const result = await createEngine().getRecordings(createHASS(), store, {
-        type: QueryType.Recording,
-        source: QuerySource.Camera,
-        cameraIDs: new Set(['camera-1']),
-      });
+      const results = (
+        await createEngine().getRecordings(createHASS(), store, {
+          type: QueryType.Recording,
+          source: QuerySource.Camera,
+          cameraIDs: new Set(['camera-1']),
+        })
+      ).results;
 
-      assert(result);
-      expect(result.size).toBe(1);
-      const queryResult = [...result.values()][0];
+      assert(results);
+      expect(results.size).toBe(1);
+      const queryResult = [...results.values()][0];
       assert(FrigateQueryResultsClassifier.isFrigateRecordingQueryResults(queryResult));
       expect(queryResult.recordings).toHaveLength(1);
       expect(queryResult.recordings[0].events).toBe(5);
@@ -1868,7 +1802,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
       const getFirstRecording = async (timeZone: string): Promise<FrigateRecording> => {
         const hass = createHASS();
@@ -1882,14 +1816,16 @@ describe('FrigateCameraManagerEngine', () => {
           },
         ]);
 
-        const result = await createEngine().getRecordings(hass, store, {
-          type: QueryType.Recording,
-          source: QuerySource.Camera,
-          cameraIDs: new Set(['camera-1']),
-        });
+        const results = (
+          await createEngine().getRecordings(hass, store, {
+            type: QueryType.Recording,
+            source: QuerySource.Camera,
+            cameraIDs: new Set(['camera-1']),
+          })
+        ).results;
 
-        assert(result);
-        const queryResult = [...result.values()][0];
+        assert(results);
+        const queryResult = [...results.values()][0];
         assert(
           FrigateQueryResultsClassifier.isFrigateRecordingQueryResults(queryResult),
         );
@@ -1924,7 +1860,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
       vi.mocked(getRecordingsSummary).mockResolvedValue([
         {
@@ -1938,16 +1874,18 @@ describe('FrigateCameraManagerEngine', () => {
         },
       ]);
 
-      const result = await createEngine().getRecordings(createHASS(), store, {
-        type: QueryType.Recording,
-        source: QuerySource.Camera,
-        cameraIDs: new Set(['camera-1']),
-        start: new Date(2026, 2, 14, 12, 0, 0),
-        end: new Date(2026, 2, 14, 18, 0, 0),
-      });
+      const results = (
+        await createEngine().getRecordings(createHASS(), store, {
+          type: QueryType.Recording,
+          source: QuerySource.Camera,
+          cameraIDs: new Set(['camera-1']),
+          start: new Date(2026, 2, 14, 12, 0, 0),
+          end: new Date(2026, 2, 14, 18, 0, 0),
+        })
+      ).results;
 
-      assert(result);
-      const queryResult = [...result.values()][0];
+      assert(results);
+      const queryResult = [...results.values()][0];
       assert(FrigateQueryResultsClassifier.isFrigateRecordingQueryResults(queryResult));
 
       // Only the hour 14 recording falls within 12:00-18:00.
@@ -1959,7 +1897,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
       const hass = createHASS();
       hass.config.time_zone = 'Asia/Kolkata';
 
@@ -1973,16 +1911,18 @@ describe('FrigateCameraManagerEngine', () => {
 
       // The recording spans 14:30 to 15:30, so a query for the whole 14:00 hour
       // contains neither its start nor its end.
-      const result = await createEngine().getRecordings(hass, store, {
-        type: QueryType.Recording,
-        source: QuerySource.Camera,
-        cameraIDs: new Set(['camera-1']),
-        start: new Date('2026-03-14T14:00:00.000Z'),
-        end: new Date('2026-03-14T14:59:59.999Z'),
-      });
+      const results = (
+        await createEngine().getRecordings(hass, store, {
+          type: QueryType.Recording,
+          source: QuerySource.Camera,
+          cameraIDs: new Set(['camera-1']),
+          start: new Date('2026-03-14T14:00:00.000Z'),
+          end: new Date('2026-03-14T14:59:59.999Z'),
+        })
+      ).results;
 
-      assert(result);
-      const queryResult = [...result.values()][0];
+      assert(results);
+      const queryResult = [...results.values()][0];
       assert(FrigateQueryResultsClassifier.isFrigateRecordingQueryResults(queryResult));
       expect(queryResult.recordings).toHaveLength(1);
     });
@@ -1994,7 +1934,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
       vi.mocked(getRecordingsSummary).mockResolvedValue([
         {
@@ -2008,16 +1948,18 @@ describe('FrigateCameraManagerEngine', () => {
         },
       ]);
 
-      const result = await createEngine().getRecordings(createHASS(), store, {
-        type: QueryType.Recording,
-        source: QuerySource.Camera,
-        cameraIDs: new Set(['camera-1']),
-        limit: 2,
-        order,
-      });
+      const results = (
+        await createEngine().getRecordings(createHASS(), store, {
+          type: QueryType.Recording,
+          source: QuerySource.Camera,
+          cameraIDs: new Set(['camera-1']),
+          limit: 2,
+          order,
+        })
+      ).results;
 
-      assert(result);
-      const queryResult = [...result.values()][0];
+      assert(results);
+      const queryResult = [...results.values()][0];
       assert(FrigateQueryResultsClassifier.isFrigateRecordingQueryResults(queryResult));
       expect(
         queryResult.recordings
@@ -2033,7 +1975,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
       vi.mocked(getRecordingsSummary).mockResolvedValue([
         {
@@ -2047,16 +1989,18 @@ describe('FrigateCameraManagerEngine', () => {
         },
       ]);
 
-      const result = await createEngine().getRecordings(createHASS(), store, {
-        type: QueryType.Recording,
-        source: QuerySource.Camera,
-        cameraIDs: new Set(['camera-1']),
-        order,
-        cursor: { ...cursor, startTime: new Date(2026, 2, 14, 14, 30, 0) },
-      });
+      const results = (
+        await createEngine().getRecordings(createHASS(), store, {
+          type: QueryType.Recording,
+          source: QuerySource.Camera,
+          cameraIDs: new Set(['camera-1']),
+          order,
+          cursor: { ...cursor, startTime: new Date(2026, 2, 14, 14, 30, 0) },
+        })
+      ).results;
 
-      assert(result);
-      const queryResult = [...result.values()][0];
+      assert(results);
+      const queryResult = [...results.values()][0];
       assert(FrigateQueryResultsClassifier.isFrigateRecordingQueryResults(queryResult));
       expect(
         queryResult.recordings
@@ -2069,7 +2013,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
       vi.mocked(getRecordingsSummary).mockResolvedValue([
         {
           day: '2026-03-14',
@@ -2078,15 +2022,17 @@ describe('FrigateCameraManagerEngine', () => {
         },
       ]);
 
-      const result = await createEngine().getRecordings(createHASS(), store, {
-        type: QueryType.Recording,
-        source: QuerySource.Camera,
-        cameraIDs: new Set(['camera-1']),
-        cursor: undatedCursor,
-      });
+      const results = (
+        await createEngine().getRecordings(createHASS(), store, {
+          type: QueryType.Recording,
+          source: QuerySource.Camera,
+          cameraIDs: new Set(['camera-1']),
+          cursor: undatedCursor,
+        })
+      ).results;
 
-      assert(result);
-      const queryResult = [...result.values()][0];
+      assert(results);
+      const queryResult = [...results.values()][0];
       assert(FrigateQueryResultsClassifier.isFrigateRecordingQueryResults(queryResult));
       expect(queryResult.recordings).toEqual([]);
     });
@@ -2098,7 +2044,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
       vi.mocked(getRecordingsSummary).mockResolvedValue([]);
 
@@ -2121,15 +2067,17 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'birdseye', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
-      const result = await createEngine().getRecordings(createHASS(), store, {
-        type: QueryType.Recording,
-        source: QuerySource.Camera,
-        cameraIDs: new Set(['camera-1']),
-      });
+      const results = (
+        await createEngine().getRecordings(createHASS(), store, {
+          type: QueryType.Recording,
+          source: QuerySource.Camera,
+          cameraIDs: new Set(['camera-1']),
+        })
+      ).results;
 
-      expect(result).toBeNull();
+      expect(results).toBeNull();
       expect(getRecordingsSummary).not.toHaveBeenCalled();
     });
 
@@ -2137,35 +2085,39 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: '' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
-      const result = await createEngine().getRecordings(createHASS(), store, {
-        type: QueryType.Recording,
-        source: QuerySource.Camera,
-        cameraIDs: new Set(['camera-1']),
-      });
+      const results = (
+        await createEngine().getRecordings(createHASS(), store, {
+          type: QueryType.Recording,
+          source: QuerySource.Camera,
+          cameraIDs: new Set(['camera-1']),
+        })
+      ).results;
 
-      expect(result).toBeNull();
+      expect(results).toBeNull();
     });
 
     it('should handle null recording summary', async () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
       vi.mocked(getRecordingsSummary).mockResolvedValue(
         null as unknown as Awaited<ReturnType<typeof getRecordingsSummary>>,
       );
 
-      const result = await createEngine().getRecordings(createHASS(), store, {
-        type: QueryType.Recording,
-        source: QuerySource.Camera,
-        cameraIDs: new Set(['camera-1']),
-      });
+      const results = (
+        await createEngine().getRecordings(createHASS(), store, {
+          type: QueryType.Recording,
+          source: QuerySource.Camera,
+          cameraIDs: new Set(['camera-1']),
+        })
+      ).results;
 
-      assert(result);
-      const queryResult = [...result.values()][0];
+      assert(results);
+      const queryResult = [...results.values()][0];
       assert(FrigateQueryResultsClassifier.isFrigateRecordingQueryResults(queryResult));
       expect(queryResult.recordings).toHaveLength(0);
     });
@@ -2177,7 +2129,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
       vi.mocked(getRecordingsSummary).mockResolvedValue([]);
 
@@ -2207,7 +2159,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
       const segments = [{ start_time: 100, end_time: 200, id: 'seg-1' }];
       vi.mocked(getRecordingSegments).mockResolvedValue(segments);
@@ -2215,16 +2167,18 @@ describe('FrigateCameraManagerEngine', () => {
       const start = new Date('2026-03-14T20:00:00Z');
       const end = new Date('2026-03-14T21:00:00Z');
 
-      const result = await createEngine().getRecordingSegments(createHASS(), store, {
-        type: QueryType.RecordingSegments,
-        cameraIDs: new Set(['camera-1']),
-        start,
-        end,
-      });
+      const results = (
+        await createEngine().getRecordingSegments(createHASS(), store, {
+          type: QueryType.RecordingSegments,
+          cameraIDs: new Set(['camera-1']),
+          start,
+          end,
+        })
+      ).results;
 
-      assert(result);
-      expect(result.size).toBe(1);
-      const queryResult = [...result.values()][0];
+      assert(results);
+      expect(results.size).toBe(1);
+      const queryResult = [...results.values()][0];
       assert(
         FrigateQueryResultsClassifier.isFrigateRecordingSegmentsResults(queryResult),
       );
@@ -2239,7 +2193,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
       const start = new Date('2026-03-14T20:00:00Z');
       const end = new Date('2026-03-14T21:00:00Z');
@@ -2247,16 +2201,18 @@ describe('FrigateCameraManagerEngine', () => {
 
       cache.add('camera-1', { start, end }, segments);
 
-      const result = await engine.getRecordingSegments(hass, store, {
-        type: QueryType.RecordingSegments,
-        cameraIDs: new Set(['camera-1']),
-        start,
-        end,
-      });
+      const results = (
+        await engine.getRecordingSegments(hass, store, {
+          type: QueryType.RecordingSegments,
+          cameraIDs: new Set(['camera-1']),
+          start,
+          end,
+        })
+      ).results;
 
       expect(getRecordingSegments).not.toHaveBeenCalled();
-      assert(result);
-      const queryResult = [...result.values()][0];
+      assert(results);
+      const queryResult = [...results.values()][0];
       assert(
         FrigateQueryResultsClassifier.isFrigateRecordingSegmentsResults(queryResult),
       );
@@ -2267,32 +2223,36 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'birdseye', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
-      const result = await createEngine().getRecordingSegments(createHASS(), store, {
-        type: QueryType.RecordingSegments,
-        cameraIDs: new Set(['camera-1']),
-        start: new Date(),
-        end: new Date(),
-      });
+      const results = (
+        await createEngine().getRecordingSegments(createHASS(), store, {
+          type: QueryType.RecordingSegments,
+          cameraIDs: new Set(['camera-1']),
+          start: new Date(),
+          end: new Date(),
+        })
+      ).results;
 
-      expect(result).toBeNull();
+      expect(results).toBeNull();
     });
 
     it('should skip cameras without camera_name', async () => {
       const config = createCameraConfig({
         frigate: { camera_name: '' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
-      const result = await createEngine().getRecordingSegments(createHASS(), store, {
-        type: QueryType.RecordingSegments,
-        cameraIDs: new Set(['camera-1']),
-        start: new Date(),
-        end: new Date(),
-      });
+      const results = (
+        await createEngine().getRecordingSegments(createHASS(), store, {
+          type: QueryType.RecordingSegments,
+          cameraIDs: new Set(['camera-1']),
+          start: new Date(),
+          end: new Date(),
+        })
+      ).results;
 
-      expect(result).toBeNull();
+      expect(results).toBeNull();
     });
 
     it('should skip segment cache when allowCached is false', async () => {
@@ -2302,7 +2262,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
       const start = new Date('2026-03-14T20:00:00Z');
       const end = new Date('2026-03-14T21:00:00Z');
@@ -2333,7 +2293,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
       const start = new Date('2026-03-14T20:00:00Z');
       const end = new Date('2026-03-14T21:00:00Z');
@@ -2362,7 +2322,7 @@ describe('FrigateCameraManagerEngine', () => {
     it('should return null for non-frigate results', () => {
       const result = createEngine().generateMediaFromEvents(
         createHASS(),
-        createStore(),
+        createFrigateStore([]),
         {
           type: QueryType.Event,
           source: QuerySource.Camera,
@@ -2381,7 +2341,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
       const event = createFrigateEvent({
         camera: 'camera-1',
         has_clip: true,
@@ -2414,7 +2374,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
       const event = createFrigateEvent({
         camera: 'camera-1',
         has_clip: false,
@@ -2446,7 +2406,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
       const event = createFrigateEvent({
         camera: 'camera-1',
         has_clip: true,
@@ -2479,7 +2439,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
       const event = createFrigateEvent({
         camera: 'camera-1',
         has_clip: true,
@@ -2512,7 +2472,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
       const event = createFrigateEvent({
         camera: 'camera-1',
         has_clip: false,
@@ -2542,7 +2502,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
       const event = createFrigateEvent({
         camera: 'camera-1',
         has_clip: true,
@@ -2573,7 +2533,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
       const event = createFrigateEvent({
         camera: 'camera-1',
         has_clip: true,
@@ -2606,7 +2566,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'birdseye', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
       const event = createFrigateEvent({
         camera: 'camera-1',
         has_clip: true,
@@ -2638,7 +2598,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config2 = createCameraConfig({
         frigate: { camera_name: 'cam2', client_id: 'client-1' },
       });
-      const store = createStore([
+      const store = createFrigateStore([
         { cameraID: 'camera-1', config: config1 },
         { cameraID: 'camera-2', config: config2 },
       ]);
@@ -2672,7 +2632,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config1 = createCameraConfig({
         frigate: { camera_name: 'cam1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config: config1 }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config: config1 }]);
       const event = createFrigateEvent({
         camera: 'unknown-cam',
         has_clip: true,
@@ -2701,7 +2661,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
       const event = createFrigateEvent({
         camera: 'camera-1',
         has_clip: true,
@@ -2733,7 +2693,7 @@ describe('FrigateCameraManagerEngine', () => {
     it('should return null for non-frigate results', () => {
       const result = createEngine().generateMediaFromRecordings(
         createHASS(),
-        createStore(),
+        createFrigateStore([]),
         {
           type: QueryType.Recording,
           source: QuerySource.Camera,
@@ -2753,7 +2713,7 @@ describe('FrigateCameraManagerEngine', () => {
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
         camera_entity: 'camera.office',
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
       const recording = createFrigateRecording({
         cameraID: 'camera-1',
       });
@@ -2784,7 +2744,7 @@ describe('FrigateCameraManagerEngine', () => {
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
         camera_entity: 'camera.office',
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
       const recording = createFrigateRecording({
         cameraID: 'camera-1',
         startTime: new Date('2026-08-30T19:19:00Z'),
@@ -2827,41 +2787,10 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'birdseye', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
       const recording = createFrigateRecording({
         cameraID: 'camera-1',
       });
-
-      const result = createEngine().generateMediaFromRecordings(
-        createHASS(),
-        store,
-        {
-          type: QueryType.Recording,
-          source: QuerySource.Camera,
-          cameraIDs: new Set(['camera-1']),
-        },
-        {
-          type: QueryResultsType.Recording,
-          engine: Engine.Frigate,
-          instanceID: 'client-1',
-          recordings: [recording],
-        } as FrigateRecordingQueryResults,
-      );
-
-      expect(result).toEqual([]);
-    });
-
-    it('should skip recordings when factory returns null', () => {
-      const config = createCameraConfig({
-        frigate: { camera_name: 'camera-1', client_id: 'client-1' },
-        camera_entity: 'camera.office',
-      });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
-      const recording = createFrigateRecording({ cameraID: 'camera-1' });
-
-      vi.spyOn(FrigateViewMediaFactory, 'createRecordingViewMedia').mockReturnValue(
-        null,
-      );
 
       const result = createEngine().generateMediaFromRecordings(
         createHASS(),
@@ -2887,7 +2816,7 @@ describe('FrigateCameraManagerEngine', () => {
     it('should return null for non-frigate results', () => {
       const result = createEngine().generateMediaFromReviews(
         createHASS(),
-        createStore(),
+        createFrigateStore([]),
         {
           type: QueryType.Review,
           source: QuerySource.Camera,
@@ -2906,7 +2835,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
       const review = createFrigateReview({ camera: 'camera-1' });
 
       const result = createEngine().generateMediaFromReviews(
@@ -2934,7 +2863,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
       const review = createFrigateReview({
         camera: 'camera-1',
         start_time: new Date('2026-08-30T19:19:00Z').getTime() / 1000,
@@ -2977,7 +2906,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'birdseye', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
       const review = createFrigateReview({ camera: 'camera-1' });
 
       const result = createEngine().generateMediaFromReviews(
@@ -3003,7 +2932,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'cam1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
       const review = createFrigateReview({ camera: 'unknown-cam' });
 
       const result = createEngine().generateMediaFromReviews(
@@ -3013,34 +2942,6 @@ describe('FrigateCameraManagerEngine', () => {
           type: QueryType.Review,
           source: QuerySource.Camera,
           cameraIDs: new Set(['camera-1', 'camera-2']),
-        },
-        {
-          type: QueryResultsType.Review,
-          engine: Engine.Frigate,
-          instanceID: 'client-1',
-          reviews: [review],
-        } as FrigateReviewQueryResults,
-      );
-
-      expect(result).toEqual([]);
-    });
-
-    it('should skip reviews when factory returns null', () => {
-      const config = createCameraConfig({
-        frigate: { camera_name: 'camera-1', client_id: 'client-1' },
-      });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
-      const review = createFrigateReview({ camera: 'camera-1' });
-
-      vi.spyOn(FrigateViewMediaFactory, 'createReviewViewMedia').mockReturnValue(null);
-
-      const result = createEngine().generateMediaFromReviews(
-        createHASS(),
-        store,
-        {
-          type: QueryType.Review,
-          source: QuerySource.Camera,
-          cameraIDs: new Set(['camera-1']),
         },
         {
           type: QueryResultsType.Review,
@@ -3097,7 +2998,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
       const startTime = new Date('2026-03-14T20:15:00');
       const endTime = new Date('2026-03-14T20:45:00');
@@ -3133,7 +3034,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
       const startTime = new Date('2026-03-14T18:43:00Z');
       const media = new TestViewMedia({
@@ -3171,7 +3072,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
       const startTime = new Date('2026-03-14T20:15:00');
       const media = new FrigateReviewViewMedia(
@@ -3209,7 +3110,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
       const startTime = new Date('2026-03-14T20:15:00Z');
       const media = new FrigateEventViewMedia(
@@ -3241,7 +3142,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
       const startTime = new Date('2026-03-14T20:15:00Z');
       const endTime = new Date('2026-03-14T20:15:10Z');
@@ -3280,7 +3181,7 @@ describe('FrigateCameraManagerEngine', () => {
 
       const result = await createEngine().getMediaSeekTime(
         createHASS(),
-        createStore(),
+        createFrigateStore([]),
         media,
         new Date(),
       );
@@ -3296,7 +3197,7 @@ describe('FrigateCameraManagerEngine', () => {
 
       const result = await createEngine().getMediaSeekTime(
         createHASS(),
-        createStore(),
+        createFrigateStore([]),
         media,
         new Date(),
       );
@@ -3313,7 +3214,7 @@ describe('FrigateCameraManagerEngine', () => {
 
       const result = await createEngine().getMediaSeekTime(
         createHASS(),
-        createStore(),
+        createFrigateStore([]),
         media,
         new Date('2026-03-14T20:20:00Z'),
       );
@@ -3325,7 +3226,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
       const startTime = new Date('2026-03-14T20:15:00Z');
       const endTime = new Date('2026-03-14T20:45:00Z');
@@ -3350,7 +3251,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
       const startTime = new Date('2026-03-14T20:15:00Z');
       const endTime = new Date('2026-03-14T20:45:00Z');
@@ -3376,7 +3277,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'birdseye', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
       const startTime = new Date('2026-03-14T20:15:00Z');
       const endTime = new Date('2026-03-14T20:45:00Z');
@@ -3401,7 +3302,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
       const startTime = new Date('2026-03-14T20:15:00Z');
       const endTime = new Date('2026-03-14T20:45:00Z');
@@ -3428,7 +3329,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
       const startTime = new Date('2026-03-14T20:00:00');
       const endTime = new Date('2026-03-14T20:30:00');
@@ -3470,7 +3371,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
       const startTime = new Date('2026-03-14T20:15:00');
       const endTime = new Date('2026-03-14T20:45:00');
@@ -3507,7 +3408,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
       const startTime = new Date('2026-03-14T20:00:00Z');
       const endTime = new Date('2026-03-14T20:30:00Z');
@@ -3549,7 +3450,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
       const startTime = new Date('2026-03-14T20:05:00Z');
       const endTime = new Date('2026-03-14T20:15:00Z');
@@ -3591,7 +3492,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
       vi.mocked(getEventSummary).mockResolvedValue([
         {
@@ -3619,7 +3520,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
       vi.mocked(getEventSummary).mockResolvedValue([
         {
@@ -3639,13 +3540,15 @@ describe('FrigateCameraManagerEngine', () => {
       ]);
       vi.mocked(getRecordingsSummary).mockResolvedValue([]);
 
-      const result = await createEngine().getMediaMetadata(createHASS(), store, {
-        type: QueryType.MediaMetadata,
-        cameraIDs: new Set(['camera-1']),
-      });
+      const results = (
+        await createEngine().getMediaMetadata(createHASS(), store, {
+          type: QueryType.MediaMetadata,
+          cameraIDs: new Set(['camera-1']),
+        })
+      ).results;
 
-      assert(result);
-      const queryResult = [...result.values()][0];
+      assert(results);
+      const queryResult = [...results.values()][0];
       expect(queryResult.metadata.what).toEqual(new Set(['person', 'car']));
       expect(queryResult.metadata.where).toEqual(new Set(['front_yard', 'driveway']));
       expect(queryResult.metadata.tags).toEqual(new Set(['john', 'jane']));
@@ -3653,11 +3556,28 @@ describe('FrigateCameraManagerEngine', () => {
       expect(queryResult.metadata.days).toContain('2026-03-15');
     });
 
+    it('should omit recording days without a Frigate camera name', async () => {
+      const config = createCameraConfig({ frigate: { client_id: 'client-1' } });
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
+
+      vi.mocked(getEventSummary).mockResolvedValue([]);
+
+      const results = (
+        await createEngine().getMediaMetadata(createHASS(), store, {
+          type: QueryType.MediaMetadata,
+          cameraIDs: new Set(['camera-1']),
+        })
+      ).results;
+
+      assert(results);
+      expect([...results.values()][0].metadata.days).toBeUndefined();
+    });
+
     it('should include recording days in metadata', async () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
       const getDays = async (timeZone: string, hour: number): Promise<Set<string>> => {
         const hass = createHASS();
@@ -3672,13 +3592,15 @@ describe('FrigateCameraManagerEngine', () => {
           },
         ]);
 
-        const result = await createEngine().getMediaMetadata(hass, store, {
-          type: QueryType.MediaMetadata,
-          cameraIDs: new Set(['camera-1']),
-        });
+        const results = (
+          await createEngine().getMediaMetadata(hass, store, {
+            type: QueryType.MediaMetadata,
+            cameraIDs: new Set(['camera-1']),
+          })
+        ).results;
 
-        assert(result);
-        const days = [...result.values()][0].metadata.days;
+        assert(results);
+        const days = [...results.values()][0].metadata.days;
         assert(days);
         return days;
       };
@@ -3693,7 +3615,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
       vi.mocked(getEventSummary).mockResolvedValue([
         {
@@ -3706,13 +3628,15 @@ describe('FrigateCameraManagerEngine', () => {
       ]);
       vi.mocked(getRecordingsSummary).mockResolvedValue([]);
 
-      const result = await createEngine().getMediaMetadata(createHASS(), store, {
-        type: QueryType.MediaMetadata,
-        cameraIDs: new Set(['camera-1']),
-      });
+      const results = (
+        await createEngine().getMediaMetadata(createHASS(), store, {
+          type: QueryType.MediaMetadata,
+          cameraIDs: new Set(['camera-1']),
+        })
+      ).results;
 
-      assert(result);
-      const queryResult = [...result.values()][0];
+      assert(results);
+      const queryResult = [...results.values()][0];
       expect(queryResult.metadata.what).toBeUndefined();
     });
 
@@ -3723,7 +3647,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
       vi.mocked(getEventSummary).mockResolvedValue([]);
       vi.mocked(getRecordingsSummary).mockResolvedValue([]);
@@ -3743,7 +3667,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
       vi.mocked(getEventSummary).mockResolvedValue([
         {
@@ -3756,13 +3680,15 @@ describe('FrigateCameraManagerEngine', () => {
       ]);
       vi.mocked(getRecordingsSummary).mockResolvedValue([]);
 
-      const result = await createEngine().getMediaMetadata(createHASS(), store, {
-        type: QueryType.MediaMetadata,
-        cameraIDs: new Set(['camera-1']),
-      });
+      const results = (
+        await createEngine().getMediaMetadata(createHASS(), store, {
+          type: QueryType.MediaMetadata,
+          cameraIDs: new Set(['camera-1']),
+        })
+      ).results;
 
-      assert(result);
-      const queryResult = [...result.values()][0];
+      assert(results);
+      const queryResult = [...results.values()][0];
       expect(queryResult.metadata.what).toEqual(new Set(['person']));
       expect(queryResult.metadata.where).toBeUndefined();
       expect(queryResult.metadata.tags).toBeUndefined();
@@ -3773,17 +3699,19 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: '', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
       vi.mocked(getEventSummary).mockResolvedValue([]);
 
-      const result = await createEngine().getMediaMetadata(createHASS(), store, {
-        type: QueryType.MediaMetadata,
-        cameraIDs: new Set(['camera-1']),
-      });
+      const results = (
+        await createEngine().getMediaMetadata(createHASS(), store, {
+          type: QueryType.MediaMetadata,
+          cameraIDs: new Set(['camera-1']),
+        })
+      ).results;
 
-      assert(result);
-      const queryResult = [...result.values()][0];
+      assert(results);
+      const queryResult = [...results.values()][0];
       expect(queryResult.metadata.days).toBeUndefined();
     });
 
@@ -3791,7 +3719,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
       vi.mocked(getEventSummary).mockResolvedValue([
         {
@@ -3804,13 +3732,15 @@ describe('FrigateCameraManagerEngine', () => {
       ]);
       vi.mocked(getRecordingsSummary).mockResolvedValue([]);
 
-      const result = await createEngine().getMediaMetadata(createHASS(), store, {
-        type: QueryType.MediaMetadata,
-        cameraIDs: new Set(['camera-1']),
-      });
+      const results = (
+        await createEngine().getMediaMetadata(createHASS(), store, {
+          type: QueryType.MediaMetadata,
+          cameraIDs: new Set(['camera-1']),
+        })
+      ).results;
 
-      assert(result);
-      const queryResult = [...result.values()][0];
+      assert(results);
+      const queryResult = [...results.values()][0];
       // Empty strings are falsy, so neither label nor day is added.
       expect(queryResult.metadata.what).toBeUndefined();
       expect(queryResult.metadata.days).toBeUndefined();
@@ -3823,7 +3753,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
       vi.mocked(getEventSummary).mockResolvedValue([]);
       vi.mocked(getRecordingsSummary).mockResolvedValue([]);
@@ -3840,9 +3770,9 @@ describe('FrigateCameraManagerEngine', () => {
       vi.spyOn(requestCache, 'has').mockReturnValue(true);
       vi.spyOn(requestCache, 'get').mockReturnValue(null);
 
-      const result = await engine.getMediaMetadata(hass, store, query);
+      const results = (await engine.getMediaMetadata(hass, store, query)).results;
 
-      assert(result);
+      assert(results);
       // Even though cache.has returns true, cache.get returns null,
       // so it falls through to re-fetch.
       expect(getEventSummary).toHaveBeenCalledTimes(2);
@@ -3855,7 +3785,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
       vi.mocked(getEventSummary).mockResolvedValue([]);
       vi.mocked(getRecordingsSummary).mockResolvedValue([]);
@@ -3902,41 +3832,49 @@ describe('FrigateCameraManagerEngine', () => {
   });
 
   describe('getCameraMetadata', () => {
-    it('should use camera title when set', () => {
-      const config = createCameraConfig({
-        title: 'My Camera',
-        frigate: { camera_name: 'camera-1' },
-      });
+    it('should use camera title when set', async () => {
+      const metadata = createEngine().getCameraMetadata(
+        createHASS(),
+        await createFrigateCamera({ title: 'My Camera' }),
+      );
 
-      const metadata = createEngine().getCameraMetadata(createHASS(), config);
       expect(metadata.title).toBe('My Camera');
       expect(metadata.engineIcon).toBe('frigate');
     });
 
-    it('should fall back to frigate camera_name', () => {
-      const config = createCameraConfig({
-        frigate: { camera_name: 'front_door' },
+    it('should fall back to the camera name Frigate knows', async () => {
+      const camera = await createFrigateCamera({
+        camera_entity: undefined,
+        frigate: { camera_name: 'front_door', client_id: 'frigate' },
       });
+      camera.setID('camera-1');
 
-      const metadata = createEngine().getCameraMetadata(createHASS(), config);
+      const metadata = createEngine().getCameraMetadata(createHASS(), camera);
 
       expect(metadata.title).toBe('Front Door');
     });
 
-    it('should fall back to empty string', () => {
-      const metadata = createEngine().getCameraMetadata(
-        createHASS(),
-        createCameraConfig({ frigate: { camera_name: '' } }),
+    it('should fall back to camera id for a non-Frigate camera', () => {
+      const camera = new Camera(
+        createFrigateCameraConfig({ camera_entity: undefined }),
+        mock<CameraManagerEngine>(),
+        { hassManager: createHASSManager() },
       );
+      camera.setID('my-camera');
 
-      expect(metadata.title).toBe('');
+      const metadata = createEngine().getCameraMetadata(createHASS(), camera);
+
+      expect(metadata.title).toBe('my-camera');
     });
 
-    it('should fall back to camera id', () => {
-      const metadata = createEngine().getCameraMetadata(
-        createHASS(),
-        createCameraConfig({ id: 'my-camera', frigate: { camera_name: '' } }),
-      );
+    it('should fall back to camera id for a camera with an empty name', async () => {
+      const camera = await createFrigateCamera({
+        camera_entity: undefined,
+        frigate: { camera_name: '', client_id: 'frigate' },
+      });
+      camera.setID('my-camera');
+
+      const metadata = createEngine().getCameraMetadata(createHASS(), camera);
 
       expect(metadata.title).toBe('my-camera');
     });
@@ -3956,7 +3894,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
       const start = new Date('2026-03-14T20:00:00Z');
       const end = new Date('2026-03-14T21:00:00Z');
@@ -4015,7 +3953,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: 'camera-1', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
       // Kolkata hour 20 runs 14:30 to 15:30, so it spans two browser hours.
       const start = new Date('2026-03-14T14:30:00Z');
@@ -4062,7 +4000,7 @@ describe('FrigateCameraManagerEngine', () => {
       const config = createCameraConfig({
         frigate: { camera_name: '', client_id: 'client-1' },
       });
-      const store = createStore([{ cameraID: 'camera-1', config }]);
+      const store = createFrigateStore([{ cameraID: 'camera-1', config }]);
 
       const start = new Date('2026-03-14T20:00:00Z');
       const end = new Date('2026-03-14T21:00:00Z');
@@ -4094,6 +4032,200 @@ describe('FrigateCameraManagerEngine', () => {
       // GC returned early because getRecordings returned null
       // (no camera_name). Segments remain in cache.
       expect(cache.getSize('camera-1')).toBe(1);
+    });
+  });
+
+  describe('when a request fails', () => {
+    const error = new Error('request failed');
+    const start = new Date('2026-03-14T20:00:00Z');
+    const end = new Date('2026-03-14T21:00:00Z');
+    const cameraIDs = new Set(['office', 'garden', 'cabin']);
+
+    // Two cameras on the Frigate instance `home`, and one on the instance `away`.
+    const createStore = (): CameraManagerStore =>
+      createFrigateStore(
+        [
+          { cameraID: 'office', client_id: 'home' },
+          { cameraID: 'garden', client_id: 'home' },
+          { cameraID: 'cabin', client_id: 'away' },
+        ].map(({ cameraID, client_id }) => ({
+          cameraID,
+          config: createCameraConfig({ frigate: { camera_name: cameraID, client_id } }),
+        })),
+      );
+
+    const createFailure = (...ids: string[]): QueryFailure => ({
+      error,
+      source: QuerySource.Camera,
+      ids: new Set(ids),
+    });
+
+    it('should return the events of the other Frigate instances', async () => {
+      vi.mocked(getEvents).mockImplementation(async (_hass, query) => {
+        if (query?.instance_id === 'home') {
+          throw error;
+        }
+        return [createFrigateEvent({ camera: 'cabin' })];
+      });
+
+      const { results, failures } = await createEngine().getEvents(
+        createHASS(),
+        createStore(),
+        { type: QueryType.Event, source: QuerySource.Camera, cameraIDs },
+      );
+
+      expect([...(results?.keys() ?? [])].map((query) => query.cameraIDs)).toEqual([
+        new Set(['cabin']),
+      ]);
+      expect(failures).toEqual([createFailure('office', 'garden')]);
+    });
+
+    it('should return the reviews of the other Frigate instances', async () => {
+      vi.mocked(getReviews).mockImplementation(async (_hass, query) => {
+        if (query.instance_id === 'home') {
+          throw error;
+        }
+        return [createFrigateReview({ camera: 'cabin' })];
+      });
+
+      const { results, failures } = await createEngine().getReviews(
+        createHASS(),
+        createStore(),
+        { type: QueryType.Review, source: QuerySource.Camera, cameraIDs },
+      );
+
+      expect([...(results?.keys() ?? [])].map((query) => query.cameraIDs)).toEqual([
+        new Set(['cabin']),
+      ]);
+      expect(failures).toEqual([createFailure('office', 'garden')]);
+    });
+
+    it('should return the recordings of the other cameras', async () => {
+      vi.mocked(getRecordingsSummary).mockImplementation(async (_hass, identity) => {
+        if (identity.cameraName === 'garden') {
+          throw error;
+        }
+        return [];
+      });
+
+      const { results, failures } = await createEngine().getRecordings(
+        createHASS(),
+        createStore(),
+        { type: QueryType.Recording, source: QuerySource.Camera, cameraIDs },
+      );
+
+      expect([...(results?.keys() ?? [])].map((query) => query.cameraIDs)).toEqual([
+        new Set(['office']),
+        new Set(['cabin']),
+      ]);
+      expect(failures).toEqual([createFailure('garden')]);
+    });
+
+    it('should return the recording segments of the other cameras', async () => {
+      vi.mocked(getRecordingSegments).mockImplementation(async (_hass, query) => {
+        if (query.camera === 'garden') {
+          throw error;
+        }
+        return [];
+      });
+
+      const { results, failures } = await createEngine().getRecordingSegments(
+        createHASS(),
+        createStore(),
+        { type: QueryType.RecordingSegments, cameraIDs, start, end },
+      );
+
+      expect([...(results?.keys() ?? [])].map((query) => query.cameraIDs)).toEqual([
+        new Set(['office']),
+        new Set(['cabin']),
+      ]);
+      expect(failures).toEqual([createFailure('garden')]);
+    });
+
+    describe('for media metadata', () => {
+      const query = { type: QueryType.MediaMetadata as const, cameraIDs };
+
+      const mockRequests = (failing: {
+        eventSummaryInstance?: string;
+        recordingsCamera?: string;
+      }): void => {
+        vi.mocked(getEventSummary).mockImplementation(async (_hass, instanceID) => {
+          if (instanceID === failing.eventSummaryInstance) {
+            throw error;
+          }
+          return [
+            {
+              camera: instanceID === 'home' ? 'office' : 'cabin',
+              day: '2026-03-14',
+              label: instanceID === 'home' ? 'person' : 'car',
+              sub_label: null,
+              zones: [],
+            },
+          ];
+        });
+        vi.mocked(getRecordingsSummary).mockImplementation(async (_hass, identity) => {
+          if (identity.cameraName === failing.recordingsCamera) {
+            throw error;
+          }
+          return [];
+        });
+      };
+
+      it('should return the metadata of the other Frigate instances when an event summary fails', async () => {
+        mockRequests({ eventSummaryInstance: 'home' });
+
+        const { results, failures } = await createEngine().getMediaMetadata(
+          createHASS(),
+          createStore(),
+          query,
+        );
+
+        expect(results?.get(query)?.metadata.what).toEqual(new Set(['car']));
+        expect(failures).toEqual([createFailure('office', 'garden')]);
+      });
+
+      it('should return the metadata of the events when the recordings of a camera fail', async () => {
+        mockRequests({ recordingsCamera: 'garden' });
+
+        const { results, failures } = await createEngine().getMediaMetadata(
+          createHASS(),
+          createStore(),
+          query,
+        );
+
+        expect(results?.get(query)?.metadata.what).toEqual(new Set(['person', 'car']));
+        expect(failures).toEqual([createFailure('garden')]);
+      });
+
+      it('should return a failure when the recordings of the only camera fail', async () => {
+        mockRequests({ recordingsCamera: 'cabin' });
+        const cabinQuery = { ...query, cameraIDs: new Set(['cabin']) };
+
+        const { failures } = await createEngine().getMediaMetadata(
+          createHASS(),
+          createStore(),
+          cabinQuery,
+        );
+
+        expect(failures).toEqual([createFailure('cabin')]);
+      });
+
+      it('should not cache the metadata of a call with a failed request', async () => {
+        const engine = createEngine();
+        const store = createStore();
+        mockRequests({ eventSummaryInstance: 'home' });
+        await engine.getMediaMetadata(createHASS(), store, query);
+
+        mockRequests({});
+        const { results, failures } = await engine.getMediaMetadata(
+          createHASS(),
+          store,
+          query,
+        );
+
+        expect(results?.get(query)?.metadata.what).toEqual(new Set(['person', 'car']));
+        expect(failures).toEqual([]);
+      });
     });
   });
 });

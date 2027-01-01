@@ -9,7 +9,7 @@ import {
 import { customElement, property } from 'lit/decorators.js';
 import { classMap } from 'lit/directives/class-map.js';
 
-import type { CameraManager } from '../camera-manager/manager.js';
+import type { CameraManagerEpoch } from '../camera-manager/lifecycle.js';
 import type { CallSession } from '../card-controller/call/types.js';
 import type { FoldersManager } from '../card-controller/folders/manager.js';
 import type { StateWatcherSubscriptionInterface } from '../card-controller/hass/state-watcher.js';
@@ -26,7 +26,6 @@ import type {
 } from '../config/schema/types.js';
 import type { RawAdvancedCameraCardConfig } from '../config/types.js';
 import type { DeviceRegistryManager } from '../ha/registry/device/index.js';
-import type { ResolvedMediaCache } from '../ha/resolved-media.js';
 import type { HomeAssistant } from '../ha/types.js';
 import viewsStyle from '../scss/views.scss?inline';
 import { contentsChanged } from '../utils/basic.js';
@@ -48,7 +47,7 @@ export class AdvancedCameraCardViews extends LitElement {
   public viewManagerEpoch?: ViewManagerEpoch;
 
   @property({ attribute: false })
-  public cameraManager?: CameraManager;
+  public cameraManagerEpoch?: CameraManagerEpoch;
 
   @property({ attribute: false })
   public preservedFrameManager?: PreservedFrameManager;
@@ -67,9 +66,6 @@ export class AdvancedCameraCardViews extends LitElement {
 
   @property({ attribute: false })
   public rawConfig?: RawAdvancedCameraCardConfig;
-
-  @property({ attribute: false })
-  public resolvedMediaCache?: ResolvedMediaCache;
 
   @property({ attribute: false })
   public hide?: boolean;
@@ -173,8 +169,9 @@ export class AdvancedCameraCardViews extends LitElement {
         ? this.config.media_viewer.controls.timeline
         : undefined;
 
+    const cameraManager = this.cameraManagerEpoch?.manager;
     const cameraConfig = view?.camera
-      ? this.cameraManager?.getStore().getCameraConfig(view.camera) ?? null
+      ? cameraManager?.getStore().getCameraConfig(view.camera) ?? null
       : null;
 
     return html` <advanced-camera-card-surround
@@ -183,7 +180,7 @@ export class AdvancedCameraCardViews extends LitElement {
       .viewManagerEpoch=${this.viewManagerEpoch}
       .thumbnailConfig=${!this.hide ? thumbnailConfig : undefined}
       .timelineConfig=${!this.hide ? miniTimelineConfig : undefined}
-      .cameraManager=${this.cameraManager}
+      .cameraManagerEpoch=${this.cameraManagerEpoch}
       .foldersManager=${this.foldersManager}
       .conditionStateManager=${this.conditionStateManager}
       .viewItemManager=${this.viewItemManager}
@@ -197,7 +194,6 @@ export class AdvancedCameraCardViews extends LitElement {
             .viewManagerEpoch=${this.viewManagerEpoch}
             .hass=${this.hass}
             .cameraConfig=${cameraConfig}
-            .cameraManager=${this.cameraManager}
           >
           </advanced-camera-card-image>`
         : ``}
@@ -206,7 +202,7 @@ export class AdvancedCameraCardViews extends LitElement {
             .hass=${this.hass}
             .viewManagerEpoch=${this.viewManagerEpoch}
             .galleryConfig=${this.config.media_gallery}
-            .cameraManager=${this.cameraManager}
+            .cameraManagerEpoch=${this.cameraManagerEpoch}
             .foldersManager=${this.foldersManager}
             .viewItemManager=${this.viewItemManager}
             .cardWideConfig=${this.cardWideConfig}
@@ -219,8 +215,8 @@ export class AdvancedCameraCardViews extends LitElement {
               .hass=${this.hass}
               .viewManagerEpoch=${this.viewManagerEpoch}
               .viewerConfig=${this.config.media_viewer}
-              .resolvedMediaCache=${this.resolvedMediaCache}
-              .cameraManager=${this.cameraManager}
+              .cameraManagerEpoch=${this.cameraManagerEpoch}
+              .foldersManager=${this.foldersManager}
               .cardWideConfig=${this.cardWideConfig}
               .viewItemManager=${this.viewItemManager}
             >
@@ -232,7 +228,7 @@ export class AdvancedCameraCardViews extends LitElement {
             .hass=${this.hass}
             .viewManagerEpoch=${this.viewManagerEpoch}
             .timelineConfig=${this.config.timeline}
-            .cameraManager=${this.cameraManager}
+            .cameraManagerEpoch=${this.cameraManagerEpoch}
             .conditionStateManager=${this.conditionStateManager}
             .foldersManager=${this.foldersManager}
             .viewItemManager=${this.viewItemManager}
@@ -260,7 +256,7 @@ export class AdvancedCameraCardViews extends LitElement {
                 .stateWatcher=${this.stateWatcher}
                 .viewManagerEpoch=${this.viewManagerEpoch}
                 .liveConfig=${this.config.live}
-                .cameraManager=${this.cameraManager}
+                .cameraManagerEpoch=${this.cameraManagerEpoch}
                 .preservedFrameManager=${this.preservedFrameManager}
                 .cardWideConfig=${this.cardWideConfig}
                 .microphoneManager=${this.microphoneManager}

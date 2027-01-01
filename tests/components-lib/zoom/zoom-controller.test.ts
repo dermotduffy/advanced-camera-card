@@ -1132,7 +1132,7 @@ describe('ZoomController', () => {
     // Simulate being zoomed in.
     panzoom.getScale = vi.fn().mockReturnValue(1.2);
 
-    controller.setZoom(false);
+    controller.setZoomEnabled(false);
 
     const ev = new PointerEvent('pointerdown');
     element.dispatchEvent(ev);

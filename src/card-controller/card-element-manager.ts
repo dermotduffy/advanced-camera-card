@@ -7,7 +7,6 @@ import { isBeingCasted } from '../utils/casting';
 import { isAncestorInEventPath } from '../utils/event-ancestor';
 import type { CardMediaReviewEventTarget } from '../utils/review';
 import type { ActionExecutionRequestEventTarget } from './actions/utils/execution-request';
-import { InitializationAspect } from './initialization/initialization-manager';
 import type { CardElementAPI } from './types';
 
 export type ScrollCallback = () => void;
@@ -65,6 +64,9 @@ export class CardElementManager {
   }
 
   public elementConnected(): void {
+    // Subscribe first as it may impact overrides which are used below.
+    this._api.getConfigManager().subscribeOverrides();
+
     // Set initial condition state. Must be done after the element is connected to
     // allow callbacks to interact with the card.
     this._api.getInteractionManager().initialize();
@@ -174,6 +176,9 @@ export class CardElementManager {
   }
 
   public elementDisconnected(): void {
+    // Unsubscribe overrides first to avoid changes below triggering.
+    this._api.getConfigManager().unsubscribeOverrides();
+
     this._element.toggleAttribute('panel', false);
     this._element.toggleAttribute('tabindex', false);
     this._element.toggleAttribute('casted', false);
@@ -193,22 +198,21 @@ export class CardElementManager {
     this._api.getDefaultManager().uninitialize();
     this._api.getHASSManager().getStateWatcher()?.unsubscribe(this.update);
 
-    // Uninitialize cameras and triggers to cause them to reinitialize on
-    // reconnection, to ensure the state subscription/unsubscription works
-    // correctly and triggers that changed while detached are picked up.
-    // Reset trigger state first to stop stale timers and clear condition state.
-    this._api.getCameraTriggersManager().reset();
-
     this._api.getCallManager().uninitialize();
 
-    // The view is deliberately left initialized, so the user returns to what
-    // they left. Leaving the page ends the card's initialization session.
-    const initializationManager = this._api.getInitializationManager();
-    initializationManager.invalidateAspect(InitializationAspect.CAMERAS);
-    initializationManager.invalidateAspect(InitializationAspect.INITIAL_TRIGGER);
-    initializationManager.getSessionManager().end();
+    // Suspend the cameras and leave the card initialized, so that the user may
+    // return to what they left without the card needing to reconstruct the
+    // camera state.
+    this._api.getCameraManager().suspend();
 
-    void this._api.getCameraManager().destroy();
+    this._api.getInitializationManager().getSessionManager().end();
+
+    // Reset the triggers, as the suspended cameras no longer watch their trigger
+    // entities. Do so only after the session ends, so that no automation reacts
+    // to the trigger state reset itself.
+    this._api.getCameraTriggersManager().reset();
+
+    this._api.getAutomationsManager().unsubscribe();
 
     this._element.removeEventListener(
       'mousemove',

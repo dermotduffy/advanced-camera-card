@@ -1,6 +1,5 @@
 import type { ConditionState } from '../../condition-trigger/conditions/types';
 import type { FolderConfig } from '../../config/schema/folders';
-import type { ResolvedMediaCache } from '../../ha/resolved-media';
 import type { HomeAssistant } from '../../ha/types';
 import type {
   BaseQuery,
@@ -50,10 +49,6 @@ export interface FolderQuery
 // Folders Engines
 // ===============
 
-export interface DownloadHelpers {
-  resolvedMediaCache?: ResolvedMediaCache | null;
-}
-
 export interface FoldersEngine {
   getDefaultQueryParameters(folder: FolderConfig): FolderQuery | null;
 
@@ -68,11 +63,7 @@ export interface FoldersEngine {
   ): Promise<ViewItem[] | null>;
 
   getItemCapabilities(item: ViewItem): ViewItemCapabilities | null;
-  getDownloadPath(
-    hass: HomeAssistant | null,
-    item: ViewItem,
-    options?: DownloadHelpers,
-  ): Promise<Endpoint | null>;
+  getDownloadPath(hass: HomeAssistant | null, item: ViewItem): Promise<Endpoint | null>;
 
   favorite(hass: HomeAssistant | null, item: ViewItem, favorite: boolean): Promise<void>;
 

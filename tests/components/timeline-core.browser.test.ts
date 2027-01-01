@@ -1,4 +1,4 @@
-import { format, subDays, subMinutes } from 'date-fns';
+import { format, getUnixTime, subDays, subMinutes } from 'date-fns';
 import { assert, describe, expect, it } from 'vitest';
 
 // The card imports the timeline component lazily, and `card.waitForSelector`
@@ -27,18 +27,33 @@ import {
   createTestFrigateReview,
   EVENT_TIME_NEWER,
   FakeFrigate,
+  FRIGATE_CLIENT_ID,
+  holdFrigateCameraInitialization,
   mountCardWithFrigate,
+  mountCardWithUnreachableCamera,
+  UNREACHABLE_CAMERA_TITLE,
+  UNREACHABLE_FRIGATE_CLIENT_ID,
 } from '../browser/fake-frigate';
+import type { FakeHASS } from '../browser/fake-hass';
 import { MountedCardFactory, type MountedCard } from '../browser/mounted-card';
 import {
+  CAMERA_NAME,
+  CARD_INITIALIZED_MESSAGE,
   clickThumbnail,
   createCameraHASS,
   createGenericCameraHASS,
+  createInitializedAutomation,
   createStillImageCameraConfig,
   createStillImageCardConfig,
+  reconnectCard,
   RESIZE_LOOP_CONSOLE_ERROR,
+  waitForThumbnailIDs,
   waitForThumbnails,
 } from '../browser/test-utils';
+
+const CAMERA_WITHOUT_MEDIA = 'camera.garden';
+
+const MEDIA_QUERY_ISSUE_TITLE = 'Media query failed';
 
 // Titles the pan control carries (in the order clicking cycles through them).
 const PAN_MODE_TITLES = [
@@ -178,7 +193,7 @@ describe('AdvancedCameraCardTimelineCore', () => {
     });
 
     await waitForThumbnails(card, 1);
-    await clickThumbnail(card.card, 0);
+    await clickThumbnail(card, 0);
 
     await card.events.waitForFirst('advanced-camera-card:media:loaded');
 
@@ -302,7 +317,7 @@ describe('AdvancedCameraCardTimelineCore', () => {
 
       // Frigate hands back its newest review first, which is the alert one.
       await waitForThumbnails(card, 2);
-      await clickThumbnail(card.card, 0);
+      await clickThumbnail(card, 0);
 
       const item = await card.waitForRender(
         () => deepQuery<HTMLElement>(card.card, `${HIGH_SEVERITY_ITEM}.vis-selected`),
@@ -441,6 +456,117 @@ describe('AdvancedCameraCardTimelineCore', () => {
     });
   });
 
+  describe('when the query for one camera fails', () => {
+    const mount = async (
+      reviews: FrigateReview[],
+      prepareHASS?: (hass: FakeHASS) => void,
+      options?: { mini?: boolean },
+    ): Promise<{ card: MountedCard; hass: FakeHASS }> =>
+      await mountCardWithUnreachableCamera(
+        // Disable automatic retries, so that only the timeline can run the query
+        // again.
+        {
+          view: {
+            default: options?.mini ? 'live' : 'timeline',
+            issues: { retry_seconds: 0 },
+          },
+          ...(options?.mini && { live: { controls: { timeline: { mode: 'below' } } } }),
+          status_bar: { style: 'outside' },
+        },
+        { reviews },
+        { toleratedConsoleErrors: [RESIZE_LOOP_CONSOLE_ERROR] },
+        prepareHASS,
+      );
+
+    const getRowLabels = (card: MountedCard): (string | undefined)[] =>
+      deepQueryAll(card.card, '.vis-labelset .vis-label').map((label) =>
+        label.textContent?.trim(),
+      );
+
+    it('should show the media of the other camera', async () => {
+      const { card } = await mount([
+        createTestFrigateReview('review', getRecentTime(600)),
+      ]);
+
+      await card.waitForSelector('.vis-item:not(.vis-background)');
+      expect(getRowLabels(card)).toEqual([CAMERA_NAME, UNREACHABLE_CAMERA_TITLE]);
+    });
+
+    it('should show a camera that becomes ready after the query for the other camera fails', async () => {
+      let release = (): void => {};
+      const { card } = await mount(
+        [createTestFrigateReview('review', getRecentTime(600))],
+        (hass) => (release = holdFrigateCameraInitialization(hass, FRIGATE_CLIENT_ID)),
+      );
+
+      await card.findControl(MEDIA_QUERY_ISSUE_TITLE);
+      expect(getRowLabels(card)).toEqual([UNREACHABLE_CAMERA_TITLE]);
+
+      release();
+
+      await card.waitForSelector('.vis-item:not(.vis-background)');
+      expect(getRowLabels(card)).toEqual([CAMERA_NAME, UNREACHABLE_CAMERA_TITLE]);
+    });
+
+    it.each([
+      ['the timeline', false],
+      ['the mini timeline', true],
+    ])(
+      'should keep %s and its media when a camera becomes ready later',
+      async (_name, mini) => {
+        let release = (): void => {};
+        const { card } = await mount(
+          [createTestFrigateReview('review', getRecentTime(600))],
+          (hass) =>
+            (release = holdFrigateCameraInitialization(
+              hass,
+              UNREACHABLE_FRIGATE_CLIENT_ID,
+            )),
+          { mini },
+        );
+        const getTimeline = (): Element | null => deepQuery(card.card, '.vis-timeline');
+        const getItem = (): Element | null =>
+          deepQuery(card.card, '.vis-item:not(.vis-background)');
+
+        await card.waitForSelector('.vis-item:not(.vis-background)');
+        const timeline = getTimeline();
+        const item = getItem();
+        expect(getRowLabels(card)).toHaveLength(1);
+
+        release();
+
+        // vis-timeline draws the new rows and moves the item into its row in
+        // separate DOM updates, so wait for both.
+        await card.waitForRender(
+          () => (getRowLabels(card).length === 2 && getItem() ? true : null),
+          'the row of the camera that became ready, and the item',
+        );
+        expect(getRowLabels(card)).toEqual([CAMERA_NAME, UNREACHABLE_CAMERA_TITLE]);
+        expect(getTimeline()).toBe(timeline);
+        expect(getItem()).toBe(item);
+      },
+    );
+
+    it('should name the camera that failed', async () => {
+      const { card } = await mount([
+        createTestFrigateReview('review', getRecentTime(600)),
+      ]);
+
+      // Wait for the timeline to draw an item, which moves the status bar.
+      await card.waitForSelector('.vis-item');
+      await card.clickControl(MEDIA_QUERY_ISSUE_TITLE);
+
+      await card.waitForRender(
+        () =>
+          deepQuery(
+            card.card,
+            'advanced-camera-card-notification',
+          )?.shadowRoot?.textContent?.includes(UNREACHABLE_CAMERA_TITLE) || null,
+        'the notification naming the camera that failed',
+      );
+    });
+  });
+
   describe('with folders', () => {
     it('should draw the timeline when two cameras show the same folder', async () => {
       const card = await mountCardWithFolderClips(
@@ -462,6 +588,142 @@ describe('AdvancedCameraCardTimelineCore', () => {
       const card = await mountCardWithFolderClips([subMinutes(new Date(), 20)], []);
 
       await card.waitForSelector('.vis-item');
+    });
+  });
+
+  it('should remove the timeline for a camera that cannot have media and show it again for one that can', async () => {
+    const hass = createCameraHASS([
+      createFrigateCameraDescription(),
+      { entityID: CAMERA_WITHOUT_MEDIA, entity: { state: 'idle' }, registry: {} },
+    ]);
+    const frigate = new FakeFrigate(hass);
+    frigate.setReviews([createTestFrigateReview('review', getRecentTime(600))]);
+    const card = await MountedCardFactory.createFromSource(
+      createStillImageCardConfig({
+        cameras: [
+          createStillImageCameraConfig(),
+          createStillImageCameraConfig(CAMERA_WITHOUT_MEDIA),
+        ],
+        live: { controls: { timeline: { mode: 'below' } } },
+      }),
+      hass,
+      { toleratedConsoleErrors: [RESIZE_LOOP_CONSOLE_ERROR] },
+    );
+    await card.waitForSelector('.vis-item:not(.vis-background)');
+    const timeline = deepQuery(card.card, '.vis-timeline');
+    assert(timeline);
+
+    await card.clickNextPreviousControl('right');
+
+    // vis-timeline takes its element out of its container when destroyed.
+    await card.waitForRender(
+      () => timeline.parentNode === null || null,
+      'the timeline to be destroyed',
+    );
+    expect(deepQuery(card.card, '.vis-timeline')).toBeNull();
+
+    await card.clickNextPreviousControl('left');
+
+    await card.waitForSelector('.vis-item:not(.vis-background)');
+  });
+
+  describe('when the timeline disconnects', () => {
+    it('should destroy the timeline when the user opens a gallery', async () => {
+      const card = await mountCardWithTimeline({
+        view: { default: 'timeline' },
+        menu: { style: 'outside', buttons: { clips: { enabled: true } } },
+      });
+      const timeline = await card.waitForSelector('.vis-timeline');
+
+      await card.clickControl('Clips gallery');
+      await waitForThumbnails(card, 1);
+
+      // vis-timeline takes its element out of its container when destroyed.
+      expect(timeline.parentNode).toBeNull();
+    });
+
+    it('should draw the timeline again when the card returns to the page', async () => {
+      const card = await mountCardWithReviews([
+        createTestFrigateReview('review', getRecentTime(600)),
+      ]);
+      await card.waitForSelector('.vis-item:not(.vis-background)');
+
+      card.detach();
+      card.attach();
+
+      await card.waitForSelector('.vis-item:not(.vis-background)');
+    });
+
+    it('should not fetch media again when the user returns to the dashboard tab', async () => {
+      const { card, hass } = await mountCardWithFrigate(
+        [],
+        {
+          view: { default: 'timeline' },
+          automations: [createInitializedAutomation()],
+        },
+        [createTestFrigateReview('review', getRecentTime(600))],
+        { toleratedConsoleErrors: [RESIZE_LOOP_CONSOLE_ERROR] },
+      );
+      await card.waitForSelector('.vis-item.vis-selected');
+      await card.console.waitForMessage(CARD_INITIALIZED_MESSAGE);
+      const commandCount = hass.getCommandLog().length;
+
+      card.detach();
+      card.attach();
+
+      await card.console.waitForMessage(CARD_INITIALIZED_MESSAGE, { count: 2 });
+      await card.waitForSelector('.vis-item.vis-selected');
+      expect(hass.getCommandLog().length).toBe(commandCount);
+    });
+
+    it('should persist time and allow change when the user returns to the dashboard tab', async () => {
+      const now = new Date();
+      const recentTime = subMinutes(now, 20);
+      const olderTime = subDays(now, 3);
+      const moveTo = (card: MountedCard, time: Date): void => {
+        const datePicker = deepQuery<HTMLInputElement>(
+          card.card,
+          'input[type="datetime-local"]',
+        );
+        assert(datePicker);
+
+        // Set the date directly, as the calendar icon opens the browser's own
+        // date picker, which a test cannot use.
+        datePicker.value = format(time, "yyyy-MM-dd'T'HH:mm");
+        datePicker.dispatchEvent(new Event('change'));
+      };
+      const { card } = await mountCardWithFrigate(
+        [],
+        { view: { default: 'timeline' }, automations: [createInitializedAutomation()] },
+        [
+          createTestFrigateReview('recent', getUnixTime(recentTime)),
+          createTestFrigateReview('older', getUnixTime(olderTime)),
+        ],
+        { toleratedConsoleErrors: [RESIZE_LOOP_CONSOLE_ERROR] },
+      );
+      await waitForThumbnailIDs(card, ['recent']);
+      await card.waitForSelector('.vis-item.vis-selected');
+      const oldTimeline = deepQuery(card.card, '.vis-timeline');
+      moveTo(card, olderTime);
+      await waitForThumbnailIDs(card, ['older']);
+
+      await reconnectCard(card);
+
+      // Wait until the new timeline is visible, as vis-timeline hides it until
+      // it has applied its first window.
+      await card.waitForRender(() => {
+        const timeline = deepQuery(card.card, '.vis-timeline');
+        return (
+          (timeline &&
+            timeline !== oldTimeline &&
+            getComputedStyle(timeline).visibility === 'visible') ||
+          null
+        );
+      }, 'a new timeline that has drawn itself');
+      await card.waitForSelector('.vis-item.vis-selected');
+      await waitForThumbnailIDs(card, ['older']);
+      moveTo(card, recentTime);
+      await waitForThumbnailIDs(card, ['recent']);
     });
   });
 

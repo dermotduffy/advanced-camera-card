@@ -61,8 +61,8 @@ export class EntityAvailabilityDetector implements LivenessDetector {
   }
 
   public invalidate(cause: LivenessInvalidationCause): void {
-    if (cause !== 'stream-changed') {
-      // Only changing the entity under detection can invalidate the verdict.
+    if (cause === 'media-loaded') {
+      // Media loading is unrelated to the camera entity availablity.
       return;
     }
 
@@ -101,7 +101,7 @@ export class EntityAvailabilityDetector implements LivenessDetector {
     // the wrapper's `hass` prop (what `getHASS()` reads) has propagated via
     // Lit, so re-reading it would still see the pre-change state and miss the
     // transition.
-    this._evaluate(difference.newState.state);
+    this._evaluate(difference.newState?.state);
 
   private _check(): void {
     if (!this._active) {

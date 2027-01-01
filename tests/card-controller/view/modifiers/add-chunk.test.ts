@@ -3,7 +3,13 @@ import { describe, expect, it } from 'vitest';
 import { AddChunkViewModifier } from '../../../../src/card-controller/view/modifiers/add-chunk';
 import { QueryResults } from '../../../../src/view/query-results';
 import { createLastSpan, UnifiedQuery } from '../../../../src/view/unified-query';
-import { createEventQuery, createView, TestViewMedia } from '../../../view/test-utils';
+import {
+  createEventQuery,
+  createQueryFailure,
+  createQueryOutcome,
+  createView,
+  TestViewMedia,
+} from '../../../view/test-utils';
 
 const createMedia = (id: string, startTime: string): TestViewMedia =>
   new TestViewMedia({ id, cameraID: 'camera', startTime: new Date(startTime) });
@@ -22,10 +28,29 @@ describe('AddChunkViewModifier', () => {
       queryResults: new QueryResults({ results: [shown] }),
     });
 
-    expect(new AddChunkViewModifier([older], 20, 'before').modify(view)).toBe(true);
+    expect(
+      new AddChunkViewModifier(createQueryOutcome([older]), 20, 'before').modify(view),
+    ).toBe(true);
 
     expect(view.query?.getSpan()).toEqual(createLastSpan(70));
     expect(view.queryResults?.getResults()).toEqual([older, shown]);
+  });
+
+  it('should add the failures of the chunk to those of the results', () => {
+    const missing = createQueryFailure('camera-2');
+    const missingFromChunk = createQueryFailure('camera-3');
+    const view = createView({
+      query: createQuery(),
+      queryResults: new QueryResults({ results: [shown], failures: [missing] }),
+    });
+
+    new AddChunkViewModifier(
+      createQueryOutcome([older], [missingFromChunk]),
+      20,
+      'before',
+    ).modify(view);
+
+    expect(view.queryResults?.getFailures()).toEqual([missing, missingFromChunk]);
   });
 
   it('should keep the selected result', () => {
@@ -34,7 +59,7 @@ describe('AddChunkViewModifier', () => {
       queryResults: new QueryResults({ results: [older, shown], selectedIndex: 0 }),
     });
 
-    new AddChunkViewModifier([newer], 20, 'after').modify(view);
+    new AddChunkViewModifier(createQueryOutcome([newer]), 20, 'after').modify(view);
 
     expect(view.queryResults?.getSelectedResult()).toBe(older);
   });
@@ -46,7 +71,7 @@ describe('AddChunkViewModifier', () => {
       queryResults: new QueryResults({ results: [shown] }),
     });
 
-    new AddChunkViewModifier([older], 20, 'before').modify(view);
+    new AddChunkViewModifier(createQueryOutcome([older]), 20, 'before').modify(view);
 
     expect(view.query).toBe(query);
     expect(view.queryResults?.getResults()).toEqual([older, shown]);
@@ -59,7 +84,9 @@ describe('AddChunkViewModifier', () => {
     const query = view.query;
     const queryResults = view.queryResults;
 
-    expect(new AddChunkViewModifier([older], 20, 'before').modify(view)).toBe(false);
+    expect(
+      new AddChunkViewModifier(createQueryOutcome([older]), 20, 'before').modify(view),
+    ).toBe(false);
 
     expect(view.query).toBe(query);
     expect(view.queryResults).toBe(queryResults);

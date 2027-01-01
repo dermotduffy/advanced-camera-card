@@ -48,11 +48,6 @@ export const MediaTypeSpec = {
  * data queries (EventQuery with hasClip: true).
  *
  * Related: UnifiedQueryRunner routes them to managers.
- *
- * Note on code coverage: Throughout this class, _buildBaseQueryNode and similar
- * methods return null only when cameraIDs is empty. Public methods guard
- * against empty cameraIDs before calling these internal methods, making the
- * null branches unreachable. Coverage ignore comments reference this note.
  */
 export class UnifiedQueryBuilder {
   private _cameraManager: CameraManager;
@@ -93,29 +88,36 @@ export class UnifiedQueryBuilder {
     eventOptions?: { hasClip?: boolean; hasSnapshot?: boolean },
     options?: MediaQueryBuildOptions,
   ): UnifiedQuery | null {
-    const query = this._addNode(
-      new UnifiedQuery({ span: options?.span }),
+    return this._buildQuery(
       this._buildEventQueryNode(cameraIDs, eventOptions, options),
+      options,
     );
-    return query.hasNodes() ? query : null;
   }
 
-  private _addNode(
-    query: UnifiedQuery,
-    nodes?: QueryNode | QueryNode[] | null,
-  ): UnifiedQuery {
-    for (const node of nodes ? arrayify(nodes) : []) {
-      // Multiple cameras may refer to the same folder -- it's added once.
-      const isFolderAlreadyQueried =
-        node.source === QuerySource.Folder &&
-        query
-          .getFolderQueries()
-          .some((folderQuery) => folderQuery.folder.id === node.folder.id);
-      if (!isFolderAlreadyQueried) {
-        query.addNode(node);
+  /**
+   * Build a query from the nodes given. Returns null when there are none.
+   */
+  private _buildQuery(
+    nodes: QueryNode | QueryNode[] | null,
+    options?: MediaQueryBuildOptions,
+  ): UnifiedQuery | null {
+    const queryNodes: QueryNode[] = [];
+    const folderIDs = new Set<string>();
+
+    for (const node of arrayify(nodes)) {
+      if (node.source === QuerySource.Folder) {
+        // Multiple cameras may refer to the same folder -- it's added once.
+        if (folderIDs.has(node.folder.id)) {
+          continue;
+        }
+        folderIDs.add(node.folder.id);
       }
+      queryNodes.push(node);
     }
-    return query;
+
+    return queryNodes.length
+      ? new UnifiedQuery({ nodes: queryNodes, span: options?.span })
+      : null;
   }
 
   private _buildEventQueryNode(
@@ -134,12 +136,7 @@ export class UnifiedQueryBuilder {
       return null;
     }
 
-    const query = this._addNode(
-      new UnifiedQuery({ span: options?.span }),
-      this._buildRecordingsQueryNode(cameraIDs, options),
-    );
-    /* v8 ignore next: see class note on code coverage -- @preserve */
-    return query.hasNodes() ? query : null;
+    return this._buildQuery(this._buildRecordingsQueryNode(cameraIDs, options), options);
   }
 
   private _buildRecordingsQueryNode(
@@ -153,11 +150,7 @@ export class UnifiedQueryBuilder {
     cameraIDs: Set<string>,
     options?: MediaQueryBuildOptions,
   ): UnifiedQuery | null {
-    const query = this._addNode(
-      new UnifiedQuery({ span: options?.span }),
-      this._buildReviewsQueryNode(cameraIDs, options),
-    );
-    return query.hasNodes() ? query : null;
+    return this._buildQuery(this._buildReviewsQueryNode(cameraIDs, options), options);
   }
 
   private _buildReviewsQueryNode(
@@ -219,7 +212,7 @@ export class UnifiedQueryBuilder {
     mediaTypes: Set<ViewMediaType> | null,
     options?: MediaQueryBuildOptions,
   ): UnifiedQuery | null {
-    const query = new UnifiedQuery({ span: options?.span });
+    const nodes: QueryNode[] = [];
 
     // Default to all cameras if none specified
     const effectiveCameraIDs = cameraIDs?.size
@@ -234,15 +227,15 @@ export class UnifiedQueryBuilder {
     // Build camera-based media queries (when cameras are available)
     if (effectiveCameraIDs.size) {
       for (const mediaType of effectiveMediaTypes) {
-        const node = this._buildFilterQueryNode(mediaType, effectiveCameraIDs, options);
-        /* v8 ignore next: see class note on code coverage -- @preserve */
-        if (node) {
-          query.addNode(node);
-        }
+        nodes.push(
+          ...arrayify(
+            this._buildFilterQueryNode(mediaType, effectiveCameraIDs, options),
+          ),
+        );
       }
     }
 
-    return query.hasNodes() ? query : null;
+    return this._buildQuery(nodes, options);
   }
 
   private _buildFilterQueryNode(
@@ -275,13 +268,14 @@ export class UnifiedQueryBuilder {
     options?: MediaQueryBuildOptions,
   ): UnifiedQuery | null {
     const folder = this._foldersManager.getFolder(folderID);
-    const query = new UnifiedQuery({ span: options?.span });
-    this._addNode(query, folder && this._buildDefaultFolderQueryNode(folder, options));
-    return query.hasNodes() ? query : null;
+    return this._buildQuery(
+      folder && this._buildDefaultFolderQueryNode(folder, options),
+      options,
+    );
   }
 
   public buildFolderQuery(node: FolderQuery, span?: QuerySpan): UnifiedQuery {
-    return this._addNode(new UnifiedQuery({ span }), node);
+    return new UnifiedQuery({ nodes: [node], span });
   }
 
   private _buildFolderQueryNodesForCameras(
@@ -332,14 +326,14 @@ export class UnifiedQueryBuilder {
    * media, and every folder).
    */
   public buildDefaultQuery(options?: MediaQueryBuildOptions): UnifiedQuery | null {
-    const query = new UnifiedQuery({ span: options?.span });
+    const nodes: QueryNode[] = [];
     for (const cameraID of this._cameraManager.getStore().getCameraIDs()) {
-      this._addNode(query, this._buildDefaultCameraQueryNodes(cameraID, options));
+      nodes.push(...arrayify(this._buildDefaultCameraQueryNodes(cameraID, options)));
     }
     for (const [, folder] of this._foldersManager.getFolders()) {
-      this._addNode(query, this._buildDefaultFolderQueryNode(folder, options));
+      nodes.push(...arrayify(this._buildDefaultFolderQueryNode(folder, options)));
     }
-    return query.hasNodes() ? query : null;
+    return this._buildQuery(nodes, options);
   }
 
   /**
@@ -350,16 +344,15 @@ export class UnifiedQueryBuilder {
     cameraID: string,
     options?: MediaQueryBuildOptions,
   ): UnifiedQuery | null {
-    const query = new UnifiedQuery({ span: options?.span });
+    const nodes: QueryNode[] = [];
     for (const dependentCameraID of this._cameraManager
       .getStore()
       .getAllDependentCameras(cameraID)) {
-      this._addNode(
-        query,
-        this._buildDefaultCameraQueryNodes(dependentCameraID, options),
+      nodes.push(
+        ...arrayify(this._buildDefaultCameraQueryNodes(dependentCameraID, options)),
       );
     }
-    return query.hasNodes() ? query : null;
+    return this._buildQuery(nodes, options);
   }
 
   private _buildDefaultCameraQueryNodes(
@@ -411,7 +404,7 @@ export class UnifiedQueryBuilder {
           .getAllDependentCameras(options.cameraID, neededCapability)
       : this._cameraManager.getStore().getCameraIDsWithCapability(neededCapability);
 
-    const query = new UnifiedQuery({ span: options?.span });
+    const nodes: QueryNode[] = [];
     for (const cameraID of cameraIDs) {
       const cameraSpec = this._resolveMediaTypeSpec(
         cameraID,
@@ -422,16 +415,17 @@ export class UnifiedQueryBuilder {
         continue;
       }
 
-      this._addNode(
-        query,
-        this._buildQueryNodesCapabilityUnchecked(
-          cameraSpec,
-          cameraID,
-          this._resolveReviewedFilter(cameraSpec, cameraID, options),
+      nodes.push(
+        ...arrayify(
+          this._buildQueryNodesCapabilityUnchecked(
+            cameraSpec,
+            cameraID,
+            this._resolveReviewedFilter(cameraSpec, cameraID, options),
+          ),
         ),
       );
     }
-    return query.hasNodes() ? query : null;
+    return this._buildQuery(nodes, options);
   }
 
   private _resolveMediaTypeSpec(

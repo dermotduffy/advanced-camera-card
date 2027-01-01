@@ -38,6 +38,11 @@ export default {
             // browsers lacking them ever show anyway.
             'properties.-webkit-tap-highlight-color',
             'properties.-webkit-touch-callout',
+
+            // Nothing to suppress: this is allowed since it only turns off the
+            // browser's own scroll anchoring, which the browsers lacking it
+            // (Safari) never do anyway.
+            'properties.overflow-anchor',
           ],
         },
       },

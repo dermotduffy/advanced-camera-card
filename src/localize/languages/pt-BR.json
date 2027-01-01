@@ -144,6 +144,7 @@
       "id": "ID exclusivo para esta câmera nesse cartão",
       "image": {
         "editor_label": "Imagem",
+        "preserve_frame_seconds": "Segundos em que um quadro preservado da câmera pode servir como imagem ao vivo (0=nunca)",
         "refresh_seconds": "Segundos entre atualizações da imagem ao vivo (0=nunca)",
         "url": "URL da imagem para usar em vez do instantâneo da entidade da câmera"
       },
@@ -289,6 +290,7 @@
           }
         },
         "thumbnails": {
+          "aspect_ratio": "Proporção (ex.: '16:9')",
           "editor_label": "Miniaturas",
           "mode": "Modo de miniaturas",
           "modes": {
@@ -470,6 +472,14 @@
         "call": {
           "answer": "Atender chamada",
           "button_size": "Tamanho dos botões de controle de chamada",
+          "buttons": {
+            "answer": "Botão de atender chamada",
+            "editor_label": "Botões",
+            "end": "Botão de encerrar chamada",
+            "microphone": "Botão de silenciar microfone",
+            "mute": "Botão de silenciar / reativar som",
+            "reject": "Botão de rejeitar chamada"
+          },
           "editor_label": "Chamada de áudio bidirecional",
           "enabled": "Mostrar controles de chamada na tela",
           "end": "Encerrar chamada de áudio bidirecional",
@@ -596,6 +606,11 @@
         "types": {
           "momentary": "Momentâneo",
           "toggle": "Alternância"
+        },
+        "unavailable": "Comportamento quando indisponível",
+        "unavailables": {
+          "hidden": "Oculto",
+          "inert": "Não interativo"
         }
       },
       "position": "Posição do menu",
@@ -661,6 +676,7 @@
         "engine": "Motor da câmera",
         "issues": "Problemas",
         "permanent": "Manter a barra visível",
+        "preserved_frame": "Quadro preservado",
         "priority": "Prioridade",
         "resolution": "Resolução",
         "severity": "Severidade",
@@ -832,6 +848,7 @@
     "awaiting_live": "Aguardando o carregamento da transmissão ao vivo",
     "awaiting_media": "Aguardando o carregamento da mídia",
     "call_camera_unreachable": "Não foi possível alcançar a câmera para o áudio bidirecional.",
+    "call_connection_lost": "A conexão com o Home Assistant foi perdida.",
     "call_invalid_target": "A câmera ou stream solicitado não está disponível para chamada.",
     "call_microphone_failed": "Não foi possível conectar o seu microfone.",
     "call_microphone_forbidden": "O acesso ao microfone foi negado para esta página. Atualize as permissões do navegador e tente novamente.",
@@ -872,6 +889,7 @@
     "no_camera_id": "Não foi possível determinar o ID da câmera para a câmera a seguir, pode ser necessário definir o parâmetro 'id' manualmente",
     "no_camera_or_media_for_timeline": "Nenhuma câmera ou mídia disponível para a linha do tempo",
     "no_live_camera": "O parâmetro camera_entity deve estar definido e válido para este provedor ao vivo",
+    "timeout_response": "Tempo esgotado aguardando resposta do Home Assistant para a solicitação",
     "too_many_automations": "Muitas chamadas de automação aninhadas; verifique se há laços na sua configuração",
     "troubleshooting": "Consulte a solução de problemas",
     "upgrade_available": "Uma atualização automatizada da configuração do cartão está disponível, visite o editor visual do cartão",
@@ -900,6 +918,7 @@
         "text": "Aguardando a conclusão da inicialização do Home Assistant"
       }
     },
+    "error_title": "Erro: {title}",
     "event_subscription": {
       "heading": "Assinaturas de eventos do Home Assistant",
       "text": "O cartão não conseguiu assinar um ou mais tipos de evento do Home Assistant e continuará tentando"

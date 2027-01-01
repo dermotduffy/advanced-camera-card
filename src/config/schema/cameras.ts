@@ -35,6 +35,7 @@ const LIVE_PROVIDERS = [
   'webrtc-card',
 ] as const;
 export type LiveProvider = (typeof LIVE_PROVIDERS)[number];
+export type ResolvedLiveProvider = Exclude<LiveProvider, 'auto'>;
 
 const go2rtcConfigDefault = {
   // See: https://github.com/dermotduffy/advanced-camera-card/issues/2313

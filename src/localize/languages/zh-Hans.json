@@ -1,0 +1,1020 @@
+{
+  "actions": {
+    "abort": "操作已取消",
+    "confirmation": "确定要执行此操作吗"
+  },
+  "common": {
+    "advanced_camera_card": "Advanced Camera Card",
+    "advanced_camera_card_description": "Advanced Camera Card 卡片",
+    "close": "关闭",
+    "event": "事件",
+    "folder": "文件夹",
+    "in_progress": "进行中",
+    "no_media": "没有可显示的媒体",
+    "notification": "通知",
+    "retry": "重试",
+    "set_reviews": {
+      "reviewed": "标记为已核查",
+      "unreviewed": "标记为未核查"
+    },
+    "severities": {
+      "high": "高",
+      "low": "低",
+      "medium": "中"
+    },
+    "severity": "严重程度",
+    "today": "今天",
+    "up": "向上",
+    "yesterday": "昨天"
+  },
+  "config": {
+    "cameras": {
+      "always_error_if_entity_unavailable": "始终将实体不可用视为错误",
+      "camera_entity": "摄像头实体",
+      "capabilities": {
+        "capabilities": {
+          "2-way-audio": "双向音频",
+          "clips": "片段",
+          "favorite-events": "收藏的事件",
+          "favorite-recordings": "收藏的录像",
+          "live": "实时画面",
+          "menu": "菜单",
+          "ptz": "云台控制（PTZ）",
+          "recordings": "录像",
+          "remote-control-entity": "远程控制实体",
+          "reviews": "核查项",
+          "seek": "定位播放",
+          "snapshots": "快照",
+          "substream": "子码流",
+          "trigger": "触发器"
+        },
+        "disable": "禁用",
+        "disable_except": "禁用，以下项除外",
+        "editor_label": "功能",
+        "force": "强制"
+      },
+      "cast": {
+        "dashboard": {
+          "dashboard_path": "仪表盘路径",
+          "editor_label": "仪表盘",
+          "view_path": "视图路径"
+        },
+        "editor_label": "投放",
+        "method": "投放方式",
+        "methods": {
+          "dashboard": "仪表盘",
+          "standard": "标准"
+        }
+      },
+      "dependencies": {
+        "all_cameras": "与此摄像头一起显示所有摄像头的事件",
+        "cameras": "与此摄像头一起显示指定摄像头的事件",
+        "editor_label": "依赖项"
+      },
+      "dimensions": {
+        "aspect_ratio": "固定宽高比",
+        "editor_label": "尺寸",
+        "layout": {
+          "editor_label": "摄像头布局",
+          "fit": "布局适配",
+          "fits": {
+            "contain": "媒体完整显示（可能留黑边）",
+            "cover": "媒体按比例放大并铺满卡片",
+            "fill": "媒体拉伸以填满卡片"
+          },
+          "pan": {
+            "editor_label": "布局平移",
+            "x": "水平百分比",
+            "y": "垂直百分比"
+          },
+          "position": {
+            "editor_label": "布局铺满位置",
+            "x": "水平百分比",
+            "y": "垂直百分比"
+          },
+          "view_box": {
+            "bottom": "底部内缩百分比",
+            "editor_label": "布局视口",
+            "left": "左侧内缩百分比",
+            "right": "右侧内缩百分比",
+            "top": "顶部内缩百分比"
+          },
+          "zoom": "缩放系数"
+        },
+        "rotation": "旋转",
+        "rotations": {
+          "0": "无",
+          "90": "顺时针旋转 90°",
+          "180": "顺时针旋转 180°",
+          "270": "顺时针旋转 270°"
+        }
+      },
+      "engine": "摄像头引擎",
+      "engines": {
+        "auto": "自动",
+        "editor_label": "引擎",
+        "frigate": "Frigate",
+        "generic": "通用",
+        "motioneye": "MotionEye",
+        "reolink": "Reolink",
+        "tplink": "TP-Link"
+      },
+      "frigate": {
+        "camera_name": "Frigate 摄像头名称（从实体自动检测）",
+        "client_id": "Frigate 客户端 ID（连接多个 Frigate 服务器时使用）",
+        "editor_label": "Frigate",
+        "labels": "Frigate 标签/对象筛选器",
+        "url": "Frigate 服务器 URL",
+        "zones": "Frigate 区域"
+      },
+      "go2rtc": {
+        "editor_label": "go2rtc",
+        "metadata_fetch_timeout_seconds": "元数据获取超时时间（秒）",
+        "modes": {
+          "editor_label": "go2rtc 模式",
+          "mjpeg": "Motion JPEG（MJPEG）",
+          "mp4": "MPEG-4（MP4）",
+          "mse": "媒体源扩展（MSE）",
+          "webrtc": "Web 实时通信（WebRTC）"
+        },
+        "stream": "流名称",
+        "url": "URL"
+      },
+      "icon": "图标（自动检测）",
+      "id": "此卡片中该摄像头的唯一 ID",
+      "image": {
+        "editor_label": "图像",
+        "preserve_frame_seconds": "保留的摄像头画面可用作实时图像的时长（秒，0 表示从不）",
+        "refresh_seconds": "实时图像刷新间隔（秒，0 表示从不刷新）",
+        "url": "替代摄像头实体快照的图像 URL"
+      },
+      "live_provider": "此摄像头的实时画面提供程序",
+      "live_provider_options": {
+        "editor_label": "实时画面提供程序"
+      },
+      "live_providers": {
+        "auto": "自动",
+        "go2rtc": "go2rtc",
+        "go2rtc-experimental": "go2rtc（实验性实现）",
+        "ha": "Home Assistant 视频流（即 HLS、LL-HLS、通过 HA 实现的 WebRTC）",
+        "image": "图像",
+        "jsmpeg": "JSMpeg",
+        "webrtc-card": "WebRTC Card（即 AlexxIT 的 WebRTC Card）"
+      },
+      "media": {
+        "editor_label": "媒体",
+        "events_type": "事件子类型",
+        "folders": "文件夹 ID",
+        "reviewed": "核查状态筛选",
+        "revieweds": {
+          "all": "全部（包括已核查和未核查）",
+          "reviewed": "仅已核查",
+          "unreviewed": "仅未核查"
+        },
+        "type": "默认类型"
+      },
+      "motioneye": {
+        "editor_label": "MotionEye",
+        "images": {
+          "directory_pattern": "目录匹配模式",
+          "editor_label": "图像",
+          "file_pattern": "文件匹配模式"
+        },
+        "movies": {
+          "directory_pattern": "目录匹配模式",
+          "editor_label": "视频",
+          "file_pattern": "文件匹配模式"
+        },
+        "url": "MotionEye 界面 URL"
+      },
+      "proxy": {
+        "editor_label": "代理",
+        "live": "实时画面",
+        "media": "媒体"
+      },
+      "reolink": {
+        "editor_label": "Reolink",
+        "media_resolution": {
+          "editor_label": "媒体分辨率",
+          "high": "高分辨率",
+          "low": "低分辨率"
+        },
+        "url": "Reolink 界面 URL"
+      },
+      "title": "标题（自动检测）",
+      "triggers": {
+        "doorbell": "通过自动检测门铃事件实体触发",
+        "editor_label": "触发器",
+        "entities": "由其他实体触发",
+        "events": {
+          "add_new_event": "添加事件触发器",
+          "editor_label": "Home Assistant 事件",
+          "event_data": "事件数据筛选器",
+          "event_type": "事件类型"
+        },
+        "media_events": {
+          "clips": "有新片段的事件",
+          "editor_label": "媒体事件触发器",
+          "events": "所有事件",
+          "snapshots": "有新快照的事件"
+        },
+        "motion": "通过自动检测运动传感器触发",
+        "occupancy": "通过自动检测占用传感器触发",
+        "reviews": {
+          "description": "描述更新时触发",
+          "editor_label": "核查触发器"
+        }
+      },
+      "webrtc_card": {
+        "editor_label": "WebRTC Card",
+        "entity": "WebRTC Card 摄像头实体",
+        "url": "WebRTC Card 摄像头 URL"
+      }
+    },
+    "common": {
+      "auto_hide_conditions": {
+        "call": "双向音频通话期间",
+        "casting": "投放期间"
+      },
+      "controls": {
+        "builtin": "内置视频控制",
+        "filter": {
+          "editor_label": "媒体筛选器",
+          "mode": "筛选器模式",
+          "modes": {
+            "left": "媒体筛选器显示在左侧抽屉中",
+            "none": "不显示媒体筛选器",
+            "right": "媒体筛选器显示在右侧抽屉中"
+          }
+        },
+        "next_previous": {
+          "auto_hide": "自动隐藏",
+          "editor_label": "上一个和下一个",
+          "size": "尺寸（像素）",
+          "style": "样式",
+          "styles": {
+            "chevrons": "尖括号箭头",
+            "icons": "图标",
+            "none": "无",
+            "thumbnails": "缩略图"
+          }
+        },
+        "ptz": {
+          "editor_label": "云台控制（PTZ）",
+          "hide_home": "隐藏回到原点和预设位置",
+          "hide_pan_tilt": "隐藏水平/垂直转动控制",
+          "hide_type": "隐藏类型切换",
+          "hide_zoom": "隐藏缩放控制",
+          "mode": "模式",
+          "modes": {
+            "auto": "自动",
+            "off": "关闭",
+            "on": "开启"
+          },
+          "orientation": "方向",
+          "orientations": {
+            "horizontal": "水平",
+            "vertical": "垂直"
+          },
+          "position": "位置",
+          "positions": {
+            "bottom-left": "左下",
+            "bottom-right": "右下",
+            "top-left": "左上",
+            "top-right": "右上"
+          },
+          "type": "默认类型",
+          "types": {
+            "buttons": "按钮",
+            "gestures": "手势"
+          }
+        },
+        "thumbnails": {
+          "aspect_ratio": "宽高比（例如 '16:9'）",
+          "editor_label": "缩略图",
+          "mode": "模式",
+          "modes": {
+            "above": "上方",
+            "below": "下方",
+            "left": "左侧抽屉",
+            "none": "无",
+            "right": "右侧抽屉"
+          },
+          "show_download_control": "显示下载控件",
+          "show_favorite_control": "显示收藏控件",
+          "show_info_control": "显示信息控件",
+          "show_review_control": "显示核查控件",
+          "show_timeline_control": "显示时间轴控件",
+          "size": "尺寸（像素）",
+          "style": "样式",
+          "styles": {
+            "auto": "自动",
+            "hover": "悬停时显示详细信息的缩略图",
+            "overlay": "叠加详细信息的缩略图",
+            "panel": "带详细信息面板的缩略图",
+            "plain": "不显示详细信息的缩略图"
+          }
+        },
+        "timeline": {
+          "editor_label": "迷你时间轴",
+          "mode": "模式",
+          "modes": {
+            "above": "上方",
+            "below": "下方",
+            "none": "无"
+          },
+          "pan_mode": "默认平移模式",
+          "pan_modes": {
+            "pan": "平移",
+            "seek": "平移时在所有媒体中定位",
+            "seek-in-camera": "平移时仅在所选摄像头的媒体中定位",
+            "seek-in-media": "平移时仅在当前所选媒体中定位"
+          }
+        },
+        "wheel": "滚动鼠标滚轮浏览媒体轮播"
+      },
+      "display": {
+        "editor_label": "显示",
+        "grid_columns": "网格列数（固定）",
+        "grid_max_columns": "网格最大列数",
+        "grid_selected_position": "所选媒体在网格中的位置",
+        "grid_selected_positions": {
+          "default": "所选项目保持默认位置",
+          "first": "所选项目显示在网格首位",
+          "last": "所选项目显示在网格末位"
+        },
+        "grid_selected_width_factor": "按此系数增加所选媒体的宽度",
+        "mode": "模式"
+      },
+      "events_media_types": {
+        "all": "全部",
+        "clips": "片段",
+        "snapshots": "快照"
+      },
+      "image": {
+        "entity": "实体模式使用的实体",
+        "entity_parameters": "附加到实体图片 URL 的查询参数（例如 width=1920&height=1080）",
+        "mode": "图像模式",
+        "modes": {
+          "auto": "根据配置自动选择",
+          "camera": "Home Assistant 摄像头实体的快照",
+          "default": "默认嵌入图像",
+          "entity": "带有 entity_picture 属性的实体",
+          "screensaver": "随机图像",
+          "url": "通过 URL 指定的任意图像"
+        },
+        "proxy": {
+          "editor_label": "图像代理"
+        },
+        "refresh_seconds": "刷新间隔（秒，0 表示从不刷新）",
+        "url": "静态图像 URL"
+      },
+      "interaction_modes": {
+        "active": "仅在主动交互时",
+        "all": "始终启用，不受交互状态影响",
+        "inactive": "仅在未交互时"
+      },
+      "media_action_conditions": {
+        "call_mute": "通话结束时",
+        "call_unmute": "接听通话时",
+        "hidden": "浏览器/标签页隐藏时",
+        "microphone_mute": "麦克风静音时",
+        "microphone_unmute": "麦克风取消静音时",
+        "selected": "选中时",
+        "unselected": "取消选中时",
+        "visible": "浏览器/标签页可见时"
+      },
+      "media_types": {
+        "auto": "自动",
+        "events": "事件",
+        "folder": "文件夹",
+        "recordings": "录像",
+        "reviews": "核查项"
+      },
+      "proxy": {
+        "dynamic": "动态",
+        "modes": {
+          "auto": "自动",
+          "false": "已禁用",
+          "true": "已启用"
+        },
+        "ssl_ciphers": {
+          "auto": "自动",
+          "default": "默认",
+          "editor_label": "SSL 加密套件",
+          "insecure": "不安全",
+          "intermediate": "中等",
+          "modern": "现代"
+        },
+        "ssl_verification": {
+          "auto": "自动",
+          "editor_label": "SSL 验证",
+          "false": "已禁用",
+          "true": "已启用"
+        }
+      },
+      "timeline": {
+        "clustering_threshold": "达到多少个事件后进行聚合（0 表示不聚合）",
+        "show_recordings": "显示录像",
+        "style": "时间轴样式",
+        "styles": {
+          "ribbon": "事件显示在同一条带状轨道上",
+          "stack": "事件堆叠并聚合显示"
+        },
+        "window_seconds": "默认时间轴窗口长度（秒）"
+      },
+      "transition_effects": {
+        "none": "无过渡效果",
+        "slide": "滑动过渡效果"
+      }
+    },
+    "dimensions": {
+      "aspect_ratio": "比例（例如 '16:9'）",
+      "aspect_ratio_mode": "宽高比模式",
+      "aspect_ratio_modes": {
+        "dynamic": "动态",
+        "static": "固定",
+        "unconstrained": "不限制"
+      },
+      "height": "卡片高度（CSS 单位，例如 '500px'）"
+    },
+    "editor": {
+      "mode": "完整编辑器"
+    },
+    "folders": {
+      "ha": {
+        "editor_label": "Home Assistant 媒体文件夹选项",
+        "path_info": "更多路径匹配功能可在文本编辑器中使用",
+        "url": "媒体文件夹 URL"
+      },
+      "icon": "图标",
+      "id": "唯一 ID",
+      "navigation": "导航",
+      "navigations": {
+        "restricted": "仅限此文件夹及其子文件夹",
+        "unrestricted": "允许导航到此文件夹的上级目录"
+      },
+      "title": "标题",
+      "type": "类型",
+      "types": {
+        "ha": "Home Assistant 媒体文件夹"
+      }
+    },
+    "image": {
+      "zoomable": "可缩放/平移"
+    },
+    "live": {
+      "auto_mute": "自动静音实时摄像头",
+      "auto_pause": "自动暂停实时摄像头",
+      "auto_play": "自动播放实时摄像头",
+      "auto_unmute": "自动取消实时摄像头静音",
+      "controls": {
+        "call": {
+          "answer": "接听通话",
+          "button_size": "通话控制按钮大小",
+          "buttons": {
+            "answer": "接听通话按钮",
+            "editor_label": "按钮",
+            "end": "结束通话按钮",
+            "microphone": "麦克风静音按钮",
+            "mute": "静音/取消静音按钮",
+            "reject": "拒绝通话按钮"
+          },
+          "editor_label": "双向音频通话",
+          "enabled": "显示屏幕通话控制按钮",
+          "end": "结束双向音频通话",
+          "lock": "通话期间锁定界面",
+          "mute_audio": "音频静音",
+          "mute_microphone": "麦克风静音",
+          "reject": "拒绝通话",
+          "ringtone": {
+            "editor_label": "铃声",
+            "repeat": "每次来电铃声重复次数（0 表示无限重复）",
+            "type": "类型",
+            "types": {
+              "arpeggio": "琶音",
+              "chime": "提示音",
+              "custom": "自定义音频 URL",
+              "melody": "旋律",
+              "none": "无",
+              "westminster": "威斯敏斯特钟声"
+            },
+            "url": "自定义 URL"
+          },
+          "start": "发起双向音频通话",
+          "unanswered_timeout_seconds": "未接听来电自动结束前的等待时间（秒，0 表示永不结束）",
+          "unmute_audio": "取消音频静音",
+          "unmute_microphone": "取消麦克风静音"
+        },
+        "editor_label": "实时画面控制"
+      },
+      "draggable": "可拖动",
+      "lazy_load": "实时摄像头按需延迟加载",
+      "lazy_unload": "卸载实时摄像头以节省流量/电量",
+      "microphone": {
+        "always_connected": "始终保持麦克风连接",
+        "audio_processing": {
+          "auto_gain_control": "自动增益控制",
+          "channel_count": "声道数（1 表示单声道）",
+          "echo_cancellation": "回声消除",
+          "editor_label": "音频处理",
+          "modes": {
+            "auto": "自动",
+            "false": "已禁用",
+            "true": "已启用"
+          },
+          "noise_suppression": "噪声抑制"
+        },
+        "auto_mute": "自动将麦克风静音",
+        "auto_unmute": "自动取消麦克风静音",
+        "editor_label": "麦克风",
+        "mute_after_microphone_mute_seconds": "麦克风静音后延迟多少秒再将传入音频静音"
+      },
+      "preload": "在后台预加载实时画面",
+      "show_image_during_load": "实时视频流加载期间显示静态图像",
+      "transition_effect": "实时摄像头切换过渡效果",
+      "zoomable": "可缩放/平移"
+    },
+    "media_viewer": {
+      "auto_mute": "自动将媒体静音",
+      "auto_pause": "自动暂停媒体",
+      "auto_play": "自动播放媒体",
+      "auto_unmute": "自动取消媒体静音",
+      "controls": {
+        "editor_label": "媒体查看器控制"
+      },
+      "draggable": "可拖动",
+      "lazy_load": "媒体查看器中的媒体在轮播中按需延迟加载",
+      "snapshot_click_plays_clip": "点击快照时播放相关片段",
+      "transition_effect": "媒体查看器过渡效果",
+      "zoomable": "可缩放/平移"
+    },
+    "menu": {
+      "alignment": "对齐方式",
+      "alignments": {
+        "bottom": "底部",
+        "left": "左侧",
+        "right": "右侧",
+        "top": "顶部"
+      },
+      "auto_hide": "自动隐藏条件",
+      "button_size": "按钮大小（像素）",
+      "buttons": {
+        "alignment": "对齐方式",
+        "alignments": {
+          "matching": "匹配",
+          "opposing": "相反"
+        },
+        "call": "通话/双向音频",
+        "camera_ui": "摄像头用户界面",
+        "cameras": "摄像头",
+        "clips": "片段",
+        "display_mode": "显示模式",
+        "download": "下载",
+        "editor_label": "菜单按钮",
+        "enabled": "已启用",
+        "expand": "展开",
+        "folders": "文件夹",
+        "fullscreen": "全屏",
+        "gallery": "图库",
+        "icon": "图标",
+        "image": "图像",
+        "inert": "不可交互",
+        "info": "信息",
+        "iris": "光圈/默认视图/显示菜单",
+        "live": "实时画面",
+        "media": "媒体",
+        "media_player": "发送到媒体播放器",
+        "microphone": "麦克风",
+        "mute": "静音/取消静音",
+        "permanent": "菜单隐藏时仍显示",
+        "pip": "画中画",
+        "play": "播放/暂停",
+        "priority": "优先级",
+        "ptz_controls": "显示云台控制",
+        "ptz_home": "云台回到原点",
+        "recordings": "录像",
+        "reviews": "核查项",
+        "screenshot": "截图",
+        "set_review": "设置核查状态",
+        "snapshots": "快照",
+        "state_color": "根据实体状态着色",
+        "style": "CSS 样式",
+        "substreams": "子码流",
+        "timeline": "时间轴",
+        "type": "按钮类型",
+        "types": {
+          "momentary": "瞬时",
+          "toggle": "切换"
+        },
+        "unavailable": "不可用时的行为",
+        "unavailables": {
+          "hidden": "隐藏",
+          "inert": "不可交互"
+        }
+      },
+      "position": "位置",
+      "positions": {
+        "bottom": "底部",
+        "left": "左侧",
+        "right": "右侧",
+        "top": "顶部"
+      },
+      "style": "样式",
+      "styles": {
+        "hidden": "隐藏",
+        "hover": "悬停",
+        "hover-card": "悬停（整个卡片）",
+        "none": "无",
+        "outside": "外部",
+        "overlay": "叠加"
+      }
+    },
+    "overrides": {
+      "info": "条件覆盖规则已启用，可能会覆盖此处显示的值。请在代码编辑器中修改。"
+    },
+    "performance": {
+      "features": {
+        "animated_progress_indicator": "动态进度效果",
+        "card_loading_effects": "加载效果",
+        "card_loading_indicator": "加载指示器",
+        "editor_label": "功能选项",
+        "max_simultaneous_engine_requests": "引擎并行请求数",
+        "media_chunk_size": "媒体分块大小"
+      },
+      "style": {
+        "backdrop_filter": "模糊效果",
+        "border_radius": "圆角",
+        "box_shadow": "阴影",
+        "editor_label": "样式选项"
+      },
+      "warning": "低性能配置方案已启用：默认设置已优化，以降低系统负载"
+    },
+    "profiles": {
+      "casting": "投放",
+      "doorbell": "门铃",
+      "editor_label": "配置方案",
+      "low-performance": "低性能",
+      "scrubbing": "视频拖动定位"
+    },
+    "remote_control": {
+      "entities": {
+        "camera": "用于控制摄像头的 Input Select 实体",
+        "camera_priorities": {
+          "card": "卡片",
+          "entity": "实体"
+        },
+        "camera_priority": "摄像头选择的优先级依据",
+        "editor_label": "远程控制实体"
+      }
+    },
+    "status_bar": {
+      "auto_hide": "自动隐藏条件",
+      "height": "高度（像素）",
+      "items": {
+        "enabled": "已启用",
+        "engine": "摄像头引擎",
+        "issues": "问题",
+        "permanent": "保持状态栏显示",
+        "preserved_frame": "保留的画面",
+        "priority": "优先级",
+        "resolution": "分辨率",
+        "severity": "严重程度",
+        "technology": "技术",
+        "title": "标题"
+      },
+      "popup_seconds": "弹出显示时间（秒）",
+      "position": "位置",
+      "positions": {
+        "bottom": "底部",
+        "top": "顶部"
+      },
+      "style": "样式",
+      "styles": {
+        "hover": "悬停",
+        "hover-card": "悬停（整个卡片）",
+        "none": "无",
+        "outside": "外部",
+        "overlay": "叠加",
+        "popup": "弹出窗口"
+      }
+    },
+    "view": {
+      "camera_select": "选择摄像头时切换视图",
+      "default": "默认视图",
+      "default_cycle_camera": "默认视图更新时循环切换摄像头",
+      "default_reset": {
+        "after_interaction": "用户交互结束后恢复默认视图",
+        "editor_label": "默认视图重置行为",
+        "entities": "实体状态变化时恢复默认视图",
+        "every_seconds": "每隔 X 秒恢复默认视图（0 表示从不）",
+        "interaction_mode": "卡片处于人工交互状态时，默认视图如何重置"
+      },
+      "dim": "无交互时调暗",
+      "interaction_seconds": "无操作多少秒后结束交互状态（0 表示永不结束）",
+      "issues": {
+        "editor_label": "问题/错误",
+        "interaction_mode": "卡片处于人工交互状态时，自动重试如何处理",
+        "retry_seconds": "自动重试间隔（秒）[默认=自适应，0=禁用]"
+      },
+      "keyboard_shortcuts": {
+        "editor_label": "键盘快捷键",
+        "enabled": "启用键盘快捷键",
+        "ptz_down": "云台向下",
+        "ptz_home": "云台回到原点",
+        "ptz_left": "云台向左",
+        "ptz_right": "云台向右",
+        "ptz_up": "云台向上",
+        "ptz_zoom_in": "云台放大",
+        "ptz_zoom_out": "云台缩小"
+      },
+      "theme": {
+        "themes": {
+          "dark": "深色",
+          "editor_label": "主题",
+          "ha": "Home Assistant",
+          "light": "浅色",
+          "traditional": "传统"
+        }
+      },
+      "triggers": {
+        "actions": {
+          "editor_label": "触发操作",
+          "interaction_mode": "卡片处于人工交互状态时如何处理操作",
+          "trigger": "触发器",
+          "triggers": {
+            "call": "开始通话",
+            "default": "默认视图",
+            "live": "实时画面",
+            "media": "媒体视图",
+            "none": "无",
+            "update": "更新视图"
+          },
+          "untrigger": "取消触发",
+          "untriggers": {
+            "call": "结束通话",
+            "default": "默认视图",
+            "none": "无"
+          }
+        },
+        "editor_label": "触发行为",
+        "event_hold_seconds": "瞬时触发（例如按下门铃、HA 总线事件）保持可见的时间（秒），之后再等待取消触发延迟",
+        "filter_selected_camera": "仅在所选摄像头上触发",
+        "show_trigger_status": "触发时显示脉冲边框",
+        "untrigger_delay_seconds": "触发状态变化后，延迟多少秒取消触发",
+        "untrigger_force_seconds": "强制取消触发前等待的秒数"
+      },
+      "views": {
+        "auto": "自动",
+        "clip": "最新片段",
+        "clips": "片段图库",
+        "current": "当前视图",
+        "diagnostics": "诊断信息",
+        "folder": "文件夹媒体",
+        "folders": "文件夹图库",
+        "gallery": "默认媒体图库",
+        "image": "静态图像",
+        "live": "实时画面",
+        "media": "最新的默认媒体项目",
+        "recording": "最新录像",
+        "recordings": "录像图库",
+        "review": "最新待核查媒体",
+        "reviews": "核查图库",
+        "snapshot": "最新快照",
+        "snapshots": "快照图库",
+        "timeline": "时间轴视图"
+      }
+    }
+  },
+  "display_modes": {
+    "grid": "以网格形式为每个摄像头显示媒体查看器",
+    "single": "显示单个媒体查看器"
+  },
+  "editor": {
+    "add_new_camera": "添加摄像头",
+    "add_new_folder": "添加文件夹",
+    "back": "返回",
+    "camera": "摄像头",
+    "cameras": "摄像头",
+    "cameras_secondary": "此卡片要显示哪些摄像头",
+    "delete": "删除",
+    "dimensions": "尺寸",
+    "dimensions_secondary": "卡片尺寸和形状选项",
+    "docs": "文档",
+    "edit": "编辑",
+    "folders": "文件夹",
+    "folders_secondary": "此卡片要显示哪些文件夹",
+    "image": "图像",
+    "image_secondary": "静态图像视图选项",
+    "live": "实时画面",
+    "live_secondary": "实时摄像头视图选项",
+    "media_gallery": "媒体图库",
+    "media_gallery_secondary": "媒体图库选项",
+    "media_viewer": "媒体查看器",
+    "media_viewer_secondary": "静态媒体查看器",
+    "menu": "菜单",
+    "menu_secondary": "菜单外观选项",
+    "performance": "性能",
+    "performance_secondary": "卡片性能选项",
+    "profiles": "配置方案",
+    "profiles_secondary": "选择预先配置的默认设置组合",
+    "remote_control": "远程控制",
+    "remote_control_secondary": "远程控制此卡片的选项",
+    "simple_coverage": "此卡片包含简易编辑器未显示的设置。启用完整编辑器即可查看。",
+    "status_bar": "状态栏",
+    "status_bar_secondary": "状态栏外观选项",
+    "timeline": "时间轴",
+    "timeline_secondary": "事件时间轴选项",
+    "toggle_diagnostics": "切换诊断信息",
+    "upgrade": "升级",
+    "upgrade_available": "有可用的卡片配置自动升级",
+    "view": "视图",
+    "view_secondary": "设置卡片显示的内容及显示方式"
+  },
+  "elements": {
+    "ptz": {
+      "down": "向下",
+      "home": "回到原点",
+      "left": "向左",
+      "presets": "预设位置",
+      "right": "向右",
+      "type": "云台控制类型",
+      "up": "向上",
+      "zoom_in": "放大",
+      "zoom_out": "缩小"
+    }
+  },
+  "error": {
+    "awaiting_live": "正在等待实时视频流加载",
+    "awaiting_media": "正在等待媒体加载",
+    "call_camera_unreachable": "无法连接摄像头以进行双向音频通话。",
+    "call_connection_lost": "与 Home Assistant 的连接已断开。",
+    "call_invalid_target": "请求的摄像头或视频流不可用于通话。",
+    "call_microphone_failed": "无法连接麦克风。",
+    "call_microphone_forbidden": "此页面的麦克风访问权限已被拒绝。请更新浏览器权限后重试。",
+    "call_microphone_unsupported": "此浏览器无法使用麦克风（例如，可能需要 HTTPS）。",
+    "call_no_two_way_audio": "此摄像头不支持双向音频。",
+    "call_unavailable_heading": "双向音频不可用",
+    "camera_initialization": "摄像头初始化失败",
+    "camera_initialization_reolink": "无法初始化 Reolink 摄像头",
+    "configuration_error": "配置错误",
+    "could_not_create_elements": "无法创建图片元素",
+    "diagnostics": "卡片诊断信息。分享前请检查其中是否包含机密信息",
+    "download_failed": "下载失败",
+    "download_no_media": "没有可下载的媒体",
+    "download_sign_failed": "无法为媒体下载 URL 生成签名",
+    "duplicate_camera_id": "以下摄像头的 ID 重复，请使用 'id' 参数为摄像头指定唯一标识",
+    "duplicate_folder_id": "以下文件夹的 ID 重复，请使用 'id' 参数为文件夹指定唯一标识",
+    "empty_response": "Home Assistant 对该请求返回了空响应",
+    "failed_fetch": "无法获取 URL",
+    "failed_proxy": "无法通过 Home Assistant 代理",
+    "failed_response": "未能收到 Home Assistant 对该请求的响应",
+    "failed_retain": "无法保留事件",
+    "failed_sign": "无法为 Home Assistant URL 生成签名",
+    "fetching_diagnostics": "正在获取诊断信息",
+    "home_assistant_elements_load_failed": "无法加载所需的 Home Assistant 元素",
+    "image_load_error": "无法加载图像",
+    "invalid_configuration": "配置无效",
+    "invalid_configuration_no_hint": "没有可用的位置提示（类型错误或缺失？）",
+    "invalid_configuration_override": "覆盖配置无效",
+    "invalid_elements_config": "图片元素配置无效",
+    "invalid_response": "Home Assistant 对该请求返回了无效响应",
+    "jsmpeg_no_player": "无法启动 JSMPEG 播放器",
+    "live_camera_no_endpoint": "无法获取此实时画面提供程序的摄像头端点（配置是否不完整？）",
+    "live_camera_not_found": "找不到配置的 camera_entity",
+    "microphone_not_supported": "此浏览器不支持麦克风",
+    "no_camera_engine": "无法确定适用于此摄像头的引擎",
+    "no_camera_entity": "找不到摄像头实体",
+    "no_camera_for_image": "摄像头图像模式未配置摄像头",
+    "no_camera_id": "无法确定以下摄像头的 ID，可能需要手动设置 'id' 参数",
+    "no_camera_or_media_for_timeline": "没有可用于时间轴的摄像头或媒体",
+    "no_live_camera": "必须为此实时画面提供程序设置有效的 camera_entity 参数",
+    "timeout_response": "等待 Home Assistant 对该请求的响应超时",
+    "too_many_automations": "自动化调用嵌套层数过多，请检查配置中是否存在循环",
+    "troubleshooting": "查看故障排查",
+    "upgrade_available": "有可用的卡片配置自动升级，请前往可视化卡片编辑器",
+    "webrtc_card_reported_error": "WebRTC Card 报告了一个错误",
+    "webrtc_card_waiting": "正在等待 WebRTC Card 加载……"
+  },
+  "issues": {
+    "config_error": {
+      "heading": "配置错误"
+    },
+    "config_upgrade": {
+      "heading": "有可用的配置升级",
+      "text": "有可用的配置升级。要进行升级，请编辑此卡片（仪表盘铅笔图标 → 三点菜单 → 编辑），然后在卡片编辑器中点击“自动升级”按钮。"
+    },
+    "config_upgrade_failure": {
+      "heading": "配置未能完全升级",
+      "text": "配置自动升级未能成功完成。未升级的配置已保留在配置中的 '__UPGRADE_FAILURE__' 项下。请手动检查、升级并删除这些条目。"
+    },
+    "connection": {
+      "lost": {
+        "heading": "连接已断开",
+        "text": "与 Home Assistant 的连接已断开"
+      },
+      "starting": {
+        "heading": "Home Assistant 正在启动",
+        "text": "正在等待 Home Assistant 完成启动"
+      }
+    },
+    "error_title": "错误：{title}",
+    "event_subscription": {
+      "heading": "Home Assistant 事件订阅",
+      "text": "卡片无法订阅一个或多个 Home Assistant 事件类型，将持续重试"
+    },
+    "initialization": {
+      "heading": "初始化失败"
+    },
+    "legacy_resource": {
+      "heading": "检测到旧版仪表盘资源",
+      "remove": "移除旧版资源",
+      "text_both": "旧版资源 'frigate-hass-card.js' 仍已注册。请手动移除，或点击删除图标自动移除。此资源将在未来版本中删除。",
+      "text_only_legacy": "必须将旧版资源 'frigate-hass-card.js' 替换为 'advanced-camera-card.js'。此资源将在未来版本中删除。"
+    },
+    "media_query": {
+      "heading": "媒体查询失败"
+    },
+    "media_unavailable": {
+      "heading": "媒体不可用",
+      "reasons": {
+        "entity_unavailable": "摄像头实体不可用",
+        "not_loading": "媒体未加载",
+        "playback_error": "播放错误",
+        "server_error": "媒体服务器错误",
+        "stalled": "视频流卡顿",
+        "unsupported": "不支持此视频流"
+      },
+      "text": "媒体当前不可用。可能的原因包括摄像头不可用、视频流卡顿或失败，或者媒体尚未加载完成。卡片会持续自动重试。对于实时画面，在视频流加载期间可以显示静态图像（如果已配置；默认情况下也会如此）。"
+    },
+    "troubleshooting_guide": "故障排查指南",
+    "view_incompatible": {
+      "heading": "不支持此视图",
+      "text": "所选摄像头或媒体不支持此视图"
+    }
+  },
+  "key_assigner": {
+    "assign": "分配",
+    "modifiers": {
+      "alt": "Alt",
+      "ctrl": "Ctrl",
+      "meta": "Meta",
+      "shift": "Shift"
+    },
+    "unassign": "取消分配"
+  },
+  "media_filter": {
+    "camera": "摄像头",
+    "favorite": "收藏",
+    "media_type": "媒体类型",
+    "media_types": {
+      "clips": "片段",
+      "recordings": "录像",
+      "reviews": "核查项",
+      "snapshots": "快照"
+    },
+    "not_favorite": "未收藏",
+    "not_reviewed": "未核查",
+    "reviewed": "已核查",
+    "select_camera": "选择摄像头……",
+    "select_favorite": "选择收藏状态……",
+    "select_media_type": "选择媒体类型……",
+    "select_reviewed": "选择核查状态……",
+    "select_severity": "选择严重程度……",
+    "select_tag": "选择标签……",
+    "select_what": "选择对象……",
+    "select_when": "选择时间……",
+    "select_where": "选择位置……",
+    "tag": "标签",
+    "what": "对象",
+    "when": "时间",
+    "whens": {
+      "custom": "自定义",
+      "past_month": "过去一个月",
+      "past_week": "过去一周",
+      "today": "今天",
+      "yesterday": "昨天"
+    },
+    "where": "位置"
+  },
+  "media_viewer": {
+    "unseekable": "媒体中找不到要定位的时间"
+  },
+  "thumbnail": {
+    "camera": "摄像头",
+    "download": "下载媒体",
+    "duration": "时长",
+    "in_progress": "录制中",
+    "more_details": "+{count} 项详情",
+    "no_thumbnail": "没有可用的缩略图",
+    "retain_indefinitely": "永久保留媒体",
+    "seek": "定位",
+    "start": "开始",
+    "tag": "标签",
+    "timeline": "在时间轴中查看媒体",
+    "where": "位置"
+  },
+  "timeline": {
+    "select_date": "选择日期"
+  }
+}

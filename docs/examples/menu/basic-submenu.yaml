@@ -1,0 +1,22 @@
+type: custom:advanced-camera-card
+cameras:
+  - camera_entity: camera.parking_lot
+elements:
+  - type: custom:advanced-camera-card-menu-submenu
+    icon: mdi:menu
+    items:
+      - title: Lights
+        icon: mdi:lightbulb
+        entity: light.parking_lot_lights
+        tap_action:
+          action: toggle
+      - title: Google
+        icon: mdi:google
+        tap_action:
+          action: url
+          url_path: https://www.google.com
+      - title: Fullscreen
+        icon: mdi:fullscreen
+        tap_action:
+          action: custom:advanced-camera-card-action
+          advanced_camera_card_action: fullscreen

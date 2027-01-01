@@ -35,7 +35,7 @@ import { createLastSpan, UnifiedQuery } from '../../src/view/unified-query';
 import { createCameraManager, createStore } from '../camera-manager/test-utils';
 import { createCameraConfig } from '../config/test-utils';
 import { createLitElement, stubDateTimeLocale } from '../test-utils';
-import { createView } from '../view/test-utils';
+import { createEventQuery, createView } from '../view/test-utils';
 
 const createCameraStore = (options?: { capabilities: Capabilities }) => {
   return createStore([
@@ -73,19 +73,17 @@ type TestQueryNode = (
 };
 
 const createQueryWithNodes = (nodes: TestQueryNode[]): UnifiedQuery => {
-  const query = new UnifiedQuery();
-  for (const node of nodes) {
+  const mediaQueries = nodes.map((node): MediaQuery => {
     const { cameraID, cameraIDs: explicitCameraIDs, type, ...rest } = node;
     const cameraIDs = explicitCameraIDs ?? new Set([cameraID ?? 'camera.kitchen']);
-    const mediaQuery: MediaQuery = {
+    return {
       source: QuerySource.Camera,
       type,
       cameraIDs,
       ...rest,
     };
-    query.addNode(mediaQuery);
-  }
-  return query;
+  });
+  return new UnifiedQuery({ nodes: mediaQueries });
 };
 
 const queryDefaultTestCases: Array<[string, UnifiedQuery, MediaFilterCoreDefaults]> = [
@@ -835,14 +833,13 @@ describe('MediaFilterController', () => {
       const foldersManager = mock<FoldersManager>();
       const viewManager = mock<ViewManager>();
 
-      const query = new UnifiedQuery();
       const node: EventQuery = {
         source: QuerySource.Camera,
         type: QueryType.Event,
         cameraIDs: new Set(), // Empty camera IDs
         hasClip: true,
       };
-      query.addNode(node);
+      const query = new UnifiedQuery({ nodes: [node] });
 
       const view = createView({ query });
       viewManager.getView.mockReturnValue(view);
@@ -949,6 +946,27 @@ describe('MediaFilterController', () => {
       expect(controller.getDefaults()).toBeNull();
     });
 
+    it('should clear the defaults of an earlier view when the view has no query', () => {
+      const cameraManager = createCameraManager(createCameraStore());
+      const viewManager = mock<ViewManager>();
+      viewManager.getView.mockReturnValue(
+        createView({
+          query: new UnifiedQuery({
+            nodes: [createEventQuery('camera-1', { hasClip: true })],
+          }),
+        }),
+      );
+      const controller = new MediaFilterController(createLitElement());
+      controller.setViewManager(viewManager);
+      controller.computeInitialDefaultsFromView(cameraManager, mock<FoldersManager>());
+      expect(controller.getDefaults()).not.toBeNull();
+
+      viewManager.getView.mockReturnValue(createView());
+      controller.computeInitialDefaultsFromView(cameraManager, mock<FoldersManager>());
+
+      expect(controller.getDefaults()).toBeNull();
+    });
+
     it('with empty query', () => {
       const cameraManager = createCameraManager(createCameraStore());
       const viewManager = mock<ViewManager>();
@@ -1001,6 +1019,79 @@ describe('MediaFilterController', () => {
           expect(controller.getDefaults()).toEqual(expected);
         },
       );
+    });
+  });
+  describe('should decide when to reset the fields', () => {
+    const CLIPS_TARGET = { view: 'clips' as const, camera: 'camera-1' };
+
+    const createClipsQuery = (options?: {
+      defaultFor?: typeof CLIPS_TARGET | null;
+      chunks?: number;
+    }): UnifiedQuery =>
+      new UnifiedQuery({
+        nodes: [createEventQuery('camera-1', { hasClip: true })],
+        span: createLastSpan(50 * (options?.chunks ?? 1)),
+        defaultFor:
+          options?.defaultFor === undefined ? CLIPS_TARGET : options.defaultFor,
+      });
+
+    const shouldResetFields = (
+      query: UnifiedQuery | null,
+      oldQuery?: UnifiedQuery,
+    ): boolean => {
+      const viewManager = mock<ViewManager>();
+      viewManager.getView.mockReturnValue(createView({ query }));
+      return new MediaFilterController(createLitElement()).shouldResetFields({
+        manager: viewManager,
+        ...(oldQuery && { oldView: createView({ query: oldQuery }) }),
+      });
+    };
+
+    it('should reset the fields for a default query when there was no view before', () => {
+      expect(shouldResetFields(createClipsQuery())).toBe(true);
+    });
+
+    it('should reset the fields for the default query of another view', () => {
+      const snapshotsQuery = new UnifiedQuery({
+        nodes: [createEventQuery('camera-1', { hasSnapshot: true })],
+        defaultFor: { view: 'snapshots', camera: 'camera-1' },
+      });
+
+      expect(shouldResetFields(createClipsQuery(), snapshotsQuery)).toBe(true);
+    });
+
+    it('should reset the fields for a default query that replaced a query the filter built', () => {
+      expect(
+        shouldResetFields(createClipsQuery(), createClipsQuery({ defaultFor: null })),
+      ).toBe(true);
+    });
+
+    it('should reset the fields when the default query gains a camera', () => {
+      const twoCameraQuery = new UnifiedQuery({
+        nodes: [
+          createEventQuery('camera-1', {
+            cameraIDs: new Set(['camera-1', 'camera-2']),
+            hasClip: true,
+          }),
+        ],
+        defaultFor: CLIPS_TARGET,
+      });
+
+      expect(shouldResetFields(twoCameraQuery, createClipsQuery())).toBe(true);
+    });
+
+    it('should not reset the fields when a default query loads more media', () => {
+      expect(
+        shouldResetFields(createClipsQuery({ chunks: 2 }), createClipsQuery()),
+      ).toBe(false);
+    });
+
+    it('should not reset the fields for a query the filter built', () => {
+      expect(shouldResetFields(createClipsQuery({ defaultFor: null }))).toBe(false);
+    });
+
+    it('should not reset the fields for a view without a query', () => {
+      expect(shouldResetFields(null, createClipsQuery())).toBe(false);
     });
   });
 });

@@ -145,6 +145,10 @@ export class ConfigManager {
       this._config.overrides,
     );
 
+    if (this._api.getCardElementManager().isConnected()) {
+      this.subscribeOverrides();
+    }
+
     this._api.getConditionStateManager().setState({
       view: undefined,
       displayMode: undefined,
@@ -152,7 +156,14 @@ export class ConfigManager {
     });
     this._api.getMediaLoadedInfoManager().clear();
 
+    // In order to determine if a camera is triggered, the view (and its
+    // selected camera) needs to be known. As such, to avoid a gap where a
+    // camera becomes ready when there is no view yet, the initial trigger check
+    // needs to run again.
     this._api.getInitializationManager().invalidateAspect(InitializationAspect.VIEW);
+    this._api
+      .getInitializationManager()
+      .invalidateAspect(InitializationAspect.INITIAL_TRIGGER);
     this._api.getViewManager().reset();
 
     this._api.getStatusBarItemManager().removeAllDynamicStatusBarItems();
@@ -160,6 +171,18 @@ export class ConfigManager {
     this._processOverrideConfig();
 
     this._api.getCardElementManager().update();
+  }
+
+  /**
+   * Apply the overrides whose conditions hold now, and keep doing so as their
+   * conditions change, until `unsubscribeOverrides()`.
+   */
+  public subscribeOverrides(): void {
+    this._overridesManager.subscribe();
+  }
+
+  public unsubscribeOverrides(): void {
+    this._overridesManager.unsubscribe();
   }
 
   private _processOverrideConfig(): void {
@@ -264,13 +287,9 @@ export class ConfigManager {
     await this._api.getDefaultManager().initializeIfNecessary(previousConfig);
     await this._api.getMediaPlayerManager().initializeIfNecessary(previousConfig);
 
-    // The config is only set in the state if the card is already fully
-    // initialized. If not, the config will be set post initialization in the
-    // InitializationManager.
-    if (
-      this._overriddenConfig &&
-      this._api.getInitializationManager().areMandatoryAspectsInitialized()
-    ) {
+    // The config is only set in the state if the card is ready. If not, the
+    // InitializationManager sets it once the card starts.
+    if (this._overriddenConfig && this._api.getInitializationManager().isReady()) {
       this._api.getConditionStateManager().setState({
         config: this._overriddenConfig,
       });

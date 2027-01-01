@@ -94,6 +94,43 @@ To resolve it:
 
 The notification clears once the `__UPGRADE_FAILURE__` key is gone.
 
+### Cameras not fully initialized
+
+Each camera is initialized independently: the card resolves the camera's entity
+and asks the camera, or the integration in front of it, what features it
+supports (e.g. two-way audio, PTZ, recordings, etc). While that is happening the
+camera's pane shows **Waiting for camera to initialize**, and the rest of the
+card is already usable.
+
+If a camera cannot be initialized, the card reports it and keeps the other
+cameras working. There are two outcomes:
+
+| Outcome      | Meaning                                                                                                                                                                                                              |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Failed**   | The camera could not be initialized at all and cannot be used. This results in a hard error for this camera.                                                                                                         |
+| **Degraded** | The camera works, but something could not be determined during initialization, so it may offer less functionality than it should (e.g. no call button because the two-way audio capability could not be determined). |
+
+The card retries initialization on its own schedule, and the notification (in
+either of the two states above) also offers a retry control to try again
+immediately.
+
+Common causes:
+
+- The integration providing the camera is not running or not responding, so the
+  card cannot read the details it needs about the camera.
+- A `go2rtc` server is unreachable or slow to answer, so two-way audio support
+  cannot be determined. See
+  [`metadata_fetch_timeout_seconds`](./configuration/cameras/live-provider.md?id=go2rtc)
+  to allow longer, or
+  [`capabilities.force`](./configuration/cameras/README.md?id=capabilities) to
+  declare support and skip detection.
+
+> [!NOTE]
+> A `camera_entity` that Home Assistant does not know at all is reported
+> differently: the whole card fails to start with an initialization error,
+> because the card cannot tell which integration the camera belongs to and so
+> cannot build the camera in the first place. Check the entity name for typos.
+
 ### Media unavailable
 
 Media not loading? Permanent "loading circle"? Live view frozen?
@@ -103,10 +140,10 @@ number of issues (e.g. installation problems, networking problems, video/codec
 problems, a Home Assistant bug or card bug). This applies to live streams,
 recorded media in the viewer, and image views.
 
-During a live stream load, the card will show a "loading circle" icon and, for
-cameras with a `camera_entity` configured, will show images refreshing once per
-second until the stream has fully loaded (unless `live.show_image_during_load`
-is set to false).
+During a live stream load, the card will show a "loading circle" icon (unless
+`live.show_image_during_load` is set to `false`) and, for cameras with a
+`camera_entity` configured, will show images refreshing once per second until
+the stream has fully loaded or the card reports it as unavailable.
 
 The card attempts to recover from media playback issues. Some runtime failures
 are silent: the video input simply freezes on the last frame with no error (e.g.
@@ -165,8 +202,8 @@ away, use the [`image live provider`](./configuration/cameras/live-provider.md?i
 
 ### Media query failed: `extra keys not allowed`
 
-Scrolling up in the gallery shows `Media query failed` with `extra keys not
-allowed @ data['sort']`.
+Scrolling up in the gallery, or opening the gallery from the media viewer, shows
+`Media query failed` with `extra keys not allowed @ data['sort']`.
 
 Your Frigate integration is too old to fetch newer media. Update to [Frigate
 Integration
@@ -234,6 +271,20 @@ stills are used during initial Advanced Camera Card load of the `live` view if t
 `live.show_image_during_load` option is enabled. Disabling this option should
 show the default media loading controls (e.g. a spinner or empty video player)
 instead of the blank white image.
+
+### Call menu button not shown
+
+The call menu button (labelled "Call / Two-way audio") will only appear if all of
+the following hold:
+
+- The button is enabled -- see [Menu Button
+  configuration](configuration/menu.md?id=available-buttons).
+- The media that is currently loaded supports 2-way audio. See [Using 2-way
+  audio](usage/2-way-audio.md) for the requirements that must be followed.
+- The card has determined that the camera supports 2-way audio. If detection has
+  not succeeded, the camera is reported as partially initialized and the button
+  appears once a later attempt succeeds -- see [Cameras not fully
+  initialized](#cameras-not-fully-initialized).
 
 ### Casting to Chromecast broken
 
@@ -342,8 +393,9 @@ Frigate can only fetch media a whole second at a time. When the
 [gallery](./configuration/media-gallery.md) loads more media from Frigate, some
 may end up skipped if more than 20 events or reviews start in the same second,
 or if more than 20 reviews are in progress at the same time. Only loading _more_
-is affected: the gallery's first page and the
-[timeline](./configuration/timeline.md) show every media.
+media, and opening the gallery from the media viewer, are affected: the
+[timeline](./configuration/timeline.md) and a gallery opened from any other view
+show every media.
 
 ### Custom `go2rtc` server only works on Home Network
 
@@ -410,14 +462,6 @@ This card uses [visjs](https://github.com/visjs/vis-timeline) -- a timeline
 library -- to show camera timelines. This library currently uses non-passive
 event-listeners. These warnings can be safely ignored in this instance and
 cannot easily be fixed in the underlying library.
-
-### Microphone menu button not shown
-
-The microphone menu button will only appear if both enabled (see [Menu Button
-configuration](configuration/menu.md?id=available-buttons)) and if the media
-that is currently loaded supports 2-way audio. See [Using 2-way
-audio](usage/2-way-audio.md) for more information about the requirements that
-must be followed.
 
 ### Picture-in-Picture only shows video but not other card controls
 

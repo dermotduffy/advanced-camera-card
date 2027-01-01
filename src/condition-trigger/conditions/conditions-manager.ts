@@ -49,30 +49,37 @@ export class ConditionsManager implements ConditionsManagerReadonlyInterface {
 
     this._stateManager = stateManager ?? null;
 
-    // Subscribe to evaluators' external invalidation sources, including those
-    // nested inside composites, so a change there triggers a re-evaluation
-    // (this is not necessary for most conditions since they are purely based on
-    // ConditionState, but there are exceptions, e.g. screen).
-    this._conditions.forEach(({ evaluator }) =>
-      (evaluator.externalSources ?? []).forEach((source) =>
-        this._unsubscribeCallbacks.push(source.subscribe(() => this._evaluate())),
-      ),
-    );
-
-    // Do an initial condition evaluation, but without calling listeners.
+    // Do an initial evaluation, so that there is a result before `subscribe()`.
     this._evaluate({ callListeners: false });
-
-    this._stateManager?.addListener(this._stateManagerHandler);
   }
 
-  public destroy(): void {
+  /**
+   * Evaluate the conditions now, and again on every change that may affect them,
+   * until `unsubscribe()`. A change can come from the card's state, the passing of
+   * time (e.g. a `for` duration), or outside the card (e.g. the screen size).
+   */
+  public subscribe(): void {
+    this.unsubscribe();
+
+    this._stateManager?.addListener(this._stateManagerHandler);
+    this._unsubscribeCallbacks = this._conditions.flatMap(({ evaluator }) =>
+      (evaluator.externalSources ?? []).map((source) =>
+        source.subscribe(() => this._evaluate()),
+      ),
+    );
+    this._evaluate();
+  }
+
+  public unsubscribe(): void {
     this._stateManager?.removeListener(this._stateManagerHandler);
-
-    this._listeners.forEach((l) => this.removeListener(l));
-
     this._unsubscribeCallbacks.forEach((unsubscribe) => unsubscribe());
     this._unsubscribeCallbacks = [];
     this._reevaluateTimer.stop();
+  }
+
+  public destroy(): void {
+    this.unsubscribe();
+    this._listeners = [];
     this._conditions = [];
   }
 
@@ -118,13 +125,18 @@ export class ConditionsManager implements ConditionsManagerReadonlyInterface {
       }
     }
 
-    this._scheduleReevaluation(validUntil);
+    const callListeners = options?.callListeners ?? true;
+
+    // Evaluating again later is only useful to call the listeners.
+    if (callListeners) {
+      this._scheduleReevaluation(validUntil);
+    }
 
     const evaluation: ConditionsEvaluationResult = { result };
 
     if (result !== this._evaluation.result) {
       this._evaluation = evaluation;
-      if (options?.callListeners ?? true) {
+      if (callListeners) {
         this._listeners.forEach((listener) =>
           listener(this._evaluation, options?.stateChange),
         );

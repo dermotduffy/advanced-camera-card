@@ -4,6 +4,7 @@ import { sideLoadHomeAssistantElements } from '../../ha/side-load-ha-elements';
 import { loadLanguages } from '../../localize/localize';
 import { errorToConsole } from '../../utils/basic';
 import { Initializer } from '../../utils/initializer/initializer';
+import { setCamerasFromConfig } from '../config/load-cameras';
 import type { CardInitializerAPI } from '../types';
 import { SessionManager, SessionState } from './session-manager';
 
@@ -62,6 +63,12 @@ export class InitializationManager {
     return this._initializer.isInitialized(aspect);
   }
 
+  /**
+   * Whether everything the card needs is initialized. This stays true while the
+   * user is on another dashboard tab or Home Assistant is disconnected: use
+   * `isReady()` to also check that the card itself has started in addition to
+   * being initialized.
+   */
   public areMandatoryAspectsInitialized(): boolean {
     const config = this._api.getConfigManager().getConfig();
     if (!config) {
@@ -81,6 +88,17 @@ export class InitializationManager {
       InitializationAspect.VIEW,
       InitializationAspect.INITIAL_TRIGGER,
     ]);
+  }
+
+  /**
+   * Whether the card has started and has no mandatory aspects left to
+   * initialize.
+   */
+  public isReady(): boolean {
+    return (
+      this._sessionManager.getState() === SessionState.RUNNING &&
+      this.areMandatoryAspectsInitialized()
+    );
   }
 
   // The one place that decides whether to (re)start mandatory initialization,
@@ -104,15 +122,11 @@ export class InitializationManager {
       this._api.getConfigManager().hasConfig() &&
       this._api.getCardElementManager().isConnected() &&
       this._api.getHASSManager().isReady() &&
-      // Start when aspects remain to be initialized, or when the session is
-      // idle even though aspects are otherwise initialized. A run that
-      // initialized every aspect and then declined (e.g. because something
-      // ended its session), reports no outcome at all, so only a later run can
-      // report the card as actually started, and that run will find nothing
-      // left to initialize.
+      // Run even with no aspect left to initialize (e.g. the user switched to
+      // another dashboard tab and back), as only a run reports the card as
+      // started.
       // See: https://github.com/dermotduffy/advanced-camera-card/issues/2672
-      (!this.areMandatoryAspectsInitialized() ||
-        this._sessionManager.getState() === SessionState.IDLE) &&
+      !this.isReady() &&
       // Don't start while a full-card issue (e.g. the "Home Assistant is
       // starting" notice) is shown: each initialization step aborts as soon as
       // it sees one, so an attempt now would be wasted. The card tries again
@@ -180,7 +194,7 @@ export class InitializationManager {
             // See: https://github.com/dermotduffy/advanced-camera-card/issues/1811
             // See: https://github.com/dermotduffy/advanced-camera-card/issues/1769
             this._api.createCameraManager();
-            await this._api.getCameraManager().initializeCamerasFromConfig();
+            await setCamerasFromConfig(this._api);
           },
 
           // Connecting the microphone (if configured) is considered mandatory to
@@ -225,7 +239,7 @@ export class InitializationManager {
         this._initializer.initializeIfNecessary(
           InitializationAspect.INITIAL_TRIGGER,
           async () => {
-            await this._api.getCameraTriggersManager().handleInitialCameraTriggers();
+            await this._api.getCameraTriggersManager().handleInitialTriggers();
 
             // Force a card update to continue the initialization.
             this._api.getCardElementManager().update();
@@ -262,6 +276,11 @@ export class InitializationManager {
 
     this._sessionManager.reportInitializationSucceeded(token, config);
 
+    // Resume the cameras if they were suspended (e.g. the user switched to
+    // another dashboard tab and back). Do so only once the card is ready, as a
+    // camera may trigger immediately and automations only run on a ready card.
+    this._api.getCameraManager().resume();
+
     this._api.getCardElementManager().update();
   }
 
@@ -271,6 +290,12 @@ export class InitializationManager {
   // A step "declines" when it raises no error of its own but yet the
   // initialization process should not continue.
   private async _runStep(token: number, fn: () => Promise<boolean>): Promise<boolean> {
+    // Stop when the session ended during an earlier step (e.g. the user switched
+    // to another dashboard tab).
+    if (!this._sessionManager.isCurrentInitialization(token)) {
+      return false;
+    }
+
     let initialized = false;
     try {
       initialized = await fn();

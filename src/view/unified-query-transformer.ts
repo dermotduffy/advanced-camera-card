@@ -1,4 +1,4 @@
-import { CameraQueryClassifier } from '../camera-manager/manager';
+import { QueryType } from '../camera-manager/types';
 import { QuerySource } from '../query-source';
 import type { UnifiedQuery } from './unified-query';
 
@@ -21,7 +21,7 @@ export class UnifiedQueryTransformer {
         delete stripped.end;
         return stripped;
       })
-      .cloneWithSpan(null);
+      .clone({ span: null });
   }
 
   static rebuildQuery(query: UnifiedQuery, options: RebuildOptions): UnifiedQuery {
@@ -34,7 +34,7 @@ export class UnifiedQueryTransformer {
 
   static convertToClips(query: UnifiedQuery): UnifiedQuery {
     return query.mapNodes((node) =>
-      node.source === QuerySource.Camera && CameraQueryClassifier.isEventQuery(node)
+      node.source === QuerySource.Camera && node.type === QueryType.Event
         ? { ...node, hasClip: true, hasSnapshot: undefined }
         : node,
     );

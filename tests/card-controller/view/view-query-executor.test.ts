@@ -2,10 +2,11 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { QueryType, type EventQuery } from '../../../src/camera-manager/types';
 import { applyViewModifiers } from '../../../src/card-controller/view/modifiers';
+import type { RejectionVerdict } from '../../../src/card-controller/view/types';
 import { ViewQueryExecutor } from '../../../src/card-controller/view/view-query-executor';
 import type { PerformanceConfig } from '../../../src/config/schema/performance';
 import { MEDIA_CHUNK_SIZE_DEFAULT } from '../../../src/const';
-import { QuerySource } from '../../../src/query-source';
+import { QuerySource, type QueryFailure } from '../../../src/query-source';
 import { QueryResults } from '../../../src/view/query-results';
 import {
   createLastSpan,
@@ -17,6 +18,8 @@ import { createConfig, createPerformanceConfig } from '../../config/test-utils';
 import { createCardAPI } from '../../test-utils';
 import {
   createEventQuery,
+  createQueryFailure,
+  createQueryOutcome,
   createQuerySpan,
   createView,
   TestViewMedia,
@@ -35,7 +38,7 @@ describe('ViewQueryExecutor', () => {
       });
 
       const options = { allowCached: true };
-      const modifiers = await viewQueryExecutor.getQueryModifiers(view, options);
+      const modifiers = await viewQueryExecutor.getQueryModifiers(view.query, options);
 
       applyViewModifiers(view, modifiers);
 
@@ -50,7 +53,7 @@ describe('ViewQueryExecutor', () => {
       const view = createView();
 
       const options = {};
-      const modifiers = await viewQueryExecutor.getQueryModifiers(view, options);
+      const modifiers = await viewQueryExecutor.getQueryModifiers(view.query, options);
 
       expect(modifiers).toBeNull();
 
@@ -64,12 +67,14 @@ describe('ViewQueryExecutor', () => {
       'should run the query with allowCached %s',
       async (allowCached: boolean) => {
         const api = createPopulatedAPI();
-        vi.mocked(api.getCameraManager().executeMediaQueries).mockResolvedValue([]);
+        vi.mocked(api.getCameraManager().executeMediaQueries).mockResolvedValue(
+          createQueryOutcome([]),
+        );
         const view = createView({
           query: new UnifiedQuery({ nodes: [createEventQuery('camera.office')] }),
         });
 
-        await new ViewQueryExecutor(api).getQueryModifiers(view, { allowCached });
+        await new ViewQueryExecutor(api).getQueryModifiers(view.query, { allowCached });
 
         expect(api.getCameraManager().executeMediaQueries).toHaveBeenCalledWith(
           expect.anything(),
@@ -78,18 +83,55 @@ describe('ViewQueryExecutor', () => {
       },
     );
 
-    it('should return null when rejectResults returns true', async () => {
-      const api = createPopulatedAPI();
-      const viewQueryExecutor = new ViewQueryExecutor(api);
+    describe('with a verdict on the results', () => {
+      const failure = createQueryFailure('camera');
 
-      const query = new UnifiedQuery();
-      const view = createView({ query });
+      const createViewWithVerdict = async (
+        verdict: RejectionVerdict,
+        failures: QueryFailure[],
+      ): Promise<View> => {
+        const api = createPopulatedAPI();
+        vi.mocked(api.getCameraManager().executeMediaQueries).mockResolvedValue(
+          createQueryOutcome([new TestViewMedia()], failures),
+        );
+        const view = createView({
+          query: new UnifiedQuery({ nodes: [createEventQuery('camera')] }),
+        });
 
-      const modifiers = await viewQueryExecutor.getQueryModifiers(view, {
-        rejectResults: () => true,
+        applyViewModifiers(
+          view,
+          await new ViewQueryExecutor(api).getQueryModifiers(view.query, {
+            rejectResults: () => verdict,
+          }),
+        );
+        return view;
+      };
+
+      it('should use accepted results', async () => {
+        const view = await createViewWithVerdict('accept', [failure]);
+
+        expect(view.queryResults?.getResults()).toHaveLength(1);
+        expect(view.queryResults?.getFailures()).toEqual([failure]);
       });
 
-      expect(modifiers).toBeNull();
+      it('should use nothing from rejected results', async () => {
+        const view = await createViewWithVerdict('reject', [failure]);
+
+        expect(view.queryResults).toBeNull();
+      });
+
+      it('should keep only the failures of results to retry', async () => {
+        const view = await createViewWithVerdict('retry', [failure]);
+
+        expect(view.queryResults?.getResults()).toEqual([]);
+        expect(view.queryResults?.getFailures()).toEqual([failure]);
+      });
+
+      it('should use nothing from results to retry without failures', async () => {
+        const view = await createViewWithVerdict('retry', []);
+
+        expect(view.queryResults).toBeNull();
+      });
     });
 
     it('should select result by id', async () => {
@@ -101,17 +143,18 @@ describe('ViewQueryExecutor', () => {
       // Mock the camera manager to return our test media when query is executed
       const cameraManager = api.getCameraManager();
       if (cameraManager) {
-        vi.mocked(cameraManager.executeMediaQueries).mockResolvedValue([media]);
+        vi.mocked(cameraManager.executeMediaQueries).mockResolvedValue(
+          createQueryOutcome([media]),
+        );
       }
 
-      const query = new UnifiedQuery();
       const eventQuery: EventQuery = {
         source: QuerySource.Camera,
         type: QueryType.Event,
         cameraIDs: new Set(['camera.office']),
         hasClip: true,
       };
-      query.addNode(eventQuery);
+      const query = new UnifiedQuery({ nodes: [eventQuery] });
 
       const view = new View({
         view: 'clips',
@@ -119,7 +162,7 @@ describe('ViewQueryExecutor', () => {
         query,
       });
 
-      const modifiers = await viewQueryExecutor.getQueryModifiers(view, {
+      const modifiers = await viewQueryExecutor.getQueryModifiers(view.query, {
         selectResult: { id: 'test-id' },
       });
 
@@ -137,17 +180,18 @@ describe('ViewQueryExecutor', () => {
 
       const cameraManager = api.getCameraManager();
       if (cameraManager) {
-        vi.mocked(cameraManager.executeMediaQueries).mockResolvedValue([media]);
+        vi.mocked(cameraManager.executeMediaQueries).mockResolvedValue(
+          createQueryOutcome([media]),
+        );
       }
 
-      const query = new UnifiedQuery();
       const eventQuery: EventQuery = {
         source: QuerySource.Camera,
         type: QueryType.Event,
         cameraIDs: new Set(['camera.office']),
         hasClip: true,
       };
-      query.addNode(eventQuery);
+      const query = new UnifiedQuery({ nodes: [eventQuery] });
 
       const view = new View({
         view: 'clips',
@@ -155,7 +199,7 @@ describe('ViewQueryExecutor', () => {
         query,
       });
 
-      const modifiers = await viewQueryExecutor.getQueryModifiers(view, {
+      const modifiers = await viewQueryExecutor.getQueryModifiers(view.query, {
         selectResult: { func: (item) => item.getID() === 'test-id' },
       });
 
@@ -174,17 +218,18 @@ describe('ViewQueryExecutor', () => {
 
       const cameraManager = api.getCameraManager();
       if (cameraManager) {
-        vi.mocked(cameraManager.executeMediaQueries).mockResolvedValue([media]);
+        vi.mocked(cameraManager.executeMediaQueries).mockResolvedValue(
+          createQueryOutcome([media]),
+        );
       }
 
-      const query = new UnifiedQuery();
       const eventQuery: EventQuery = {
         source: QuerySource.Camera,
         type: QueryType.Event,
         cameraIDs: new Set(['camera.office']),
         hasClip: true,
       };
-      query.addNode(eventQuery);
+      const query = new UnifiedQuery({ nodes: [eventQuery] });
 
       const view = new View({
         view: 'clips',
@@ -192,7 +237,7 @@ describe('ViewQueryExecutor', () => {
         query,
       });
 
-      const modifiers = await viewQueryExecutor.getQueryModifiers(view, {
+      const modifiers = await viewQueryExecutor.getQueryModifiers(view.query, {
         selectResult: { time: { time: now } },
       });
 
@@ -218,10 +263,9 @@ describe('ViewQueryExecutor', () => {
       selectResult?: { id: string },
     ): Promise<string | null | undefined> => {
       const api = createPopulatedAPI();
-      vi.mocked(api.getCameraManager().executeMediaQueries).mockResolvedValue([
-        older,
-        newer,
-      ]);
+      vi.mocked(api.getCameraManager().executeMediaQueries).mockResolvedValue(
+        createQueryOutcome([older, newer]),
+      );
       const view = createView({
         query: new UnifiedQuery({
           nodes: [createEventQuery('camera.office')],
@@ -231,7 +275,7 @@ describe('ViewQueryExecutor', () => {
 
       applyViewModifiers(
         view,
-        await new ViewQueryExecutor(api).getQueryModifiers(view, { selectResult }),
+        await new ViewQueryExecutor(api).getQueryModifiers(view.query, { selectResult }),
       );
       return view.queryResults?.getSelectedResult()?.getID();
     };
@@ -307,7 +351,9 @@ describe('ViewQueryExecutor', () => {
 
     it('should return null when there is no more media', async () => {
       const api = createPopulatedAPI();
-      vi.mocked(api.getCameraManager().executeMediaQueries).mockResolvedValue(null);
+      vi.mocked(api.getCameraManager().executeMediaQueries).mockResolvedValue(
+        createQueryOutcome([]),
+      );
 
       expect(
         await new ViewQueryExecutor(api).getExtendedQueryModifiers(
@@ -317,11 +363,34 @@ describe('ViewQueryExecutor', () => {
       ).toBeNull();
     });
 
+    it.each([
+      ['the other cameras have media', [createMedia('older', '2026-11-30T09:00:00')]],
+      ['there is no other media', []],
+    ])('should record a failed camera when %s', async (_name, media) => {
+      const api = createPopulatedAPI();
+      const shown = createMedia('shown', '2026-11-30T10:00:00');
+      const failure = createQueryFailure('camera');
+      vi.mocked(api.getCameraManager().executeMediaQueries).mockResolvedValue(
+        createQueryOutcome(media, [failure]),
+      );
+      const view = createViewWithResults([shown]);
+
+      applyViewModifiers(
+        view,
+        await new ViewQueryExecutor(api).getExtendedQueryModifiers(view, 'before'),
+      );
+
+      expect(view.queryResults?.getResults()).toEqual([...media, shown]);
+      expect(view.queryResults?.getFailures()).toEqual([failure]);
+    });
+
     it('should return modifiers that set the extended query and results', async () => {
       const api = createPopulatedAPI();
       const shown = createMedia('shown', '2026-11-30T10:00:00');
       const newer = createMedia('newer', '2026-11-30T11:00:00');
-      vi.mocked(api.getCameraManager().executeMediaQueries).mockResolvedValue([newer]);
+      vi.mocked(api.getCameraManager().executeMediaQueries).mockResolvedValue(
+        createQueryOutcome([newer]),
+      );
       const view = createViewWithResults([shown]);
 
       const modifiers = await new ViewQueryExecutor(api).getExtendedQueryModifiers(
@@ -345,7 +414,9 @@ describe('ViewQueryExecutor', () => {
       ['after' as const, false],
     ])('should fetch %s media with allowCached %s', async (direction, allowCached) => {
       const api = createPopulatedAPI();
-      vi.mocked(api.getCameraManager().executeMediaQueries).mockResolvedValue(null);
+      vi.mocked(api.getCameraManager().executeMediaQueries).mockResolvedValue(
+        createQueryOutcome([]),
+      );
       const shown = createMedia('shown', '2026-11-30T10:00:00');
       const results = [shown];
 

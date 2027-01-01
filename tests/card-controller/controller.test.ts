@@ -41,7 +41,6 @@ import { ConditionStateManager } from '../../src/condition-trigger/conditions/st
 import { AdvancedCameraCardEditor } from '../../src/editor';
 import { DeviceRegistryManager } from '../../src/ha/registry/device';
 import { EntityRegistryManagerLive } from '../../src/ha/registry/entity';
-import { ResolvedMediaCache } from '../../src/ha/resolved-media';
 import { getDiagnostics } from '../../src/utils/diagnostics';
 import { createHASS } from '../test-utils';
 import { createSubscriptionHealth } from './test-utils';
@@ -80,7 +79,6 @@ vi.mock('../../src/card-controller/view/view-manager');
 vi.mock('../../src/condition-trigger/conditions/state-manager');
 vi.mock('../../src/ha/registry/device');
 vi.mock('../../src/ha/registry/entity');
-vi.mock('../../src/ha/resolved-media');
 vi.mock('../../src/utils/diagnostics');
 
 const createCardElement = (): CardHTMLElement => {
@@ -309,12 +307,6 @@ describe('CardController', () => {
     it('should return getMicrophoneManager', () => {
       expect(createController().getMicrophoneManager()).toBe(
         vi.mocked(MicrophoneManager).mock.instances[0],
-      );
-    });
-
-    it('should return getResolvedMediaCache', () => {
-      expect(createController().getResolvedMediaCache()).toBe(
-        vi.mocked(ResolvedMediaCache).mock.instances[0],
       );
     });
 

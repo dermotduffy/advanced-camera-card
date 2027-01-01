@@ -20,19 +20,22 @@ import type {
 import { isMediaWithinDates } from '../../ha/browse-media/within-dates';
 import type { DeviceRegistryManager } from '../../ha/registry/device';
 import type { EntityRegistryManager } from '../../ha/registry/entity/types';
-import type { ResolvedMediaCache } from '../../ha/resolved-media';
 import type { HomeAssistant } from '../../ha/types';
 import {
+  catchRequestFailure,
   getItemsBeyondCursor,
   getTimeRangeBeyondCursor,
   hasUnsupportedFilters,
+  mergeRequestOutcomes,
+  QuerySource,
   sortByKeyWithLimit,
   type Limited,
+  type QueryOutcome,
 } from '../../query-source.js';
 import { allPromises } from '../../utils/basic';
 import { formatISODate } from '../../utils/date/iso';
 import type { PartialDateRange } from '../../utils/date/range';
-import { isValidDate } from '../../utils/date/validity';
+import { getEndTimeIfAfterStartTime, isValidDate } from '../../utils/date/validity';
 import type { ViewMedia } from '../../view/item';
 import { BrowseMediaCameraManagerEngine } from '../browse-media/engine-browse-media';
 import type { Camera } from '../camera';
@@ -47,13 +50,15 @@ import {
   type EventQuery,
   type EventQueryResults,
   type EventQueryResultsMap,
+  type MediaMetadata,
   type MediaMetadataQuery,
   type MediaMetadataQueryResults,
   type MediaMetadataQueryResultsMap,
   type QueryResults,
   type QueryReturnType,
 } from '../types';
-import { ReolinkCamera } from './camera';
+import { mergeMediaMetadata } from '../utils/media-metadata';
+import { isReolinkCamera, ReolinkCamera } from './camera';
 import type {
   BrowseMediaReolinkCameraMetadata,
   ReolinkEventQueryResults,
@@ -88,7 +93,6 @@ export class ReolinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
     deviceRegistryManager: DeviceRegistryManager,
     hassManager: HASSManagerReadonlyInterface,
     browseMediaManager: BrowseMediaWalker,
-    resolvedMediaCache: ResolvedMediaCache,
     requestCache: CameraManagerRequestCache,
     eventCallback?: CameraEventCallback,
   ) {
@@ -96,7 +100,6 @@ export class ReolinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
       entityRegistryManager,
       hassManager,
       browseMediaManager,
-      resolvedMediaCache,
       requestCache,
       eventCallback,
     );
@@ -124,7 +127,13 @@ export class ReolinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
     if (!isValidDate(startTime)) {
       return null;
     }
-    const endTime = parse(idTimes.end, REOLINK_FILE_ID_TIME_FORMAT, new Date());
+
+    // Reolink times are wall-clock times, which repeat when daylight saving
+    // time ends, so a recording can appear to end before it starts.
+    const endTime = getEndTimeIfAfterStartTime(
+      startTime,
+      parse(idTimes.end, REOLINK_FILE_ID_TIME_FORMAT, new Date()),
+    );
 
     const what =
       media.title
@@ -136,11 +145,8 @@ export class ReolinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
     return {
       cameraID: cameraID,
       startTime: startTime,
-
-      // Reolink times are wall-clock times, which repeat when daylight saving
-      // time ends, so a recording can appear to end before it starts.
-      endTime: isValidDate(endTime) && endTime > startTime ? endTime : startTime,
-      ...(what && { what: what }),
+      ...(endTime && { endTime }),
+      ...(what && { what }),
     };
   }
 
@@ -175,15 +181,17 @@ export class ReolinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
       : null;
   }
 
-  public async createCamera(cameraConfig: CameraConfig): Promise<Camera> {
-    const camera = new ReolinkCamera(cameraConfig, this, {
-      eventCallback: this._eventCallback,
-    });
-    return await camera.initialize({
-      hassManager: this._hassManager,
-      entityRegistryManager: this._entityRegistryManager,
-      deviceRegistryManager: this._deviceRegistryManager,
-    });
+  public createCamera(cameraConfig: CameraConfig): Camera {
+    return new ReolinkCamera(
+      cameraConfig,
+      this,
+      {
+        hassManager: this._hassManager,
+        entityRegistryManager: this._entityRegistryManager,
+        deviceRegistryManager: this._deviceRegistryManager,
+      },
+      { eventCallback: this._eventCallback },
+    );
   }
 
   // Returns the folder that holds the camera's day folders, or null if the
@@ -197,7 +205,8 @@ export class ReolinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
     const entity = camera.getEntity();
     const configID = entity?.config_entry_id;
 
-    if (camera.getChannel() === null || !configID) {
+    const identity = camera.getIdentity();
+    if (!identity || !configID) {
       return null;
     }
 
@@ -212,7 +221,7 @@ export class ReolinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
         metadataGenerator: (media: BrowseMedia) =>
           this._reolinkCameraMetadataGenerator(media),
         matcher: (media: RichBrowseMedia<BrowseMediaReolinkCameraMetadata>): boolean =>
-          media._metadata?.channel === camera.getChannel() &&
+          media._metadata?.channel === identity.channel &&
           media._metadata?.configEntryID === configID,
       },
       {
@@ -226,7 +235,7 @@ export class ReolinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
     }
 
     return (
-      `media-source://reolink/RES|${configID}|${camera.getChannel()}|` +
+      `media-source://reolink/RES|${configID}|${identity.channel}|` +
       `${cameraConfig.reolink?.media_resolution === 'low' ? 'sub' : 'main'}`
     );
   }
@@ -252,31 +261,30 @@ export class ReolinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
     store: CameraManagerReadOnlyConfigStore,
     query: Limited<EventQuery>,
     engineOptions?: EngineOptions,
-  ): Promise<EventQueryResultsMap | null> {
+  ): Promise<QueryOutcome<EventQueryResultsMap | null>> {
     const range = getTimeRangeBeyondCursor(query);
     if (hasUnsupportedFilters(query) || query.hasSnapshot || !range) {
-      return null;
+      return { results: null, failures: [] };
     }
     const cursor = query.cursor;
     const order = query.order ?? 'newest-first';
 
-    const output: EventQueryResultsMap = new Map();
-    const getEventsForCamera = async (cameraID: string): Promise<void> => {
+    const getEventsForCamera = async (
+      cameraID: string,
+    ): Promise<[EventQuery, EventQueryResults]> => {
       const perCameraQuery = { ...query, cameraIDs: new Set([cameraID]) };
       const cachedResult =
         engineOptions?.allowCached ?? true
           ? this._requestCache.get(perCameraQuery)
           : null;
       if (cachedResult) {
-        output.set(perCameraQuery, cachedResult as EventQueryResults);
-        return;
+        return [perCameraQuery, cachedResult as EventQueryResults];
       }
 
       const camera = store.getCamera(cameraID);
-      const root =
-        camera instanceof ReolinkCamera
-          ? await this._getDayFoldersRoot(hass, camera, engineOptions)
-          : null;
+      const root = isReolinkCamera(camera)
+        ? await this._getDayFoldersRoot(hass, camera, engineOptions)
+        : null;
       const openingOrder = createOpeningOrder(perCameraQuery);
 
       const media = root
@@ -316,11 +324,17 @@ export class ReolinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
       };
 
       this._requestCache.set(perCameraQuery, { ...result, cached: true }, result.expiry);
-      output.set(perCameraQuery, result);
+      return [perCameraQuery, result];
     };
 
-    await allPromises(query.cameraIDs, (cameraID) => getEventsForCamera(cameraID));
-    return output;
+    const { results, failures } = mergeRequestOutcomes(
+      await allPromises(query.cameraIDs, (cameraID) =>
+        catchRequestFailure(QuerySource.Camera, new Set([cameraID]), () =>
+          getEventsForCamera(cameraID),
+        ),
+      ),
+    );
+    return { results: new Map(results), failures };
   }
 
   public generateMediaFromEvents(
@@ -340,21 +354,21 @@ export class ReolinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
     store: CameraManagerReadOnlyConfigStore,
     query: MediaMetadataQuery,
     engineOptions?: EngineOptions,
-  ): Promise<MediaMetadataQueryResultsMap | null> {
+  ): Promise<QueryOutcome<MediaMetadataQueryResultsMap | null>> {
     const output: MediaMetadataQueryResultsMap = new Map();
     const cachedResult =
       engineOptions?.allowCached ?? true ? this._requestCache.get(query) : null;
 
     if (cachedResult) {
       output.set(query, cachedResult as MediaMetadataQueryResults);
-      return output;
+      return { results: output, failures: [] };
     }
 
-    const days: Set<string> = new Set();
-    const getDaysForCamera = async (cameraID: string): Promise<void> => {
+    const getDaysForCamera = async (cameraID: string): Promise<MediaMetadata> => {
+      const days: Set<string> = new Set();
       const camera = store.getCamera(cameraID);
-      if (!camera || !(camera instanceof ReolinkCamera)) {
-        return;
+      if (!isReolinkCamera(camera)) {
+        return { days };
       }
       const root = await this._getDayFoldersRoot(hass, camera, engineOptions);
       const directories = root
@@ -375,31 +389,39 @@ export class ReolinkCameraManagerEngine extends BrowseMediaCameraManagerEngine {
           days.add(formatISODate(dayDirectory._metadata.startTime));
         }
       }
+      return { days };
     };
 
-    await allPromises(query.cameraIDs, (cameraID) => getDaysForCamera(cameraID));
+    const { results, failures } = mergeRequestOutcomes(
+      await allPromises(query.cameraIDs, (cameraID) =>
+        catchRequestFailure(QuerySource.Camera, new Set([cameraID]), () =>
+          getDaysForCamera(cameraID),
+        ),
+      ),
+    );
 
     const result: MediaMetadataQueryResults = {
       type: QueryResultsType.MediaMetadata,
       engine: Engine.Reolink,
-      metadata: {
-        ...(days.size && { days: days }),
-      },
+      metadata: mergeMediaMetadata(results),
       expiry: add(new Date(), { seconds: BROWSE_MEDIA_CACHE_SECONDS }),
       cached: false,
     };
 
-    this._requestCache.set(query, { ...result, cached: true }, result.expiry);
+    // Do not cache failures.
+    if (!failures.length) {
+      this._requestCache.set(query, { ...result, cached: true }, result.expiry);
+    }
     output.set(query, result);
-    return output;
+    return { results: output, failures };
   }
 
   public getCameraMetadata(
     hass: HomeAssistant,
-    cameraConfig: CameraConfig,
+    camera: Camera,
   ): CameraManagerCameraMetadata {
     return {
-      ...super.getCameraMetadata(hass, cameraConfig),
+      ...super.getCameraMetadata(hass, camera),
       engineIcon: 'reolink',
     };
   }

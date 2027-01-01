@@ -11,7 +11,8 @@ import { guard } from 'lit/directives/guard.js';
 import { keyed } from 'lit/directives/keyed.js';
 import { createRef, ref, type Ref } from 'lit/directives/ref.js';
 
-import type { CameraManager } from '../../camera-manager/manager.js';
+import type { CameraManagerEpoch } from '../../camera-manager/lifecycle.js';
+import type { FoldersManager } from '../../card-controller/folders/manager.js';
 import type { ViewItemManager } from '../../card-controller/view/item-manager.js';
 import { RemoveContextPropertyViewModifier } from '../../card-controller/view/modifiers/remove-context-property.js';
 import type { ViewManagerEpoch } from '../../card-controller/view/types.js';
@@ -22,7 +23,6 @@ import { MediaLoadedInfoSinkController } from '../../components-lib/media-loaded
 import type { TransitionEffect } from '../../config/schema/common/transition-effect.js';
 import { configDefaults, type CardWideConfig } from '../../config/schema/types.js';
 import type { ViewerConfig } from '../../config/schema/viewer.js';
-import type { ResolvedMediaCache } from '../../ha/resolved-media.js';
 import type { HomeAssistant } from '../../ha/types.js';
 import { localize } from '../../localize/localize.js';
 
@@ -77,13 +77,13 @@ export class AdvancedCameraCardViewerCarousel extends LitElement {
   public viewerConfig?: ViewerConfig;
 
   @property({ attribute: false })
-  public resolvedMediaCache?: ResolvedMediaCache;
-
-  @property({ attribute: false })
   public cardWideConfig?: CardWideConfig;
 
   @property({ attribute: false })
-  public cameraManager?: CameraManager;
+  public cameraManagerEpoch?: CameraManagerEpoch;
+
+  @property({ attribute: false })
+  public foldersManager?: FoldersManager;
 
   @property({ attribute: false })
   public viewItemManager?: ViewItemManager;
@@ -337,18 +337,17 @@ export class AdvancedCameraCardViewerCarousel extends LitElement {
   protected render(): TemplateResult | void {
     const mediaCount = this._media?.length ?? 0;
     if (!this._media || !mediaCount) {
+      const view = this.viewManagerEpoch?.manager.getView();
       return renderNoMediaNotification(
-        {
-          cameraID:
-            this.viewFilterCameraID ??
-            this.viewManagerEpoch?.manager.getView()?.camera ??
-            null,
-        },
-        this.cameraManager,
+        this.viewFilterCameraID
+          ? { cameraID: this.viewFilterCameraID }
+          : { query: view?.query, cameraID: view?.camera },
+        this.cameraManagerEpoch?.manager,
+        this.foldersManager,
       );
     }
 
-    if (!this.hass || !this.cameraManager || this._selected === null) {
+    if (!this.hass || !this.cameraManagerEpoch || this._selected === null) {
       return;
     }
 
@@ -500,8 +499,7 @@ export class AdvancedCameraCardViewerCarousel extends LitElement {
           .viewManagerEpoch=${this.viewManagerEpoch}
           .media=${media}
           .viewerConfig=${this.viewerConfig}
-          .resolvedMediaCache=${this.resolvedMediaCache}
-          .cameraManager=${this.cameraManager}
+          .cameraManagerEpoch=${this.cameraManagerEpoch}
           .cardWideConfig=${this.cardWideConfig}
           .viewItemManager=${this.viewItemManager}
           .forceSelected=${isSelected}

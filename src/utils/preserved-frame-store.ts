@@ -1,10 +1,21 @@
+import { isEqual } from 'lodash-es';
+
 import { LRUCache } from '../cache/lru';
+import type { ZoomSettingsObserved } from '../components-lib/zoom/types';
 import type { AdvancedCameraCardConfig } from '../config/schema/types';
 import type { DataURL, UnsubscribeCallback } from '../types';
+import { getSecondsRemaining } from './date/duration';
 
-export interface PreservedFrame {
-  url: DataURL;
+// A frame that is still being encoded.
+export interface PendingPreservedFrame {
   date: Date;
+
+  // The zoom and pan that the card showed the frame at, if known.
+  zoom?: ZoomSettingsObserved;
+}
+
+export interface PreservedFrame extends PendingPreservedFrame {
+  url: DataURL;
 }
 
 export interface PreservedFrameKey {
@@ -26,15 +37,39 @@ const PRESERVED_FRAME_STORE_CAPACITY = 8;
  */
 export class PreservedFrameStore {
   private _frames = new LRUCache<string, PreservedFrame>(PRESERVED_FRAME_STORE_CAPACITY);
+  private _pendingFrames = new Map<string, PendingPreservedFrame>();
   private _callbacks = new Map<string, Set<PreservedFrameCallback>>();
 
   public get(key: PreservedFrameKey, maxAgeSeconds: number): PreservedFrame | null {
     const frame = this._frames.get(this._encodeKey(key));
-    return frame && this.getSecondsUntilExpired(frame, maxAgeSeconds) > 0 ? frame : null;
+    return frame && getSecondsRemaining(frame.date, maxAgeSeconds) > 0 ? frame : null;
   }
 
-  public getSecondsUntilExpired(frame: PreservedFrame, maxAgeSeconds: number): number {
-    return maxAgeSeconds - (new Date().getTime() - frame.date.getTime()) / 1000;
+  /**
+   * The zoom settings last preserved for a frame (may be for a frame still
+   * being encoded).
+   */
+  public getZoom(
+    key: PreservedFrameKey,
+    maxAgeSeconds: number,
+  ): ZoomSettingsObserved | null {
+    const encodedKey = this._encodeKey(key);
+    const frame = this._pendingFrames.get(encodedKey) ?? this._frames.get(encodedKey);
+    return frame && getSecondsRemaining(frame.date, maxAgeSeconds) > 0
+      ? frame.zoom ?? null
+      : null;
+  }
+
+  public setPendingFrame(key: PreservedFrameKey, frame: PendingPreservedFrame): void {
+    this._pendingFrames.set(this._encodeKey(key), frame);
+  }
+
+  /** Clear `frame`, unless a later frame is now pending in its place. */
+  public clearPendingFrame(key: PreservedFrameKey, frame: PendingPreservedFrame): void {
+    const encodedKey = this._encodeKey(key);
+    if (this._pendingFrames.get(encodedKey) === frame) {
+      this._pendingFrames.delete(encodedKey);
+    }
   }
 
   public set(key: PreservedFrameKey, frame: PreservedFrame): void {
@@ -50,6 +85,10 @@ export class PreservedFrameStore {
     if (stored?.url !== frame.url) {
       this._frames.set(encodedKey, frame);
       this._callbacks.get(encodedKey)?.forEach((callback) => callback());
+    } else if (!isEqual(stored.zoom, frame.zoom)) {
+      // The zoom settings have changed, but the frame picture (url) has not
+      // (e.g. paused video). Save the zoom settings.
+      this._frames.set(encodedKey, { ...stored, zoom: frame.zoom });
     }
   }
 

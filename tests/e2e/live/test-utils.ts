@@ -1,5 +1,10 @@
-import type { Page } from 'playwright/test';
+import { expect, type Locator, type Page } from 'playwright/test';
 
+import {
+  CAMERA_ENTITY_TEST_SIGNAL,
+  GO2RTC_URL,
+  VIDEO_SIZE_TEST_SIGNAL,
+} from '../../../sandbox/setup/const';
 import type { Go2RTCMode, LiveProvider } from '../../../src/config/schema/cameras';
 import type { Size } from '../../../src/utils/basic';
 import { expectToPlay, showCard, type PlaybackWatch } from '../test-utils';
@@ -14,12 +19,12 @@ export const SHORT_WATCH: PlaybackWatch = {
   frameTimeoutSeconds: STALL_SECONDS,
 };
 
-// go2rtc generates its test streams at this size (see
-// `../stack/go2rtc/go2rtc.yaml`).
-const GO2RTC_STREAM_SIZE: Size = { width: 640, height: 360 };
+// The `ha` provider shows a WebRTC stream on this element.
+export const VIDEO_SURFACE_HA_PROVIDER_WEBRTC =
+  'advanced-camera-card-ha-web-rtc-player:not(.hidden) video';
 
-// Home Assistant's `ffmpeg` camera, which reads go2rtc's `test` stream.
-const CAMERA_ENTITY = 'camera.test';
+// The `go2rtc` provider shows a WebRTC or MSE stream on this element.
+export const VIDEO_SURFACE_GO2RTC_PROVIDER = 'advanced-camera-card-live-go2rtc video';
 
 const GO2RTC_WATCHES: Record<Go2RTCMode, PlaybackWatch> = {
   mjpeg: SHORT_WATCH,
@@ -44,21 +49,21 @@ export const expectGo2RTCToPlay = async (
   provider: LiveProvider,
   mode: Go2RTCMode,
   surface: 'img' | 'video',
-  stream = 'test',
+  stream = 'test_signal',
 ): Promise<void> => {
   const card = await showCard(page, {
     type: 'custom:advanced-camera-card',
     cameras: [
       {
         live_provider: provider,
-        go2rtc: { url: 'http://go2rtc:1984', stream, modes: [mode] },
+        go2rtc: { url: GO2RTC_URL, stream, modes: [mode] },
       },
     ],
   });
 
   await expectToPlay(
     card.locator(`advanced-camera-card-live-${provider} ${surface}`),
-    GO2RTC_STREAM_SIZE,
+    VIDEO_SIZE_TEST_SIGNAL,
     GO2RTC_WATCHES[mode],
   );
 };
@@ -72,8 +77,8 @@ export const expectCameraEntityToPlay = async (
   provider: LiveProvider,
   surface: string,
   watch: PlaybackWatch,
-  cameraEntity = CAMERA_ENTITY,
-  size = GO2RTC_STREAM_SIZE,
+  cameraEntity = CAMERA_ENTITY_TEST_SIGNAL,
+  size = VIDEO_SIZE_TEST_SIGNAL,
 ): Promise<void> => {
   const card = await showCard(page, {
     type: 'custom:advanced-camera-card',
@@ -86,3 +91,26 @@ export const expectCameraEntityToPlay = async (
     watch,
   );
 };
+
+/**
+ * Fail unless the card's live view shows the camera and plays it without
+ * stalling. `cameraID` is the camera's `id`, or its entity when it has none, and
+ * `surface` is the element the camera's provider shows the stream on.
+ */
+export const expectLiveToPlay = async (
+  card: Locator,
+  cameraID: string,
+  size: Size,
+  surface: string,
+): Promise<void> => {
+  const provider = card.locator(
+    `advanced-camera-card-live-provider[target-id="${cameraID}"]`,
+  );
+  await expect(provider).toBeInViewport();
+  await expectToPlay(provider.locator(surface), size, SHORT_WATCH);
+};
+
+export const getNextCameraButton = (card: Locator): Locator =>
+  card.locator(
+    'advanced-camera-card-next-previous-control[slot="right"] ha-icon-button',
+  );

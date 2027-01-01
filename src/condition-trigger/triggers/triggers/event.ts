@@ -51,7 +51,7 @@ export class EventTrigger implements TriggerEvaluator {
       requests.forEach((request) => this._eventWatcher.unsubscribe(request));
   }
 
-  public destroy(): void {
+  public unsubscribe(): void {
     this._unsubscribeCallback?.();
     this._unsubscribeCallback = null;
   }

@@ -69,7 +69,7 @@ export class ZoomController {
 
   // Whether zoom/pan gestures are active. When `false`, all gesture events pass
   // through untouched (used to yield to PTZ gesture mode).
-  private _zoom = true;
+  private _zoomEnabled = true;
 
   // Whether the user has zoomed/panned themselves. Panzoom holds a single
   // transform that both the card and the user write to, so the controller must
@@ -334,7 +334,8 @@ export class ZoomController {
 
   /**
    * Sets the zoom and pan to start from, which `activate` applies. The caller
-   * passes what a previous controller for the same target last reported.
+   * passes what a previous controller for the same target last reported, or
+   * what was preserved with the target's frame.
    */
   public setStartSettings(startSettings: ZoomSettingsObserved | null): void {
     // A report of the default settings needs no start: the default settings
@@ -349,8 +350,8 @@ export class ZoomController {
     return !!this._panzoom;
   }
 
-  public setZoom(value: boolean): void {
-    this._zoom = value;
+  public setZoomEnabled(zoomEnabled: boolean): void {
+    this._zoomEnabled = zoomEnabled;
   }
 
   private _changeHandler(ev: Event): void {
@@ -460,8 +461,18 @@ export class ZoomController {
       return;
     }
 
+    this._syncStartPan(panzoom, converted);
     panzoom.pan(converted.x, converted.y, { animate: false });
     this._flushPanzoomTransform(panzoom);
+  }
+
+  // Panzoom pans to its start position shortly after it is created, from a
+  // timer. In a busy browser that timer can run late, after the controller or
+  // the user has already panned -- resulting in moving the picture back.
+  // Keeping the start position the same as the latest pan means a late timer
+  // moves nothing.
+  private _syncStartPan(panzoom: PanzoomObject, pan: Point): void {
+    panzoom.setOptions({ startX: pan.x, startY: pan.y });
   }
 
   private _writeTransform({ x, y, scale }: CurrentValues): void {
@@ -514,10 +525,7 @@ export class ZoomController {
     });
 
     if (!(options?.animate ?? true)) {
-      // Panzoom applies its start pan from a timer, which may not have run yet
-      // and would undo the pan below. Setting the start pan to this same pan
-      // makes that timer change nothing.
-      panzoom.setOptions({ startX: x, startY: y });
+      this._syncStartPan(panzoom, { x, y });
       panzoom.pan(x, y, { animate: false });
       this._flushPanzoomTransform(panzoom);
       return;
@@ -536,6 +544,7 @@ export class ZoomController {
       }
 
       const pan = this._getConfigPan(config);
+      this._syncStartPan(panzoom, pan);
       panzoom.pan(pan.x, pan.y, {
         animate: true,
         duration: 100,
@@ -634,6 +643,7 @@ export class ZoomController {
   private _contain(panzoom: PanzoomObject): void {
     const pan = panzoom.getPan();
     const contained = this._clampPan(pan, panzoom.getScale());
+    this._syncStartPan(panzoom, contained);
     if (contained.x !== pan.x || contained.y !== pan.y) {
       // Silent, so that Panzoom's report of the step itself, which carries the
       // gesture that drove it, is the last report of that step.
@@ -746,7 +756,7 @@ export class ZoomController {
   }
 
   private _shouldZoomOrPan(ev: Event): boolean {
-    if (!this._zoom) {
+    if (!this._zoomEnabled) {
       return false;
     }
     return (

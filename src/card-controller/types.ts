@@ -3,7 +3,6 @@ import type { ConditionStateManager } from '../condition-trigger/conditions/stat
 import type { Automation } from '../config/schema/automations';
 import type { DeviceRegistryManager } from '../ha/registry/device';
 import type { EntityRegistryManager } from '../ha/registry/entity/types';
-import type { ResolvedMediaCache } from '../ha/resolved-media';
 import type { EffectsManagerInterface } from '../types';
 import type { ActionsManager } from './actions/actions-manager';
 import type { AutomationsManager } from './automations-manager';
@@ -100,8 +99,18 @@ export interface CardCameraAPI {
   getDeviceRegistryManager(): DeviceRegistryManager;
   getEntityRegistryManager(): EntityRegistryManager;
   getHASSManager(): HASSManager;
-  getResolvedMediaCache(): ResolvedMediaCache;
+  getIssueManager(): IssueManager;
+}
+
+export interface CardCameraLoaderAPI {
+  getCameraManager(): CameraManager;
   getCameraTriggersManager(): CameraTriggersManager;
+  getCardElementManager(): CardElementManager;
+  getConfigManager(): ConfigManager;
+  getDeviceRegistryManager(): DeviceRegistryManager;
+  getEntityRegistryManager(): EntityRegistryManager;
+  getHASSManager(): HASSManager;
+  getViewManager(): ViewManager;
 }
 
 export interface CardCameraURLAPI {
@@ -161,6 +170,7 @@ export interface CardDownloadAPI {
 
 export interface CardElementAPI {
   getActionsManager(): ActionsManager;
+  getAutomationsManager(): AutomationsManager;
   getCallManager(): CallManager;
   getCameraManager(): CameraManager;
   getConditionStateManager(): ConditionStateManager;
@@ -192,7 +202,6 @@ export interface CardExpandAPI {
 export interface CardFoldersAPI {
   getConfigManager(): ConfigManager;
   getHASSManager(): HASSManager;
-  getResolvedMediaCache(): ResolvedMediaCache;
   getTemplateManager(): TemplateManager;
 }
 
@@ -235,12 +244,12 @@ export interface CardInitializerAPI {
   getConditionStateManager(): ConditionStateManager;
   getConfigManager(): ConfigManager;
   getDefaultManager(): DefaultManager;
+  getDeviceRegistryManager(): DeviceRegistryManager;
   getEntityRegistryManager(): EntityRegistryManager;
   getHASSManager(): HASSManager;
   getMediaPlayerManager(): MediaPlayerManager;
   getIssueManager(): IssueManager;
   getQueryStringManager(): QueryStringManager;
-  getResolvedMediaCache(): ResolvedMediaCache;
   getCameraTriggersManager(): CameraTriggersManager;
   getTemplateManager(): TemplateManager;
   getViewManager(): ViewManager;
@@ -279,7 +288,6 @@ export interface CardMediaLoadedAPI {
 export interface CardMediaPlayerAPI {
   getCameraManager(): CameraManager;
   getConfigManager(): ConfigManager;
-  getEntityRegistryManager(): EntityRegistryManager;
   getHASSManager(): HASSManager;
   getQueryStringManager(): QueryStringManager;
 }
@@ -293,6 +301,7 @@ export interface CardIssueManagerAPI {
   getCardElementManager(): CardElementManager;
   getConditionStateManager(): ConditionStateManager;
   getConfigManager(): ConfigManager;
+  getFoldersManager(): FoldersManager;
   getInitializationManager(): InitializationManager;
   getInteractionManager(): InteractionManager;
   getMediaLoadedInfoManager(): MediaLoadedInfoManager;

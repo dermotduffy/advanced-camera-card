@@ -95,20 +95,52 @@ export const tabUntil = async (
 };
 
 /**
+ * Wait for the animations of an element and all its ancestors to finish, as an
+ * ancestor's animation also moves the element (e.g. a popup that is opening).
+ * The ancestors include those outside the element's own shadow root.
+ */
+export const waitForAllAnimations = async (element: Element): Promise<void> => {
+  let node: Node | null = element;
+  while (node) {
+    const animations = node instanceof Element ? node.getAnimations() : [];
+
+    await Promise.allSettled(
+      animations
+        // An animation that repeats forever (e.g. a spinner) never finishes.
+        .filter(
+          (animation) => animation.effect?.getComputedTiming().endTime !== Infinity,
+        )
+        .map((animation) => animation.finished),
+    );
+
+    if (node instanceof ShadowRoot) {
+      node = node.host;
+    } else {
+      // Slotted content moves with the slot rather than with its own parent
+      // (e.g. the card within its expanded dialog).
+      node = (node instanceof Element && node.assignedSlot) || node.parentNode;
+    }
+  }
+};
+
+/**
  * Click an element with a real pointer, which is the only kind that carries the
  * browser's own behavior: the press moves focus, and an element that stops the
  * press doing so leaves it where it was.
+ *
+ * The browser drops a click when the element moves between the press and the
+ * release. This method waits for animations -- the test should first wait for
+ * anything else that moves the element (e.g. media that loads above it).
  */
-export const clickElement = async (element: Element): Promise<void> =>
+export const clickElement = async (element: Element): Promise<void> => {
+  // Ensure the element is not moving.
+  await waitForAllAnimations(element);
+
   await userEvent.click(element);
+};
 
 export const hoverElement = async (element: Element): Promise<void> =>
   await userEvent.hover(element);
-
-export const waitForTransition = (element: Element): Promise<void> =>
-  new Promise<void>((resolve) =>
-    element.addEventListener('transitionend', () => resolve(), { once: true }),
-  );
 
 export const waitForFrame = async (): Promise<void> =>
   await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));

@@ -21,7 +21,9 @@
 .fill {
   position: absolute;
   inset: 0;
+}
 
+.fill.delayed {
   // `both` holds the status invisible for the length of the delay.
   animation: fade-in 0.4s ease-out 3s both;
 }

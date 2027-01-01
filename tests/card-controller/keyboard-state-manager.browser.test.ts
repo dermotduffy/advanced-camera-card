@@ -135,26 +135,21 @@ const getPan = (card: MountedCard): { x: number; y: number } | null => {
 };
 
 // A count of step-timer periods (STEP_DELAY_SECONDS each) to run the clock
-// forward. A movement still running takes one step per period, so any count
-// above the single late step the assertion tolerates would do; three is a
-// comfortable margin.
+// forward. A movement still running takes one step per period, so a single
+// period would do; three is a comfortable margin.
 const STEPS_TO_PROVE_STOPPED = 3;
 
-// The card reports a change per step taken, so counting the changes says
-// whether a movement is still going, rather than where it has got to.
-const countPanSteps = (card: MountedCard): number =>
-  card.events.getEntries('advanced-camera-card:zoom:change').length;
-
 // Assert a movement has stopped by running the step timer several periods
-// forward and checking no further steps are taken.
+// forward and checking that the picture does not move.
 const expectPanStopped = async (card: MountedCard): Promise<void> => {
-  const steps = countPanSteps(card);
+  // Wait for the report of a step that began just before the key was released:
+  // `ZoomController` reports a change at most every 50ms, so it reports the new
+  // position 50ms after the step begins.
+  await card.advanceSeconds(STEP_DELAY_SECONDS);
+  const pan = getPan(card);
 
   await card.advanceSeconds(STEP_DELAY_SECONDS * STEPS_TO_PROVE_STOPPED);
-
-  // The one step already scheduled when the movement stopped is allowed; a
-  // movement still going would take several more.
-  expect(countPanSteps(card)).toBeLessThanOrEqual(steps + 1);
+  expect(getPan(card)).toEqual(pan);
 };
 
 // What the live view draws the camera into, which is the part of the card a

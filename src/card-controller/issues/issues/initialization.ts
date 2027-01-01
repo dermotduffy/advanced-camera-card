@@ -47,12 +47,12 @@ export class InitializationIssue extends AbstractErrorIssue {
   }
 
   public detectDynamic(): void {
-    if (!this._api.getInitializationManager().areMandatoryAspectsInitialized()) {
+    if (!this._api.getInitializationManager().isReady()) {
       return;
     }
-    // The success settle: mandatory init completed, so there is no error to show
-    // and no re-attempt outstanding. Clearing both lets needsRetry() go false and
-    // the backoff reset.
+    // The success settle: the card started, so there is no error to show and no
+    // re-attempt outstanding. Clearing both lets needsRetry() go false and the
+    // backoff reset.
     this._error = null;
     this._retrying = false;
   }

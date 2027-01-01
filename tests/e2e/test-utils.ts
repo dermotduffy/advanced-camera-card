@@ -1,38 +1,40 @@
 import { expect, test, type Locator, type Page } from 'playwright/test';
 
 import type { RawAdvancedCameraCardConfig } from '../../src/config/types';
-import type { HomeAssistant } from '../../src/ha/types';
+import type {
+  HomeAssistant,
+  LovelaceCardConfig,
+  ServiceCallRequest,
+} from '../../src/ha/types';
 import type { Size } from '../../src/utils/basic';
 
-// Home Assistant serves the mounted `dist/` folder at this path.
-const CARD_RESOURCE_URL = '/local/advanced-camera-card/advanced-camera-card.js';
+// With `E2E_RECORD` set, the test fixture keeps every test's recording
+// (regardless of pass or fail), and tests may pause to make the recording more
+// human-representative.
+export const RECORD = !!process.env.E2E_RECORD;
 
-// The Frigate integration's entity for the stack's Frigate camera (see
-// `stack/frigate/config.yml`).
-export const FRIGATE_CAMERA_ENTITY = 'camera.stairwell';
-
-// Frigate streams and records the stack's video at the video's own size (see
-// `stack/assets/README.md`).
-export const FRIGATE_CAMERA_SIZE: Size = { width: 1280, height: 720 };
-
-const DASHBOARD_URL_PATH = 'acc-e2e-test';
 const VIEW_PATH = 'test';
+const CARD_TAB_TITLE = 'Advanced Camera Card';
+const OTHER_TAB_TITLE = 'Other';
 
-interface CardSetup {
-  config: RawAdvancedCameraCardConfig;
+interface Dashboard {
+  url_path: string;
+}
+
+interface CardInDashboard {
+  // Users can specify both ACC and any other stock cards that HA can render.
+  card: LovelaceCardConfig | RawAdvancedCameraCardConfig;
+
+  cardTabTitle: string;
   dashboardURLPath: string;
-  resourceURL: string;
+  otherTabTitle: string;
   viewPath: string;
 }
 
 /**
- * Show a card with the given configuration on a Home Assistant dashboard, and
- * return it.
+ * Open Home Assistant in the page, and wait until it is connected.
  */
-export const showCard = async (
-  page: Page,
-  config: RawAdvancedCameraCardConfig,
-): Promise<Locator> => {
+const openHomeAssistant = async (page: Page): Promise<void> => {
   // Home Assistant logs in a page that arrives from a trusted network, then
   // shows its default panel.
   await page.goto('/');
@@ -49,9 +51,25 @@ export const showCard = async (
     const element = document.querySelector('home-assistant');
     return hasHASS(element) && !!element.hass?.connected;
   });
+};
+
+/**
+ * Show a card with the given configuration on a Home Assistant dashboard, with
+ * any `additionalCards` below it, and return it.
+ */
+export const showCard = async (
+  page: Page,
+  config: RawAdvancedCameraCardConfig,
+  additionalCards: LovelaceCardConfig[] = [],
+): Promise<Locator> => {
+  await openHomeAssistant(page);
+
+  // Each Playwright worker shows its cards on its own dashboard, so that
+  // workers running at the same time do not replace each other's card.
+  const dashboardURLPath = `e2e-test-${test.info().parallelIndex}`;
 
   await page.evaluate(
-    async (setup: CardSetup) => {
+    async (cardInDashboard: CardInDashboard) => {
       const hasHASS = (
         element: Element | null,
       ): element is Element & { hass: HomeAssistant } => !!element && 'hass' in element;
@@ -60,54 +78,55 @@ export const showCard = async (
       if (!hasHASS(element)) {
         throw new Error('Home Assistant is not connected');
       }
-      const hass = element.hass;
 
-      const resources = await hass.callWS<{ url: string }[]>({
-        type: 'lovelace/resources',
-      });
-      if (!resources.some((resource) => resource.url === setup.resourceURL)) {
-        await hass.callWS({
-          type: 'lovelace/resources/create',
-          res_type: 'module',
-          url: setup.resourceURL,
-        });
-      }
-
-      const dashboards = await hass.callWS<{ url_path: string }[]>({
+      const dashboards = await element.hass.callWS<Dashboard[]>({
         type: 'lovelace/dashboards/list',
       });
       if (
-        !dashboards.some((dashboard) => dashboard.url_path === setup.dashboardURLPath)
+        !dashboards.some(
+          (dashboard) => dashboard.url_path === cardInDashboard.dashboardURLPath,
+        )
       ) {
-        await hass.callWS({
+        await element.hass.callWS({
           type: 'lovelace/dashboards/create',
-          url_path: setup.dashboardURLPath,
+          url_path: cardInDashboard.dashboardURLPath,
           mode: 'storage',
-          title: 'Test',
+          title: cardInDashboard.dashboardURLPath,
           require_admin: false,
           show_in_sidebar: false,
         });
       }
 
-      await hass.callWS({
+      await element.hass.callWS({
         type: 'lovelace/config/save',
-        url_path: setup.dashboardURLPath,
+        url_path: cardInDashboard.dashboardURLPath,
         config: {
-          views: [{ path: setup.viewPath, title: 'Test', cards: [setup.config] }],
+          views: [
+            {
+              path: cardInDashboard.viewPath,
+              title: cardInDashboard.cardTabTitle,
+              cards: [cardInDashboard.card],
+            },
+
+            // An empty tab, so that a test can switch away from the card.
+            { title: cardInDashboard.otherTabTitle },
+          ],
         },
       });
     },
     {
-      config,
-      dashboardURLPath: DASHBOARD_URL_PATH,
-      resourceURL: CARD_RESOURCE_URL,
+      // Additional cards render in the same column as the Advanced Camera Card.
+      card: additionalCards.length
+        ? { type: 'vertical-stack', cards: [config, ...additionalCards] }
+        : config,
+      cardTabTitle: CARD_TAB_TITLE,
+      dashboardURLPath,
+      otherTabTitle: OTHER_TAB_TITLE,
       viewPath: VIEW_PATH,
     },
   );
 
-  // A full page load: the setup above may have just added the card's resource,
-  // and Home Assistant only loads resources when a page loads.
-  await page.goto(`/${DASHBOARD_URL_PATH}/${VIEW_PATH}`);
+  await page.goto(`/${dashboardURLPath}/${VIEW_PATH}`);
 
   const card = page.locator('advanced-camera-card');
   await expect(card).toBeVisible();
@@ -115,8 +134,140 @@ export const showCard = async (
 };
 
 /**
+ * Switch to another dashboard tab, then return to the card's tab.
+ */
+export const switchDashboardTabAndReturn = async (card: Locator): Promise<void> => {
+  const page = card.page();
+
+  await page.getByRole('tab', { name: OTHER_TAB_TITLE }).click();
+  await expect(card).toBeHidden();
+
+  await page.getByRole('tab', { name: CARD_TAB_TITLE }).click();
+  await expect(card).toBeVisible();
+};
+
+/**
+ * Get an entity's state from the page's Home Assistant connection.
+ */
+const getEntityState = async (page: Page, entity: string): Promise<string | null> =>
+  await page.evaluate((entity: string) => {
+    const hasHASS = (
+      element: Element | null,
+    ): element is Element & { hass: HomeAssistant } => !!element && 'hass' in element;
+
+    const element = document.querySelector('home-assistant');
+    return hasHASS(element) ? element.hass.states[entity]?.state ?? null : null;
+  }, entity);
+
+/**
+ * Wait until Home Assistant reports `entity` in `state`.
+ */
+export const waitForEntityState = async (
+  page: Page,
+  entity: string,
+  state = 'on',
+): Promise<void> => {
+  await expect.poll(() => getEntityState(page, entity)).toBe(state);
+};
+
+/**
+ * Perform a Home Assistant action through the page's Home Assistant connection.
+ */
+const performAction = async (page: Page, request: ServiceCallRequest): Promise<void> => {
+  await page.evaluate(async (request: ServiceCallRequest) => {
+    const hasHASS = (
+      element: Element | null,
+    ): element is Element & { hass: HomeAssistant } => !!element && 'hass' in element;
+
+    const element = document.querySelector('home-assistant');
+    if (!hasHASS(element)) {
+      throw new Error('Home Assistant is not connected');
+    }
+    await element.hass.callService(
+      request.domain,
+      request.service,
+      request.serviceData,
+      request.target,
+    );
+  }, request);
+};
+
+/**
+ * Turn `entities` off, and wait until Home Assistant reports each one off.
+ */
+export const turnOffEntities = async (page: Page, entities: string[]): Promise<void> => {
+  await openHomeAssistant(page);
+  await performAction(page, {
+    domain: 'homeassistant',
+    service: 'turn_off',
+    serviceData: { entity_id: entities },
+  });
+
+  for (const entity of entities) {
+    await waitForEntityState(page, entity, 'off');
+  }
+};
+
+/**
+ * Press an `input_button` entity.
+ */
+export const pressInputButton = async (page: Page, entity: string): Promise<void> => {
+  await performAction(page, {
+    domain: 'input_button',
+    service: 'press',
+    serviceData: { entity_id: entity },
+  });
+};
+
+/**
+ * Check whether the page shows anything in fullscreen.
+ */
+export const isFullscreen = async (page: Page): Promise<boolean> =>
+  await page.evaluate(() => !!document.fullscreenElement);
+
+/**
+ * Find a submenu's button in the card by its icon.
+ */
+export const getSubmenuButton = (card: Locator, icon: string): Locator =>
+  card
+    .locator('advanced-camera-card-submenu-button')
+    .filter({ has: card.page().locator(`ha-icon[icon="${icon}"]`) });
+
+/**
+ * Wait when recording, so that a person watching the recording sees the result
+ * of the last step.
+ */
+export const pauseForRecording = async (page: Page, seconds = 1.5): Promise<void> => {
+  if (RECORD) {
+    await page.waitForTimeout(seconds * 1000);
+  }
+};
+
+/**
+ * Show the card's menu, when its style is `hidden`, by clicking the iris button.
+ */
+export const unhideMenu = async (card: Locator): Promise<void> => {
+  await card.getByRole('button', { name: 'Iris / Default View / Unhide menu' }).click();
+  await pauseForRecording(card.page());
+};
+
+/**
+ * Open a submenu with its `button`, then choose the item named `item`.
+ */
+export const chooseFromSubmenu = async (
+  button: Locator,
+  item: string,
+): Promise<void> => {
+  await button.click();
+  await pauseForRecording(button.page());
+
+  // `getByRole` ignores hidden elements, so it finds only the open submenu's item.
+  await button.page().getByRole('menuitem', { name: item }).click();
+};
+
+/**
  * Extend the current test's time limit by `seconds`, for a wait that would
- * otherwise use up most of the default test timeout (30s).
+ * otherwise use up much of it.
  */
 const extendTestTimeout = (seconds: number): void => {
   const testInfo = test.info();
@@ -124,8 +275,8 @@ const extendTestTimeout = (seconds: number): void => {
 };
 
 // A stream should show its first frame within this time, the same limit
-// Playwright gives `expect` by default.
-const FIRST_FRAME_TIMEOUT_SECONDS = 5;
+// `playwright.e2e.config.ts` gives `expect`.
+const FIRST_FRAME_TIMEOUT_SECONDS = 20;
 
 export interface PlaybackWatch {
   watchSeconds: number;

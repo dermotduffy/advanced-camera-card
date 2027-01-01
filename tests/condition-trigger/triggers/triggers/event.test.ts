@@ -157,22 +157,22 @@ describe('EventTrigger', () => {
     ).toBe(false);
   });
 
-  it('should unsubscribe every request on destroy', () => {
+  it('should unsubscribe from every event type', () => {
     const { trigger, eventWatcher, callback } = create({
       trigger: 'event',
       event_type: ['zha_event', 'deconz_event'],
     });
     trigger.subscribe(callback);
-    trigger.destroy();
+    trigger.unsubscribe();
     expect(eventWatcher.unsubscribe).toHaveBeenCalledTimes(2);
   });
 
-  it('should be a no-op when destroyed without subscribing', () => {
+  it('should be a no-op when unsubscribing without having subscribed', () => {
     const { trigger, eventWatcher } = create({
       trigger: 'event',
       event_type: 'zha_event',
     });
-    trigger.destroy();
+    trigger.unsubscribe();
     expect(eventWatcher.unsubscribe).not.toHaveBeenCalled();
   });
 });

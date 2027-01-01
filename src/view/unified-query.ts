@@ -2,8 +2,9 @@ import cloneDeep from 'lodash-es/cloneDeep.js';
 import isEqual from 'lodash-es/isEqual.js';
 import omit from 'lodash-es/omit.js';
 
-import { QueryType, type EventQuery, type MediaQuery } from '../camera-manager/types.js';
+import { QueryType, type MediaQuery } from '../camera-manager/types.js';
 import type { FolderQuery } from '../card-controller/folders/types.js';
+import type { AdvancedCameraCardView } from '../config/schema/common/const.js';
 import { QuerySource, type SortKey } from '../query-source.js';
 import type { ViewMediaType } from '../types.js';
 import type { QueryExtendDirection } from './types.js';
@@ -57,20 +58,42 @@ export const createExtendedSpan = (
       // e.g. the newest 50 results plus 20 newer ones are the newest 70.
       { ...span, before: span.before + count };
 
+// The view and camera that a query is the default for, with a null camera when
+// the query covers no single camera (e.g. in a grid, or with only a folder).
+export interface DefaultQueryTarget {
+  view: AdvancedCameraCardView;
+  camera: string | null;
+}
+
 interface UnifiedQueryOptions {
-  nodes?: QueryNode[];
+  nodes?: readonly QueryNode[];
+  defaultFor?: DefaultQueryTarget | null;
   span?: QuerySpan | null;
 }
 
 export class UnifiedQuery {
-  private _nodes: QueryNode[];
+  private readonly _nodes: readonly QueryNode[];
+
+  // The view and camera whose default media this query asks for, regardless of
+  // its time range or number of results. Null for any other query (e.g. one that
+  // the user filtered).
+  private readonly _defaultFor: DefaultQueryTarget | null;
 
   // The results the query returns, or null for all of them.
-  private _span: QuerySpan | null;
+  private readonly _span: QuerySpan | null;
 
   constructor(options?: UnifiedQueryOptions) {
     this._nodes = options?.nodes ? [...options.nodes] : [];
+    this._defaultFor = options?.defaultFor ?? null;
     this._span = options?.span ?? null;
+  }
+
+  public getDefaultFor(): DefaultQueryTarget | null {
+    return this._defaultFor;
+  }
+
+  public isDefaultFor(target: DefaultQueryTarget): boolean {
+    return isEqual(this._defaultFor, target);
   }
 
   public getSpan(): QuerySpan | null {
@@ -81,12 +104,7 @@ export class UnifiedQuery {
     return new UnifiedQuery({ nodes: this._nodes.map(transform), span: this._span });
   }
 
-  public addNode(node: QueryNode): this {
-    this._nodes.push(node);
-    return this;
-  }
-
-  public getNodes(): QueryNode[] {
+  public getNodes(): readonly QueryNode[] {
     return this._nodes;
   }
 
@@ -143,30 +161,37 @@ export class UnifiedQuery {
     const types = new Set<ViewMediaType>();
     for (const node of this._nodes) {
       if (this._isMediaQuery(node)) {
-        if (node.type === QueryType.Event) {
-          const eventQuery = node as EventQuery;
-          if (eventQuery.hasClip) {
-            types.add('clips');
-          }
-          if (eventQuery.hasSnapshot) {
-            types.add('snapshots');
-          }
-        } else if (node.type === QueryType.Recording) {
-          types.add('recordings');
-        } else if (node.type === QueryType.Review) {
-          types.add('reviews');
+        switch (node.type) {
+          case QueryType.Event:
+            if (node.hasClip) {
+              types.add('clips');
+            }
+            if (node.hasSnapshot) {
+              types.add('snapshots');
+            }
+            break;
+          case QueryType.Recording:
+            types.add('recordings');
+            break;
+          case QueryType.Review:
+            types.add('reviews');
+            break;
         }
       }
     }
     return types;
   }
 
-  public clone(): UnifiedQuery {
-    return this.cloneWithSpan(this._span);
-  }
-
-  public cloneWithSpan(span: QuerySpan | null): UnifiedQuery {
-    return new UnifiedQuery({ nodes: cloneDeep(this._nodes), span });
+  /**
+   * Clone the query, replacing any of the options given.
+   */
+  public clone(options?: Omit<UnifiedQueryOptions, 'nodes'>): UnifiedQuery {
+    return new UnifiedQuery({
+      nodes: cloneDeep(this._nodes),
+      defaultFor: this._defaultFor,
+      span: this._span,
+      ...options,
+    });
   }
 
   public isEqual(that: UnifiedQuery): boolean {
@@ -176,16 +201,31 @@ export class UnifiedQuery {
   /**
    * Check if this query is a superset of another query: either the two are
    * equal, or this query has no span and each node of the other is covered by
-   * one of its own (a node that is identical apart from its time range, which
-   * spans at least the other node's time range). A query with a span over a
-   * wider time range can return other results, so it covers nothing else.
+   * one of its own (a node that is identical except for its cameras and its
+   * time range, which include at least the other node's cameras and time
+   * range). A query with a span over a wider time range can return other
+   * results, so it covers nothing else.
    */
   public isSupersetOf(that: UnifiedQuery): boolean {
     const nodeCovers = (thisNode: QueryNode, thatNode: QueryNode): boolean => {
-      const stripTimeRange = (query: QueryNode) => omit(query, ['start', 'end']);
+      const stripCamerasAndTimeRange = (query: QueryNode) =>
+        omit(query, ['cameraIDs', 'start', 'end']);
       return (
-        isEqual(stripTimeRange(thisNode), stripTimeRange(thatNode)) &&
+        isEqual(
+          stripCamerasAndTimeRange(thisNode),
+          stripCamerasAndTimeRange(thatNode),
+        ) &&
+        camerasCover(thisNode, thatNode) &&
         timeRangeCovers(thisNode, thatNode)
+      );
+    };
+
+    const camerasCover = (source: QueryNode, target: QueryNode): boolean => {
+      const getCameraIDs = (node: QueryNode): Set<string> =>
+        this._isMediaQuery(node) ? node.cameraIDs : new Set();
+      const sourceCameraIDs = getCameraIDs(source);
+      return [...getCameraIDs(target)].every((cameraID) =>
+        sourceCameraIDs.has(cameraID),
       );
     };
 
