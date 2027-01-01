@@ -1,4 +1,4 @@
-import { assert, describe, expect, it, onTestFinished } from 'vitest';
+import { assert, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import type { AdvancedCameraCardDrawer } from '../../src/components/drawer';
 import { MountedCardFactory } from '../browser/mounted-card';
@@ -135,5 +135,23 @@ describe('drawer', () => {
     await drawer.updateComplete;
 
     expect(getControlVisibility()).toBe('hidden');
+  });
+
+  it('should close on a tap outside on a device without hover', async () => {
+    const matchMedia = vi
+      .spyOn(window, 'matchMedia')
+      .mockReturnValue({ matches: false } as MediaQueryList);
+    onTestFinished(() => matchMedia.mockRestore());
+
+    const drawer = document.createElement('advanced-camera-card-drawer');
+    document.body.append(drawer);
+    onTestFinished(() => drawer.remove());
+
+    drawer.open = true;
+    await drawer.updateComplete;
+
+    document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+
+    expect(drawer.open).toBe(false);
   });
 });

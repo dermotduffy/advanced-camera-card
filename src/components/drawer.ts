@@ -13,6 +13,7 @@ import 'side-drawer';
 
 import type { SideDrawer } from 'side-drawer';
 
+import { DrawerOutsideTapController } from '../components-lib/drawer-outside-tap-controller.js';
 import drawerInjectStyle from '../scss/drawer-inject.scss?inline';
 import drawerStyle from '../scss/drawer.scss?inline';
 import { stopEventFromActivatingCardWideActions } from '../utils/action.js';
@@ -63,6 +64,11 @@ export class AdvancedCameraCardDrawer extends LitElement {
   private _resizeObserver = new ResizeObserver(() => this._hideDrawerIfNecessary());
 
   private readonly _isHoverableDevice = isHoverableDevice();
+
+  constructor() {
+    super();
+    new DrawerOutsideTapController(this);
+  }
 
   /**
    * Called on the first update.
