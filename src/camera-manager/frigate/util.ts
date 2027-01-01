@@ -202,10 +202,17 @@ export const getReviewThumbnailURL = (
   if (!review.thumb_path) {
     return null;
   }
-  // Some Frigate installs report the path relative to the media root (e.g.
-  // `/clips/review/...`) rather than under `/media/frigate/`, so also drop any
-  // leading slash to avoid a `//` that the integration's proxy cannot route.
-  const path = review.thumb_path.replace(/^\/media\/frigate\//, '').replace(/^\/+/, '');
+  // Frigate reports the thumbnail path relative to the media root (e.g.
+  // `/clips/review/...`) or as an absolute path under a deployment-specific
+  // media root (e.g. `/media/frigate/...`, `/var/lib/frigate/...`). The
+  // integration proxy routes under `/clips/`, so keep the path from
+  // `clips/review/` onwards when present, and otherwise avoid a `//` that the
+  // proxy cannot route.
+  const clipsReviewIndex = review.thumb_path.indexOf('clips/review/');
+  const path =
+    clipsReviewIndex >= 0
+      ? review.thumb_path.slice(clipsReviewIndex)
+      : review.thumb_path.replace(/^\/media\/frigate\//, '').replace(/^\/+/, '');
   return `/api/frigate/${clientId}/${path}`;
 };
 
