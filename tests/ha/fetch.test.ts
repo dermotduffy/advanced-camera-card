@@ -63,6 +63,110 @@ describe('homeAssistantSignAndFetch', () => {
     });
   });
 
+  it('should use basic auth for credentials embedded in the URL', async () => {
+    vi.mocked(homeAssistantGetSignedURLIfNecessary).mockResolvedValue(
+      'http://user:pass@example.com/api/streams?src=cam',
+    );
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => response,
+    });
+
+    const endpoint: Endpoint = {
+      endpoint: 'http://user:pass@example.com/api/streams?src=cam',
+    };
+    expect(await homeAssistantSignAndFetch(createHASS(), endpoint, schema)).toEqual(
+      response,
+    );
+    expect(fetchMock).toHaveBeenCalledWith('http://example.com/api/streams?src=cam', {
+      headers: {
+        Authorization: 'Basic dXNlcjpwYXNz',
+      },
+    });
+  });
+
+  it('should use basic auth for a password without a username', async () => {
+    vi.mocked(homeAssistantGetSignedURLIfNecessary).mockResolvedValue(
+      'http://:pass@example.com/api/streams',
+    );
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => response,
+    });
+
+    await homeAssistantSignAndFetch(
+      createHASS(),
+      { endpoint: 'http://:pass@example.com/api/streams' },
+      schema,
+    );
+    expect(fetchMock).toHaveBeenCalledWith('http://example.com/api/streams', {
+      headers: {
+        Authorization: 'Basic OnBhc3M=',
+      },
+    });
+  });
+
+  it('should decode and UTF-8 encode credentials embedded in the URL', async () => {
+    vi.mocked(homeAssistantGetSignedURLIfNecessary).mockResolvedValue(
+      'http://us%C3%A9r:p%40ss@example.com/api/streams',
+    );
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => response,
+    });
+
+    await homeAssistantSignAndFetch(
+      createHASS(),
+      { endpoint: 'http://us%C3%A9r:p%40ss@example.com/api/streams' },
+      schema,
+      { timeoutSeconds: 5 },
+    );
+    expect(fetchMock).toHaveBeenCalledWith('http://example.com/api/streams', {
+      signal: expect.any(AbortSignal),
+      headers: {
+        Authorization: 'Basic dXPDqXI6cEBzcw==',
+      },
+    });
+  });
+
+  it('should leave malformed percent-encoded credentials as-is', async () => {
+    vi.mocked(homeAssistantGetSignedURLIfNecessary).mockResolvedValue(
+      'http://user%zz:pass@example.com/api/streams',
+    );
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => response,
+    });
+
+    await homeAssistantSignAndFetch(
+      createHASS(),
+      { endpoint: 'http://user%zz:pass@example.com/api/streams' },
+      schema,
+    );
+    expect(fetchMock).toHaveBeenCalledWith('http://example.com/api/streams', {
+      headers: {
+        Authorization: 'Basic dXNlciV6ejpwYXNz',
+      },
+    });
+  });
+
+  it('should fetch relative endpoints unchanged', async () => {
+    vi.mocked(homeAssistantGetSignedURLIfNecessary).mockResolvedValue(
+      '/api/streams?src=cam',
+    );
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => response,
+    });
+
+    await homeAssistantSignAndFetch(
+      createHASS(),
+      { endpoint: '/api/streams?src=cam' },
+      schema,
+    );
+    expect(fetchMock).toHaveBeenCalledWith('/api/streams?src=cam', {});
+  });
+
   it('should sign path if requested', async () => {
     vi.mocked(homeAssistantGetSignedURLIfNecessary).mockResolvedValue('http://signed');
     fetchMock.mockResolvedValueOnce({
@@ -125,6 +229,30 @@ describe('homeAssistantSignAndFetch', () => {
       });
       const context = error.context as { error: Error };
       expect(context.error.message).toBe('Fetch failed');
+    }
+  });
+
+  it('should redact credentials from fetch failure errors', async () => {
+    const endpoint: Endpoint = {
+      endpoint: 'http://user:pass@example.com/api/streams?src=cam',
+    };
+    vi.mocked(homeAssistantGetSignedURLIfNecessary).mockResolvedValue(
+      'http://user:pass@example.com/api/streams?src=cam',
+    );
+    fetchMock.mockRejectedValueOnce(new Error('Fetch failed'));
+
+    try {
+      await homeAssistantSignAndFetch(createHASS(), endpoint, schema);
+      expect.fail('Should have thrown');
+    } catch (e) {
+      const error = e as AdvancedCameraCardError;
+      expect(error.message).toBe(
+        'Could not fetch URL: http://example.com/api/streams?src=cam',
+      );
+      expect(error.context).toEqual({
+        endpoint: { endpoint: 'http://example.com/api/streams?src=cam' },
+        error: expect.any(Error),
+      });
     }
   });
 
