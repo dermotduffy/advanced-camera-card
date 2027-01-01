@@ -84,11 +84,13 @@ export class AdvancedCameraCardViewer extends LitElement {
       // Directly render an error message (instead of dispatching it upwards)
       // to preserve the mini-timeline if the user pans into an area with no
       // media.
+      const view = this.viewManagerEpoch.manager.getView();
       return renderNoMediaNotification(
         {
-          query: this.viewManagerEpoch.manager.getView()?.query,
-          cameraID: this.viewManagerEpoch.manager.getView()?.camera,
-          inProgress: !!this.viewManagerEpoch.manager.getView()?.context?.loading?.query,
+          query: view?.query,
+          cameraID: view?.camera,
+          inProgress: !!view?.context?.loading?.query,
+          inFolderView: view?.isAnyFolderView(),
         },
         this.cameraManagerEpoch.manager,
         this.foldersManager,

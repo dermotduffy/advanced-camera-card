@@ -1,6 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { mock } from 'vitest-mock-extended';
 
-import { createMediaNotification } from '../../../src/components-lib/notification/media';
+import type { FoldersManager } from '../../../src/card-controller/folders/manager';
+import {
+  createMediaNotification,
+  createNoMediaNotification,
+} from '../../../src/components-lib/notification/media';
+import { createCameraManager, createStore } from '../../camera-manager/test-utils';
 
 describe('createMediaNotification', () => {
   it('should put the title in the body when there is no detail', () => {
@@ -96,5 +102,101 @@ describe('createMediaNotification', () => {
       inProgress: false,
     });
     expect(notification.in_progress).toBeUndefined();
+  });
+});
+
+describe('createNoMediaNotification', () => {
+  it('should use the generic no-media title when not loading', () => {
+    const notification = createNoMediaNotification({ cameraID: null });
+    expect(notification.body).toEqual({
+      icon: 'mdi:multimedia',
+      text: 'No media to display',
+    });
+    expect(notification.in_progress).toBeUndefined();
+    expect(notification.link).toBeUndefined();
+  });
+
+  it('should use the awaiting-media title and spinner while loading', () => {
+    const notification = createNoMediaNotification({
+      cameraID: null,
+      inProgress: true,
+      inFolderView: true,
+    });
+    expect(notification.body).toEqual({
+      icon: 'mdi:multimedia',
+      text: 'Waiting for media to load',
+    });
+    expect(notification.in_progress).toBe(true);
+  });
+
+  it('should report no folders configured in an empty folder view', () => {
+    const cameraManager = createCameraManager(
+      createStore([{ cameraID: 'camera.default' }]),
+    );
+    vi.mocked(cameraManager.getCameraMetadata).mockReturnValue({
+      title: 'Office',
+      icon: { icon: 'mdi:cctv' },
+    });
+    const foldersManager = mock<FoldersManager>();
+    foldersManager.hasFolders.mockReturnValue(false);
+
+    const notification = createNoMediaNotification(
+      { cameraID: null, inFolderView: true },
+      cameraManager,
+      foldersManager,
+    );
+
+    expect(notification.body).toEqual({
+      icon: 'mdi:folder-off',
+      text: 'No folders configured',
+    });
+    expect(notification.in_progress).toBeUndefined();
+    expect(cameraManager.getCameraMetadata).not.toHaveBeenCalled();
+  });
+
+  it('should use the generic no-media title when folders are configured', () => {
+    const cameraManager = createCameraManager(
+      createStore([{ cameraID: 'camera.office' }]),
+    );
+    vi.mocked(cameraManager.getCameraMetadata).mockReturnValue({
+      title: 'Office',
+      icon: { icon: 'mdi:cctv' },
+    });
+    const foldersManager = mock<FoldersManager>();
+    foldersManager.hasFolders.mockReturnValue(true);
+
+    const notification = createNoMediaNotification(
+      { cameraID: 'camera.office', inFolderView: true },
+      cameraManager,
+      foldersManager,
+    );
+
+    expect(notification.body).toEqual({
+      icon: 'mdi:multimedia',
+      text: 'No media to display: Office',
+    });
+    expect(cameraManager.getCameraMetadata).toHaveBeenCalledWith('camera.office');
+  });
+
+  it('should use the generic no-media title outside a folder view', () => {
+    const foldersManager = mock<FoldersManager>();
+    foldersManager.hasFolders.mockReturnValue(false);
+
+    const notification = createNoMediaNotification(
+      { cameraID: null },
+      undefined,
+      foldersManager,
+    );
+
+    expect(notification.body?.text).toBe('No media to display');
+    expect(foldersManager.hasFolders).not.toHaveBeenCalled();
+  });
+
+  it('should use the generic no-media title when no folder manager is available', () => {
+    const notification = createNoMediaNotification({
+      cameraID: null,
+      inFolderView: true,
+    });
+    expect(notification.body?.text).toBe('No media to display');
   });
 });

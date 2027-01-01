@@ -1,6 +1,10 @@
+import type { CameraManager } from '../../camera-manager/manager.js';
+import type { FoldersManager } from '../../card-controller/folders/manager.js';
 import type { Notification } from '../../config/schema/actions/types.js';
 import { TROUBLESHOOTING_URL } from '../../const.js';
 import { localize } from '../../localize/localize.js';
+import type { UnifiedQuery } from '../../view/unified-query.js';
+import { getMediaTargetTitle } from './source-title.js';
 
 // A narrower type (than Notification) for UX consistency across the notifications
 // shown over a media surface: provider errors, the awaiting-live placeholder, and
@@ -58,4 +62,42 @@ export const createMediaNotification = (
     }),
     ...((options.inProgress ?? true) && { in_progress: true }),
   };
+};
+
+export interface NoMediaNotificationOptions {
+  query?: UnifiedQuery | null;
+  cameraID?: string | null;
+  inProgress?: boolean;
+  inFolderView?: boolean;
+}
+
+// The viewer/gallery no-media (or awaiting-media) notification. A folder view
+// with no folders configured gets a configuration-specific message instead of
+// the generic empty-media message.
+export const createNoMediaNotification = (
+  options: NoMediaNotificationOptions,
+  cameraManager?: CameraManager,
+  foldersManager?: FoldersManager,
+): Notification => {
+  const noFoldersConfigured =
+    !options.inProgress &&
+    !!options.inFolderView &&
+    !!foldersManager &&
+    !foldersManager.hasFolders();
+
+  return createMediaNotification({
+    title: localize(
+      options.inProgress
+        ? 'error.awaiting_media'
+        : noFoldersConfigured
+          ? 'common.no_folders'
+          : 'common.no_media',
+    ),
+    icon: noFoldersConfigured ? 'mdi:folder-off' : 'mdi:multimedia',
+    targetTitle: noFoldersConfigured
+      ? undefined
+      : getMediaTargetTitle(options, cameraManager, foldersManager) ?? undefined,
+    inProgress: !!options.inProgress,
+    troubleshooting: false,
+  });
 };
