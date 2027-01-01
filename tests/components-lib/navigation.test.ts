@@ -258,6 +258,27 @@ describe('getUpFolderItem', () => {
     expect(foldersManager.getUpQuery).not.toHaveBeenCalled();
   });
 
+  describe('should handle a view that also shows camera media', () => {
+    it.each([
+      ['restricted' as const, false],
+      ['unrestricted' as const, true],
+    ])('with %s navigation', (navigation, hasUpFolder) => {
+      const folder = createFolder({ navigation });
+      const query = new UnifiedQuery({
+        nodes: [
+          ...createCameraQuery().getNodes(),
+          { source: QuerySource.Folder, folder, path: [{}, {}, {}] },
+        ],
+      });
+      const { navigationParameters } = createHarness({
+        query,
+        upQuery: { source: QuerySource.Folder, folder, path: [{}, {}] },
+      });
+
+      expect(!!getUpFolderItem(navigationParameters)).toBe(hasUpFolder);
+    });
+  });
+
   it('should return an up folder for a navigable folder query', () => {
     const folder = createFolder();
     const upQuery: FolderQuery = {

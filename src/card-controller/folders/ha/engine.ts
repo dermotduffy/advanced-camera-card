@@ -1,5 +1,5 @@
 import { sub } from 'date-fns';
-import { omit } from 'lodash-es';
+import { findLastIndex, omit } from 'lodash-es';
 
 import type { ConditionState } from '../../../condition-trigger/conditions/types';
 import {
@@ -171,16 +171,25 @@ export class HAFoldersEngine implements FoldersEngine {
     // Going up removes the level being viewed.
     const resultingLevels = query.path.length - 1;
 
-    const minimumLevels =
-      query.folder.navigation === folderNavigationSchema.enum.unrestricted
-        ? // The shallowest possible path has 2 levels: level 0 (which names
-          // where the configuration starts browsing and is never itself
-          // displayed), and level 1 (the contents of level 0), which is what
-          // the user sees.
-          2
-        : // In restricted navigation, the user may go no further
-          // up than the root path in the configuration.
-          this._getConfiguredPathComponents(query.folder.ha).length;
+    // The shallowest possible path has 2 levels: level 0 (which names where the
+    // configuration starts browsing and is never itself displayed), and level 1
+    // (the contents of level 0), which is what the user sees.
+    let minimumLevels = 2;
+
+    // In restricted navigation the user may move within the configured
+    // hierarchy but not above it. Its root is the innermost folder named by an
+    // `id` (or `url`), so the highest view is the contents of that folder.
+    if (query.folder.navigation !== folderNavigationSchema.enum.unrestricted) {
+      const rootLevel = findLastIndex(
+        this._getConfiguredPathComponents(query.folder.ha),
+        (component) => !!component.id,
+      );
+      // Without a named folder nothing can be browsed, so there is no way up.
+      if (rootLevel < 0) {
+        return null;
+      }
+      minimumLevels = rootLevel + 2;
+    }
 
     if (resultingLevels < minimumLevels) {
       return null;

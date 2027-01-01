@@ -28,7 +28,8 @@ test('should show folder clips as thumbnails in the live view', async ({ page })
   const card = await showCard(page, CARD_CONFIG);
   const thumbnails = card.locator('advanced-camera-card-thumbnail');
 
-  await expect(thumbnails).toHaveCount(COUNT_CLIPS);
+  // The `Up` control to the day folders is a thumbnail too.
+  await expect(thumbnails).toHaveCount(COUNT_CLIPS + 1);
 
   // A thumbnail fetches its image only once it is on screen, and the card
   // scrolls the thumbnails, so any of them may be the one on screen.
@@ -65,11 +66,7 @@ test('should navigate from the clips up to their parent and down into a day', as
     type: 'custom:advanced-camera-card',
     cameras: [CAMERA_PARKING_LOT],
 
-    // The card lets the user go up from the clips to their day folders only in
-    // unrestricted navigation.
-    //
-    // See: https://github.com/dermotduffy/advanced-camera-card/issues/2984
-    folders: [{ ...FOLDER_PARKING_LOT, navigation: 'unrestricted' }],
+    folders: [FOLDER_PARKING_LOT],
     view: { default: 'folders' },
   });
 

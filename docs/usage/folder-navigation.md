@@ -73,25 +73,50 @@ Adding another entry to `path` would extend the configuration one level deeper.
 
 ## Navigating up
 
-The `Up` control returns the user to the folder they came from. Whether they may
-continue past the configured folder is set by
+The `Up` control moves one level up. How far it goes is set by
 [`navigation`](../configuration/folders.md):
 
-| Value                    | Behavior                                                                                                                                                                           |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `restricted` _(default)_ | The configured folder is the root. `Up` appears only once the user has navigated down into a subfolder, and does not allow navigation up further than the configured folder.       |
-| `unrestricted`           | The user may navigate above the configured folder, as far up as the outermost level in the configuration (usually the Home Assistant media root folder when a `url` is specified). |
+| Value                    | Behavior                                                                                                                                                              |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `restricted` _(default)_ | The folder named by the last `id` (or `url`) is the root (the Home Assistant media root if there is none). `Up` may go as far as its contents, never above it.        |
+| `unrestricted`           | The user may navigate above the root, as far up as the outermost level in the configuration (usually the Home Assistant media root folder when a `url` is specified). |
 
-With the configuration above and the default `restricted`, no `Up` control is
-shown until the user clicks into one of the dated folders, or the `misc` folder.
+With the configuration above and the default `restricted`, `Kitchen` is the
+root: no `Up` control is shown until the user clicks into one of the dated
+folders, or the `misc` folder.
 
-## Navigating above the configured folder
+A gallery or carousel set to show camera media next to a folder has no `Up` in
+`restricted` navigation, since going up would show the folder alone.
+
+If `path` has more than one level after the root, the levels in between can be
+browsed too. For example, with day folders that hold clips:
+
+```yaml
+folders:
+  - type: ha
+    ha:
+      path:
+        # The root.
+        - id: media-source://media_source/local/parking-lot
+        # Day folders, e.g. `2026-12-08`.
+        - parsers:
+            - type: startdate
+        # Clips, e.g. `09:00:00-car.mp4`.
+        - parsers:
+            - type: startdate
+            - type: thumbnail
+```
+
+The card shows the clips of every day when it loads. `Up` shows the day folders,
+from which a single day can be opened.
+
+## Navigating above the root
 
 With `unrestricted`, `Up` from the configured folder would show both `Kitchen`
 and `Garage`. The configuration is then applied relative to wherever the user
 now is, and each `path` option is like so:
 
-| Option     | Above the configured folder                                                                                                                                                                            |
+| Option     | Above the root                                                                                                                                                                                         |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `id`       | Ignored. `id` specifies _where_ an exact folder is. The user's navigation has intentionally changed the folder, so only showing folders that match a given `id` would not offer meaningful navigation. |
 | `matchers` | Still applied. They describe _which_ media to show.                                                                                                                                                    |
