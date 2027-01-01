@@ -383,6 +383,7 @@ export class AdvancedCameraCardElementsConditional extends LitElement {
       conditionStateManager,
     );
     this._conditionManager.addListener(() => this.requestUpdate());
+    this._conditionManager.subscribe();
   }
 
   protected render(): TemplateResult | void {

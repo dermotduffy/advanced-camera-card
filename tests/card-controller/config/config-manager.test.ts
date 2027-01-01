@@ -19,6 +19,12 @@ import {
   flushPromises,
 } from '../../test-utils';
 
+const createConnectedCardAPI = () => {
+  const api = createCardAPI();
+  vi.mocked(api.getCardElementManager().isConnected).mockReturnValue(true);
+  return api;
+};
+
 /**
  * Create a ConfigManager test setup with real AutomationsManager and ConditionStateManager.
  * Includes spies for automation manager methods to track calls in tests.
@@ -27,7 +33,7 @@ function createConfigManagerTestSetup(options?: {
   hasHASS?: boolean;
   isReady?: boolean;
 }) {
-  const api = createCardAPI();
+  const api = createConnectedCardAPI();
   const stateManager = new ConditionStateManager();
   vi.mocked(api.getConditionStateManager).mockReturnValue(stateManager);
 
@@ -296,8 +302,19 @@ describe('ConfigManager', () => {
   });
 
   describe('should override', () => {
+    const createConfigWithoutMenuInFullscreen = () =>
+      createConfig({
+        menu: { style: 'hidden' },
+        overrides: [
+          {
+            conditions: [TEST_CONDITIONS.FULLSCREEN_ON],
+            set: { 'menu.style': 'none' },
+          },
+        ],
+      });
+
     it('should ignore overrides with same config', () => {
-      const api = createCardAPI();
+      const api = createConnectedCardAPI();
       const stateManager = new ConditionStateManager();
       vi.mocked(api.getConditionStateManager).mockReturnValue(stateManager);
 
@@ -332,24 +349,9 @@ describe('ConfigManager', () => {
     });
 
     it('should honor override', () => {
-      const api = createCardAPI();
-      const stateManager = new ConditionStateManager();
-      vi.mocked(api.getConditionStateManager).mockReturnValue(stateManager);
+      const { manager, stateManager } = createConfigManagerTestSetup();
 
-      const manager = new ConfigManager(api);
-      const config = createConfig({
-        menu: {
-          style: 'hidden',
-        },
-        overrides: [
-          {
-            conditions: [TEST_CONDITIONS.FULLSCREEN_ON],
-            set: { 'menu.style': 'none' },
-          },
-        ],
-      });
-
-      manager.setConfig(config);
+      manager.setConfig(createConfigWithoutMenuInFullscreen());
       expect(manager.getConfig()?.menu?.style).toBe('hidden');
 
       stateManager.setState({ fullscreen: true });
@@ -357,8 +359,30 @@ describe('ConfigManager', () => {
       expect(manager.getConfig()).not.toEqual(manager.getNonOverriddenConfig());
     });
 
+    it('should apply an override that already matches when the card is added to the page', () => {
+      const { api, manager, stateManager } = createConfigManagerTestSetup();
+      vi.mocked(api.getCardElementManager().isConnected).mockReturnValue(false);
+      manager.setConfig(createConfigWithoutMenuInFullscreen());
+      stateManager.setState({ fullscreen: true });
+      expect(manager.getConfig()?.menu?.style).toBe('hidden');
+
+      manager.subscribeOverrides();
+
+      expect(manager.getConfig()?.menu?.style).toBe('none');
+    });
+
+    it('should not apply an override that starts to match after the card leaves the page', () => {
+      const { manager, stateManager } = createConfigManagerTestSetup();
+      manager.setConfig(createConfigWithoutMenuInFullscreen());
+      manager.unsubscribeOverrides();
+
+      stateManager.setState({ fullscreen: true });
+
+      expect(manager.getConfig()?.menu?.style).toBe('hidden');
+    });
+
     it('should set error on invalid override', () => {
-      const api = createCardAPI();
+      const api = createConnectedCardAPI();
       const stateManager = new ConditionStateManager();
       vi.mocked(api.getConditionStateManager).mockReturnValue(stateManager);
 
@@ -387,7 +411,7 @@ describe('ConfigManager', () => {
 
     describe('should uninitialize on override', () => {
       it('should uninitialize cameras', () => {
-        const api = createCardAPI();
+        const api = createConnectedCardAPI();
         const stateManager = new ConditionStateManager();
         vi.mocked(api.getConditionStateManager).mockReturnValue(stateManager);
 
@@ -419,7 +443,7 @@ describe('ConfigManager', () => {
       });
 
       it('should uninitialize cameras_global', () => {
-        const api = createCardAPI();
+        const api = createConnectedCardAPI();
         const stateManager = new ConditionStateManager();
         vi.mocked(api.getConditionStateManager).mockReturnValue(stateManager);
 
@@ -451,7 +475,7 @@ describe('ConfigManager', () => {
       });
 
       it('should uninitialize live.microphone.always_connected', () => {
-        const api = createCardAPI();
+        const api = createConnectedCardAPI();
         const stateManager = new ConditionStateManager();
         vi.mocked(api.getConditionStateManager).mockReturnValue(stateManager);
 
@@ -485,7 +509,7 @@ describe('ConfigManager', () => {
 
     describe('should initialize on override', () => {
       it('should initialize background items', async () => {
-        const api = createCardAPI();
+        const api = createConnectedCardAPI();
         const stateManager = new ConditionStateManager();
         const listener = vi.fn();
         stateManager.addListener(listener);

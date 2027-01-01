@@ -11,6 +11,7 @@ import {
   createStillImageCardConfig,
   reconnectCard,
 } from '../browser/test-utils';
+import { createMediaQueryListenerCounter } from './test-utils';
 
 const TRIGGER_ENTITY = 'input_boolean.zoom';
 const MOTION_ENTITY = 'binary_sensor.motion';
@@ -152,20 +153,7 @@ describe('AutomationsManager', () => {
   });
 
   it('should unsubscribe from screen changes while the user is on another dashboard tab', async () => {
-    const added = vi.spyOn(MediaQueryList.prototype, 'addEventListener');
-    const removed = vi.spyOn(MediaQueryList.prototype, 'removeEventListener');
-    onTestFinished(() => {
-      added.mockRestore();
-      removed.mockRestore();
-    });
-    const countScreenQueries = (queries: unknown[]): number =>
-      queries.filter(
-        (query) => query instanceof MediaQueryList && query.media === SCREEN_QUERY,
-      ).length;
-    const countListeners = (): number =>
-      countScreenQueries(added.mock.contexts) -
-      countScreenQueries(removed.mock.contexts);
-
+    const countListeners = createMediaQueryListenerCounter(SCREEN_QUERY);
     const card = await MountedCardFactory.createFromSource(
       createStillImageCardConfig({
         automations: [

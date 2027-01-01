@@ -64,6 +64,9 @@ export class CardElementManager {
   }
 
   public elementConnected(): void {
+    // Subscribe first as it may impact overrides which are used below.
+    this._api.getConfigManager().subscribeOverrides();
+
     // Set initial condition state. Must be done after the element is connected to
     // allow callbacks to interact with the card.
     this._api.getInteractionManager().initialize();
@@ -173,6 +176,9 @@ export class CardElementManager {
   }
 
   public elementDisconnected(): void {
+    // Unsubscribe overrides first to avoid changes below triggering.
+    this._api.getConfigManager().unsubscribeOverrides();
+
     this._element.toggleAttribute('panel', false);
     this._element.toggleAttribute('tabindex', false);
     this._element.toggleAttribute('casted', false);

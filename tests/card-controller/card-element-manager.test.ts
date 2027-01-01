@@ -133,6 +133,8 @@ describe('CardElementManager', () => {
 
     manager.elementConnected();
 
+    expect(api.getConfigManager().subscribeOverrides).toHaveBeenCalled();
+
     expect(element.getAttribute('panel')).toBeNull();
     expect(element.getAttribute('casted')).toBeNull();
     expect(element.getAttribute('tabindex')).toBe('0');
@@ -178,6 +180,23 @@ describe('CardElementManager', () => {
     expect(api.getMediaLoadedInfoManager().initialize).toHaveBeenCalled();
     expect(api.getMicrophoneManager().initialize).toHaveBeenCalled();
     expect(api.getCallManager().initialize).toHaveBeenCalled();
+  });
+
+  it('should unsubscribe the overrides before changing any card state when disconnecting', () => {
+    const api = createCardAPI();
+    const manager = createManager(
+      api,
+      createCardHTMLElement(),
+      () => undefined,
+      () => undefined,
+    );
+
+    manager.elementDisconnected();
+
+    // Clearing the loaded media is the first change to the card's state.
+    expect(api.getConfigManager().unsubscribeOverrides).toHaveBeenCalledBefore(
+      vi.mocked(api.getMediaLoadedInfoManager().clear),
+    );
   });
 
   it('should disconnect', () => {
