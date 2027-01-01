@@ -370,6 +370,34 @@ describe('getReviewThumbnailURL', () => {
     );
   });
 
+  it('should resolve an absolute thumb path under a custom media root', () => {
+    expect(
+      getReviewThumbnailURL(
+        'clientid',
+        createFrigateReview({
+          thumb_path:
+            '/var/lib/frigate/clips/review/thumb-front_door-1792269801.387287-5wqej1.webp',
+        }),
+      ),
+    ).toBe(
+      '/api/frigate/clientid/clips/review/thumb-front_door-1792269801.387287-5wqej1.webp',
+    );
+  });
+
+  it('should resolve an absolute thumb path under /media/frigate', () => {
+    expect(
+      getReviewThumbnailURL(
+        'clientid',
+        createFrigateReview({
+          thumb_path:
+            '/media/frigate/clips/review/thumb-front_door-1792269801.387287-5wqej1.webp',
+        }),
+      ),
+    ).toBe(
+      '/api/frigate/clientid/clips/review/thumb-front_door-1792269801.387287-5wqej1.webp',
+    );
+  });
+
   it('should return null when no thumb path', () => {
     expect(
       getReviewThumbnailURL(
