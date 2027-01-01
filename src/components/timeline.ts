@@ -16,6 +16,7 @@ import type { TimelineConfig } from '../config/schema/timeline';
 import type { CardWideConfig } from '../config/schema/types';
 import type { HomeAssistant } from '../ha/types';
 import basicBlockStyle from '../scss/basic-block.scss?inline';
+import type { UnifiedQueryBuilder } from '../view/unified-query-builder.js';
 
 import './surround.js';
 import './timeline-core.js';
@@ -36,6 +37,9 @@ export class AdvancedCameraCardTimeline extends LitElement {
 
   @property({ attribute: false })
   public foldersManager?: FoldersManager;
+
+  @property({ attribute: false })
+  public queryBuilder?: UnifiedQueryBuilder;
 
   @property({ attribute: false })
   public conditionStateManager?: ConditionStateManagerReadonlyInterface;
@@ -59,6 +63,7 @@ export class AdvancedCameraCardTimeline extends LitElement {
         .thumbnailConfig=${this.timelineConfig.controls.thumbnails}
         .cameraManagerEpoch=${this.cameraManagerEpoch}
         .foldersManager=${this.foldersManager}
+        .queryBuilder=${this.queryBuilder}
         .conditionStateManager=${this.conditionStateManager}
         .viewItemManager=${this.viewItemManager}
         .cardWideConfig=${this.cardWideConfig}

@@ -475,6 +475,7 @@ export class AdvancedCameraCard extends LitElement {
               .viewManagerEpoch=${this._controller.getViewManager().getEpoch()}
               .cameraManagerEpoch=${cameraManager.getEpoch()}
               .foldersManager=${this._controller.getFoldersManager()}
+              .queryBuilder=${this._controller.getQueryBuilder()}
               .viewItemManager=${this._controller.getViewItemManager()}
               .preservedFrameManager=${this._controller.getPreservedFrameManager()}
               .config=${this._controller.getConfigManager().getConfig()}

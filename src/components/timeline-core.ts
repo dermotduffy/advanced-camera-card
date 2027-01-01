@@ -30,6 +30,7 @@ import type { HomeAssistant } from '../ha/types';
 import { localize } from '../localize/localize';
 import timelineCoreStyle from '../scss/timeline-core.scss?inline';
 import { contentsChanged } from '../utils/basic';
+import type { UnifiedQueryBuilder } from '../view/unified-query-builder';
 
 import './date-picker.js';
 
@@ -146,6 +147,9 @@ export class AdvancedCameraCardTimelineCore extends LitElement {
 
   @property({ attribute: false })
   public foldersManager?: FoldersManager;
+
+  @property({ attribute: false })
+  public queryBuilder?: UnifiedQueryBuilder;
 
   @property({ attribute: false })
   public conditionStateManager?: ConditionStateManagerReadonlyInterface;
@@ -273,11 +277,13 @@ export class AdvancedCameraCardTimelineCore extends LitElement {
         'thumbnailConfig',
         'conditionStateManager',
         'foldersManager',
+        'queryBuilder',
       ].some((prop) => changedProps.has(prop))
     ) {
       this._controller.setOptions({
         cameraManagerEpoch: this.cameraManagerEpoch,
         foldersManager: this.foldersManager,
+        queryBuilder: this.queryBuilder,
         viewItemManager: this.viewItemManager,
         conditionStateManager: this.conditionStateManager,
         timelineConfig: this.timelineConfig,

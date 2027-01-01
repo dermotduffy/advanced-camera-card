@@ -11,6 +11,7 @@ import { afterEach, assert, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mock } from 'vitest-mock-extended';
 
 import type { CameraManager } from '../../../src/camera-manager/manager';
+import type { ConfigManager } from '../../../src/card-controller/config/config-manager';
 import type { FoldersManager } from '../../../src/card-controller/folders/manager';
 import type {
   ViewManagerEpoch,
@@ -39,6 +40,7 @@ import {
   type DefaultQueryTarget,
   type QuerySpan,
 } from '../../../src/view/unified-query';
+import { UnifiedQueryBuilder } from '../../../src/view/unified-query-builder';
 import type { View } from '../../../src/view/view';
 import { createCameraManager, createStore } from '../../camera-manager/test-utils';
 import { createHASS, stubDateTimeLocale, stubMatchMedia } from '../../test-utils';
@@ -166,9 +168,16 @@ const createHarness = async (options?: {
 
   const controller = new TimelineController(host);
   controller.setHass(createHASS());
+  const foldersManager = mock<FoldersManager>();
+  const queryBuilder = new UnifiedQueryBuilder({
+    getCameraManager: () => cameraManager,
+    getFoldersManager: () => foldersManager,
+    getConfigManager: () => mock<ConfigManager>(),
+  });
   const controllerOptions: TimelineControllerOptions = {
     cameraManagerEpoch: { manager: cameraManager },
-    foldersManager: mock<FoldersManager>(),
+    foldersManager,
+    queryBuilder,
     conditionStateManager: mock<ConditionStateManagerReadonlyInterface>(),
     timelineConfig: createTimelineConfig(options?.panMode ?? 'pan', options?.style),
     mini: options?.mini ?? true,

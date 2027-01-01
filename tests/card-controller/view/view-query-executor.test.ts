@@ -4,7 +4,6 @@ import { QueryType, type EventQuery } from '../../../src/camera-manager/types';
 import { applyViewModifiers } from '../../../src/card-controller/view/modifiers';
 import type { RejectionVerdict } from '../../../src/card-controller/view/types';
 import { ViewQueryExecutor } from '../../../src/card-controller/view/view-query-executor';
-import type { PerformanceConfig } from '../../../src/config/schema/performance';
 import { MEDIA_CHUNK_SIZE_DEFAULT } from '../../../src/const';
 import { QuerySource, type QueryFailure } from '../../../src/query-source';
 import { QueryResults } from '../../../src/view/query-results';
@@ -14,8 +13,6 @@ import {
   type QuerySpan,
 } from '../../../src/view/unified-query';
 import { View } from '../../../src/view/view';
-import { createConfig, createPerformanceConfig } from '../../config/test-utils';
-import { createCardAPI } from '../../test-utils';
 import {
   createEventQuery,
   createQueryFailure,
@@ -428,30 +425,6 @@ describe('ViewQueryExecutor', () => {
       expect(api.getCameraManager().executeMediaQueries).toHaveBeenCalledWith(
         [expect.objectContaining({ limit: MEDIA_CHUNK_SIZE_DEFAULT })],
         { allowCached },
-      );
-    });
-  });
-
-  describe('getQueryChunkSize', () => {
-    it('should use the configured media chunk size', () => {
-      const api = createCardAPI();
-      vi.mocked(api.getConfigManager().getConfig).mockReturnValue({
-        ...createConfig(),
-        performance: createPerformanceConfig({ features: { media_chunk_size: 42 } }),
-      });
-
-      expect(new ViewQueryExecutor(api).getQueryChunkSize()).toBe(42);
-    });
-
-    it('should use the default chunk size without a performance config', () => {
-      const api = createCardAPI();
-      vi.mocked(api.getConfigManager().getConfig).mockReturnValue({
-        ...createConfig(),
-        performance: undefined as unknown as PerformanceConfig,
-      });
-
-      expect(new ViewQueryExecutor(api).getQueryChunkSize()).toBe(
-        MEDIA_CHUNK_SIZE_DEFAULT,
       );
     });
   });

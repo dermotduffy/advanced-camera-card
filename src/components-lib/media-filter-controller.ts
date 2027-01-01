@@ -19,7 +19,6 @@ import {
   type MediaMetadata,
   type ReviewQuery,
 } from '../camera-manager/types';
-import type { FoldersManager } from '../card-controller/folders/manager';
 import type {
   ViewManagerEpoch,
   ViewManagerInterface,
@@ -33,7 +32,7 @@ import { formatISODate } from '../utils/date/iso';
 import { formatMonth } from '../utils/date/localized';
 import type { DateRange, PartialDateRange } from '../utils/date/range';
 import { createLastSpan } from '../view/unified-query';
-import { UnifiedQueryBuilder } from '../view/unified-query-builder';
+import type { UnifiedQueryBuilder } from '../view/unified-query-builder';
 import { UnifiedQueryTransformer } from '../view/unified-query-transformer';
 
 export interface MediaFilterCoreDefaults {
@@ -220,8 +219,7 @@ export class MediaFilterController {
   }
 
   public async valueChangeHandler(
-    cameraManager: CameraManager,
-    foldersManager: FoldersManager,
+    builder: UnifiedQueryBuilder,
     values: {
       camera?: SelectValues;
       mediaTypes?: SelectValues;
@@ -261,7 +259,6 @@ export class MediaFilterController {
     const tags = getArrayValueAsSet(values.tags);
     const severity = getArrayValueAsSet<Severity>(values.severity);
 
-    const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
     const query = builder.buildFilterQuery(
       getArrayValueAsSet(values.camera),
       getArrayValueAsSet<ViewMediaType>(values.mediaTypes),
@@ -269,7 +266,7 @@ export class MediaFilterController {
         ...(when?.start && { start: when.start }),
         ...(when?.end && { end: when.end }),
         ...(this._viewManager && {
-          span: createLastSpan(this._viewManager.getQueryChunkSize()),
+          span: createLastSpan(builder.getDefaultQueryLimit()),
         }),
         ...(favorite !== null && { favorite }),
         ...(reviewed !== null && { reviewed }),
@@ -301,17 +298,13 @@ export class MediaFilterController {
     this._host.requestUpdate();
   }
 
-  public computeInitialDefaultsFromView(
-    cameraManager: CameraManager,
-    foldersManager: FoldersManager,
-  ): void {
+  public computeInitialDefaultsFromView(builder: UnifiedQueryBuilder): void {
     // Clear the defaults computed for the previous view first to ensure they get
     // reset to null even if validation fails below (e.g. no cameras).
     this._defaults = null;
 
     const view = this._viewManager?.getView();
     const query = view?.query;
-    const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
     const allCameraIDs = builder.getAllMediaCapableCameraIDs();
     if (!view || !query?.hasNodes() || !allCameraIDs.size) {
       return;
@@ -412,9 +405,8 @@ export class MediaFilterController {
 
   public computeCameraOptions(
     cameraManager: CameraManager,
-    foldersManager: FoldersManager,
+    builder: UnifiedQueryBuilder,
   ): void {
-    const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
     this._cameraOptions = [...builder.getAllMediaCapableCameraIDs()].map((cameraID) => ({
       value: cameraID,
       label: cameraManager.getCameraMetadata(cameraID)?.title ?? cameraID,

@@ -35,7 +35,7 @@ import {
 } from '../../utils/media-actions.js';
 import { ViewItemClassifier } from '../../view/item-classifier.js';
 import type { ViewFolder, ViewItem } from '../../view/item.js';
-import { UnifiedQueryBuilder } from '../../view/unified-query-builder.js';
+import type { UnifiedQueryBuilder } from '../../view/unified-query-builder.js';
 import { getBooleanQueryFilter } from '../../view/utils/query-filter.js';
 
 import '../media-filter.js';
@@ -71,6 +71,9 @@ export class AdvancedCameraCardGallery extends LitElement {
   public foldersManager?: FoldersManager;
 
   @property({ attribute: false })
+  public queryBuilder?: UnifiedQueryBuilder;
+
+  @property({ attribute: false })
   public viewItemManager?: ViewItemManager;
 
   @property({ attribute: false })
@@ -78,20 +81,8 @@ export class AdvancedCameraCardGallery extends LitElement {
 
   private _controller = new GalleryController(this);
   private _upFolderItem: ViewFolder | null = null;
-  private _builder: UnifiedQueryBuilder | null = null;
 
   protected willUpdate(changedProps: PropertyValues): void {
-    if (
-      (changedProps.has('cameraManagerEpoch') || changedProps.has('foldersManager')) &&
-      this.cameraManagerEpoch &&
-      this.foldersManager
-    ) {
-      this._builder = new UnifiedQueryBuilder(
-        this.cameraManagerEpoch.manager,
-        this.foldersManager,
-      );
-    }
-
     if (changedProps.has('viewManagerEpoch')) {
       const view = this.viewManagerEpoch?.manager.getView();
       this._controller.setItemsFromView(view, this.viewManagerEpoch?.oldView);
@@ -104,11 +95,11 @@ export class AdvancedCameraCardGallery extends LitElement {
   }
 
   private _getFolderNavigationParameters(): FolderNavigationParamaters | null {
-    return this.viewManagerEpoch && this.foldersManager && this._builder
+    return this.viewManagerEpoch && this.foldersManager && this.queryBuilder
       ? {
           viewManagerEpoch: this.viewManagerEpoch,
           foldersManager: this.foldersManager,
-          builder: this._builder,
+          builder: this.queryBuilder,
         }
       : null;
   }
@@ -242,6 +233,7 @@ export class AdvancedCameraCardGallery extends LitElement {
               .hass=${this.hass}
               .cameraManagerEpoch=${this.cameraManagerEpoch}
               .foldersManager=${this.foldersManager}
+              .queryBuilder=${this.queryBuilder}
               .viewManagerEpoch=${this.viewManagerEpoch}
               slot=${filterMode}
             >

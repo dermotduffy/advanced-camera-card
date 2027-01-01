@@ -81,6 +81,7 @@ import type {
 import { setDateTimeLocale } from '../src/utils/date/localized';
 import type { DocumentVisibility } from '../src/utils/document-visibility';
 import type { ViewItemCapabilities } from '../src/view/types';
+import { UnifiedQueryBuilder } from '../src/view/unified-query-builder';
 
 // Stand-in for the entity formatting function attached to `hass`.
 // From: https://github.com/home-assistant/frontend/blob/dev/src/common/entity/compute_state_name.ts
@@ -615,6 +616,7 @@ export const createCardAPI = (): CardController => {
   issueManager.getStateManager.mockReturnValue(mock<IssueStateManager>());
   api.getIssueManager.mockReturnValue(issueManager);
 
+  api.getQueryBuilder.mockReturnValue(new UnifiedQueryBuilder(api));
   api.getQueryStringManager.mockReturnValue(mock<QueryStringManager>());
   api.getStatusBarItemManager.mockReturnValue(mock<StatusBarItemManager>());
   api.getStyleManager.mockReturnValue(mock<StyleManager>());

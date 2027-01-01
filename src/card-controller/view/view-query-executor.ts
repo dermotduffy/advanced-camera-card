@@ -1,4 +1,3 @@
-import { MEDIA_CHUNK_SIZE_DEFAULT } from '../../const';
 import { findBestMediaTimeIndex } from '../../utils/find-best-media-time-index';
 import { QueryResults } from '../../view/query-results';
 import type { QueryExtendDirection } from '../../view/types';
@@ -81,7 +80,7 @@ export class ViewQueryExecutor {
       this._api.getConditionStateManager(),
     );
 
-    const chunkSize = this.getQueryChunkSize();
+    const chunkSize = this._api.getQueryBuilder().getDefaultQueryLimit();
     const chunkOutcome = await runner.fetchChunk(
       view.query,
       results,
@@ -132,12 +131,5 @@ export class ViewQueryExecutor {
     }
 
     return queryResults;
-  }
-
-  public getQueryChunkSize(): number {
-    return (
-      this._api.getConfigManager().getConfig()?.performance?.features
-        ?.media_chunk_size ?? MEDIA_CHUNK_SIZE_DEFAULT
-    );
   }
 }

@@ -46,6 +46,7 @@ import {
   getTimelineQueryRange,
 } from '../../view/timeline-window';
 import type { UnifiedQuery } from '../../view/unified-query';
+import type { UnifiedQueryBuilder } from '../../view/unified-query-builder';
 import { UnifiedQueryTransformer } from '../../view/unified-query-transformer';
 import type { View } from '../../view/view';
 import { setThumbnailDimensionsStyle } from '../thumbnail/dimensions';
@@ -67,6 +68,7 @@ export interface TimelineControllerOptions {
   cameraManagerEpoch?: CameraManagerEpoch;
   conditionStateManager?: ConditionStateManagerReadonlyInterface;
   foldersManager?: FoldersManager;
+  queryBuilder?: UnifiedQueryBuilder;
   viewItemManager?: ViewItemManager;
   timelineConfig?: TimelineCoreComponentConfig;
   mini?: boolean;
@@ -129,6 +131,7 @@ export class TimelineController implements ReactiveController {
 
   private _cameraManagerEpoch: CameraManagerEpoch | null = null;
   private _foldersManager: FoldersManager | null = null;
+  private _queryBuilder: UnifiedQueryBuilder | null = null;
 
   private _viewItemManager: ViewItemManager | null = null;
   private _viewManagerEpoch: ViewManagerEpoch | null = null;
@@ -212,6 +215,7 @@ export class TimelineController implements ReactiveController {
     if (
       this._cameraManagerEpoch?.manager === options.cameraManagerEpoch?.manager &&
       this._foldersManager === (options.foldersManager ?? null) &&
+      this._queryBuilder === (options.queryBuilder ?? null) &&
       isEqual(this._timelineConfig, options.timelineConfig ?? null) &&
       newShape &&
       this._source?.extendShape(newShape)
@@ -229,12 +233,14 @@ export class TimelineController implements ReactiveController {
         newShape &&
         options.cameraManagerEpoch &&
         options.foldersManager &&
+        options.queryBuilder &&
         options.conditionStateManager &&
         options.timelineConfig
       ) {
         this._source = new TimelineDataSource(
           options.cameraManagerEpoch.manager,
           options.foldersManager,
+          options.queryBuilder,
           options.conditionStateManager,
           newShape,
           options.timelineConfig.show_recordings,
@@ -259,6 +265,7 @@ export class TimelineController implements ReactiveController {
     this._thumbnailConfig = options?.thumbnailConfig ?? null;
     this._cameraManagerEpoch = options?.cameraManagerEpoch ?? null;
     this._foldersManager = options?.foldersManager ?? null;
+    this._queryBuilder = options?.queryBuilder ?? null;
     this._viewItemManager = options?.viewItemManager ?? null;
     this._timelineConfig = options?.timelineConfig ?? null;
     this._mini = options?.mini ?? false;

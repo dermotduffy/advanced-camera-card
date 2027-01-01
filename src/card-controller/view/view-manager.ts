@@ -77,10 +77,6 @@ export class ViewManager implements ViewManagerInterface {
     }
   }
 
-  public getQueryChunkSize(): number {
-    return this._viewQueryExecutor.getQueryChunkSize();
-  }
-
   // Whether a default view will be built at all. A view-creation request made
   // while this is false is silently ignored.
   public canSetViewDefault(): boolean {
@@ -308,7 +304,7 @@ export class ViewManager implements ViewManagerInterface {
       ...options?.queryExecutorOptions,
       ...this._viewTransitionPolicy.prepareQuery(this._view, initialView, {
         queryType,
-        queryChunkSize: this.getQueryChunkSize(),
+        queryChunkSize: this._api.getQueryBuilder().getDefaultQueryLimit(),
         folder: options?.folder,
       }),
     };
@@ -580,7 +576,8 @@ export class ViewManager implements ViewManagerInterface {
     // Retain the media the user has loaded, and the folder they are in.
     const query = this._viewTransitionPolicy.getDefaultQuery(
       view,
-      view.query?.getSpan() ?? createLastSpan(this.getQueryChunkSize()),
+      view.query?.getSpan() ??
+        createLastSpan(this._api.getQueryBuilder().getDefaultQueryLimit()),
       view.query?.getFolderQueries()[0]?.folder.id,
     );
 

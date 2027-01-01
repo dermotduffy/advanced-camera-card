@@ -29,6 +29,7 @@ import type { DeviceRegistryManager } from '../ha/registry/device/index.js';
 import type { HomeAssistant } from '../ha/types.js';
 import viewsStyle from '../scss/views.scss?inline';
 import { contentsChanged } from '../utils/basic.js';
+import type { UnifiedQueryBuilder } from '../view/unified-query-builder.js';
 
 import './surround.js';
 // As a special case: The diagnostics view is not dynamically loaded in case
@@ -54,6 +55,9 @@ export class AdvancedCameraCardViews extends LitElement {
 
   @property({ attribute: false })
   public foldersManager?: FoldersManager;
+
+  @property({ attribute: false })
+  public queryBuilder?: UnifiedQueryBuilder;
 
   @property({ attribute: false })
   public viewItemManager?: ViewItemManager;
@@ -182,6 +186,7 @@ export class AdvancedCameraCardViews extends LitElement {
       .timelineConfig=${!this.hide ? miniTimelineConfig : undefined}
       .cameraManagerEpoch=${this.cameraManagerEpoch}
       .foldersManager=${this.foldersManager}
+      .queryBuilder=${this.queryBuilder}
       .conditionStateManager=${this.conditionStateManager}
       .viewItemManager=${this.viewItemManager}
       .cardWideConfig=${this.cardWideConfig}
@@ -204,6 +209,7 @@ export class AdvancedCameraCardViews extends LitElement {
             .galleryConfig=${this.config.media_gallery}
             .cameraManagerEpoch=${this.cameraManagerEpoch}
             .foldersManager=${this.foldersManager}
+            .queryBuilder=${this.queryBuilder}
             .viewItemManager=${this.viewItemManager}
             .cardWideConfig=${this.cardWideConfig}
           >
@@ -231,6 +237,7 @@ export class AdvancedCameraCardViews extends LitElement {
             .cameraManagerEpoch=${this.cameraManagerEpoch}
             .conditionStateManager=${this.conditionStateManager}
             .foldersManager=${this.foldersManager}
+            .queryBuilder=${this.queryBuilder}
             .viewItemManager=${this.viewItemManager}
             .cardWideConfig=${this.cardWideConfig}
           >

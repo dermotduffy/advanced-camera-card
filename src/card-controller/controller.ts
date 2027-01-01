@@ -8,6 +8,7 @@ import { EntityRegistryManagerLive } from '../ha/registry/entity';
 import { EntityCache, type EntityRegistryManager } from '../ha/registry/entity/types';
 import type { LovelaceCardEditor } from '../ha/types';
 import { getDiagnostics, type Diagnostics } from '../utils/diagnostics';
+import { UnifiedQueryBuilder } from '../view/unified-query-builder';
 import { ActionsManager } from './actions/actions-manager';
 import { AutomationsManager } from './automations-manager';
 import { CallManager } from './call/manager';
@@ -67,6 +68,7 @@ import type {
   CardNotificationAPI,
   CardPIPAPI,
   CardPreservedFrameAPI,
+  CardQueryBuilderAPI,
   CardQueryStringAPI,
   CardStyleAPI,
   CardViewAPI,
@@ -99,6 +101,7 @@ export class CardController
     CardMicrophoneAPI,
     CardNotificationAPI,
     CardPreservedFrameAPI,
+    CardQueryBuilderAPI,
     CardQueryStringAPI,
     CardStyleAPI,
     CardCameraTriggersAPI,
@@ -138,6 +141,7 @@ export class CardController
   private _pipManager = new PIPManager(this);
   private _preservedFrameManager = new PreservedFrameManager(this);
   private _issueManager: IssueManager;
+  private _queryBuilder = new UnifiedQueryBuilder(this);
   private _queryStringManager = new QueryStringManager(this);
   private _statusBarItemManager = new StatusBarItemManager(this);
   private _styleManager = new StyleManager(this);
@@ -309,6 +313,10 @@ export class CardController
 
   public getIssueManager(): IssueManager {
     return this._issueManager;
+  }
+
+  public getQueryBuilder(): UnifiedQueryBuilder {
+    return this._queryBuilder;
   }
 
   public getQueryStringManager(): QueryStringManager {

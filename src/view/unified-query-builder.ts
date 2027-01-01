@@ -8,8 +8,10 @@ import {
 } from '../camera-manager/types';
 import type { FoldersManager } from '../card-controller/folders/manager';
 import type { FolderQuery } from '../card-controller/folders/types';
+import type { CardQueryBuilderAPI } from '../card-controller/types';
 import type { CameraMediaType } from '../config/schema/cameras';
 import type { FolderConfig } from '../config/schema/folders';
+import { MEDIA_CHUNK_SIZE_DEFAULT } from '../const';
 import {
   QuerySource,
   type QueryFilters,
@@ -50,12 +52,28 @@ export const MediaTypeSpec = {
  * Related: UnifiedQueryRunner routes them to managers.
  */
 export class UnifiedQueryBuilder {
-  private _cameraManager: CameraManager;
-  private _foldersManager: FoldersManager;
+  private _api: CardQueryBuilderAPI;
 
-  constructor(cameraManager: CameraManager, foldersManager: FoldersManager) {
-    this._cameraManager = cameraManager;
-    this._foldersManager = foldersManager;
+  constructor(api: CardQueryBuilderAPI) {
+    this._api = api;
+  }
+
+  private get _cameraManager(): CameraManager {
+    return this._api.getCameraManager();
+  }
+
+  private get _foldersManager(): FoldersManager {
+    return this._api.getFoldersManager();
+  }
+
+  /**
+   * The default number of results to request in a query chunk.
+   */
+  public getDefaultQueryLimit(): number {
+    return (
+      this._api.getConfigManager().getConfig()?.performance?.features
+        ?.media_chunk_size ?? MEDIA_CHUNK_SIZE_DEFAULT
+    );
   }
 
   // =========================================================================

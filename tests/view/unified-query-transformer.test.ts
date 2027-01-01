@@ -3,6 +3,7 @@ import { mock } from 'vitest-mock-extended';
 
 import type { CameraManager } from '../../src/camera-manager/manager';
 import type { CameraManagerStore } from '../../src/camera-manager/store';
+import type { ConfigManager } from '../../src/card-controller/config/config-manager';
 import type { FoldersManager } from '../../src/card-controller/folders/manager';
 import { QuerySource } from '../../src/query-source';
 import { createLastSpan, UnifiedQuery } from '../../src/view/unified-query';
@@ -27,11 +28,22 @@ const createMocks = () => {
   return { cameraManager, foldersManager, store };
 };
 
+const createBuilder = (
+  cameraManager: CameraManager,
+  foldersManager: FoldersManager,
+  configManager?: ConfigManager,
+): UnifiedQueryBuilder =>
+  new UnifiedQueryBuilder({
+    getCameraManager: () => cameraManager,
+    getFoldersManager: () => foldersManager,
+    getConfigManager: () => configManager ?? mock<ConfigManager>(),
+  });
+
 describe('UnifiedQueryTransformer', () => {
   describe('stripTimeRangeAndSpan', () => {
     it('should remove the time range from camera queries and the span from the query', () => {
       const { cameraManager, foldersManager } = createMocks();
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildClipsQuery(new Set(['camera.office']), {
         start: new Date('2024-01-01'),
         end: new Date('2024-01-02'),
@@ -74,7 +86,7 @@ describe('UnifiedQueryTransformer', () => {
   describe('rebuildQuery', () => {
     it('should apply a time range to camera queries and keep the span', () => {
       const { cameraManager, foldersManager } = createMocks();
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildClipsQuery(new Set(['camera.office']), {
         span: createLastSpan(100),
       });
@@ -111,7 +123,7 @@ describe('UnifiedQueryTransformer', () => {
   describe('convertToClips', () => {
     it('should convert event query to clips', () => {
       const { cameraManager, foldersManager } = createMocks();
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildSnapshotsQuery(new Set(['camera.office']));
       assert(query);
 
@@ -125,7 +137,7 @@ describe('UnifiedQueryTransformer', () => {
 
     it('should not affect recording queries', () => {
       const { cameraManager, foldersManager } = createMocks();
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildRecordingsQuery(new Set(['camera.office']));
       assert(query);
 

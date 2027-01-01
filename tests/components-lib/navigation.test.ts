@@ -1,7 +1,6 @@
 import { assert, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
-import type { CameraManager } from '../../src/camera-manager/manager';
 import { QueryType, type EventQuery } from '../../src/camera-manager/types';
 import type { FoldersManager } from '../../src/card-controller/folders/manager';
 import type {
@@ -60,10 +59,12 @@ const createHarness = (options?: {
   foldersManager.getUpQuery.mockReturnValue(options?.upQuery ?? null);
   foldersManager.getDownQuery.mockReturnValue(options?.downQuery ?? null);
 
+  vi.mocked(api.getFoldersManager).mockReturnValue(foldersManager);
+
   const navigationParameters: FolderNavigationParamaters = {
     viewManagerEpoch: { manager: api.getViewManager() },
     foldersManager,
-    builder: new UnifiedQueryBuilder(mock<CameraManager>(), foldersManager),
+    builder: new UnifiedQueryBuilder(api),
   };
 
   return { api, foldersManager, navigationParameters };
@@ -212,7 +213,7 @@ describe('navigateDownIntoFolder', () => {
         path: [{ folder: item }, {}],
       },
     });
-    vi.mocked(api.getViewManager().getQueryChunkSize).mockReturnValue(50);
+    vi.spyOn(navigationParameters.builder, 'getDefaultQueryLimit').mockReturnValue(50);
 
     navigateDownIntoFolder(item, navigationParameters);
 

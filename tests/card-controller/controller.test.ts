@@ -42,6 +42,7 @@ import { AdvancedCameraCardEditor } from '../../src/editor';
 import { DeviceRegistryManager } from '../../src/ha/registry/device';
 import { EntityRegistryManagerLive } from '../../src/ha/registry/entity';
 import { getDiagnostics } from '../../src/utils/diagnostics';
+import { UnifiedQueryBuilder } from '../../src/view/unified-query-builder';
 import { createHASS } from '../test-utils';
 import { createSubscriptionHealth } from './test-utils';
 
@@ -308,6 +309,12 @@ describe('CardController', () => {
       expect(createController().getMicrophoneManager()).toBe(
         vi.mocked(MicrophoneManager).mock.instances[0],
       );
+    });
+
+    it('should return the query builder', () => {
+      const controller = createController();
+      expect(controller.getQueryBuilder()).toBeInstanceOf(UnifiedQueryBuilder);
+      expect(controller.getQueryBuilder()).toBe(controller.getQueryBuilder());
     });
 
     it('should return getQueryStringManager', () => {

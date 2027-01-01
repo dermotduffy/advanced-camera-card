@@ -25,7 +25,7 @@ import type {
 import { ViewItemClassifier } from '../../view/item-classifier';
 import { QueryResults } from '../../view/query-results';
 import type { UnifiedQuery } from '../../view/unified-query';
-import { UnifiedQueryBuilder } from '../../view/unified-query-builder';
+import type { UnifiedQueryBuilder } from '../../view/unified-query-builder';
 import { UnifiedQueryRunner } from '../../view/unified-query-runner';
 import { UnifiedQueryTransformer } from '../../view/unified-query-transformer';
 
@@ -109,12 +109,13 @@ export class TimelineDataSource {
   constructor(
     cameraManager: CameraManager,
     foldersManager: FoldersManager,
+    queryBuilder: UnifiedQueryBuilder,
     conditionStateManager: ConditionStateManagerReadonlyInterface,
     shape: UnifiedQuery,
     showRecordings: boolean,
   ) {
     this._cameraManager = cameraManager;
-    this._builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+    this._builder = queryBuilder;
     this._runner = new UnifiedQueryRunner(
       cameraManager,
       foldersManager,

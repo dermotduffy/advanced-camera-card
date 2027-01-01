@@ -4,6 +4,7 @@ import type { Automation } from '../config/schema/automations';
 import type { DeviceRegistryManager } from '../ha/registry/device';
 import type { EntityRegistryManager } from '../ha/registry/entity/types';
 import type { EffectsManagerInterface } from '../types';
+import type { UnifiedQueryBuilder } from '../view/unified-query-builder';
 import type { ActionsManager } from './actions/actions-manager';
 import type { AutomationsManager } from './automations-manager';
 import type { CallManager } from './call/manager';
@@ -336,6 +337,12 @@ export interface CardStatusBarAPI {
   getCardElementManager(): CardElementManager;
 }
 
+export interface CardQueryBuilderAPI {
+  getCameraManager(): CameraManager;
+  getConfigManager(): ConfigManager;
+  getFoldersManager(): FoldersManager;
+}
+
 export interface CardStyleAPI {
   getCardElementManager(): CardElementManager;
   getConfigManager(): ConfigManager;
@@ -370,6 +377,7 @@ export interface CardViewAPI {
   getMediaLoadedInfoManager(): MediaLoadedInfoManager;
   getNotificationManager(): NotificationManager;
   getIssueManager(): IssueManager;
+  getQueryBuilder(): UnifiedQueryBuilder;
   getQueryStringManager(): QueryStringManager;
   getStyleManager(): StyleManager;
   getCameraTriggersManager(): CameraTriggersManager;
