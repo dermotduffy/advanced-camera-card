@@ -19,6 +19,7 @@ import {
   type RecordingQuery,
   type ReviewQuery,
 } from '../../src/camera-manager/types';
+import type { ConfigManager } from '../../src/card-controller/config/config-manager';
 import type { FoldersManager } from '../../src/card-controller/folders/manager';
 import type { ViewManager } from '../../src/card-controller/view/view-manager';
 import {
@@ -32,6 +33,7 @@ import {
 import { QuerySource } from '../../src/query-source';
 import type { Severity } from '../../src/severity';
 import { createLastSpan, UnifiedQuery } from '../../src/view/unified-query';
+import { UnifiedQueryBuilder } from '../../src/view/unified-query-builder';
 import { createCameraManager, createStore } from '../camera-manager/test-utils';
 import { createCameraConfig } from '../config/test-utils';
 import { createLitElement, stubDateTimeLocale } from '../test-utils';
@@ -54,6 +56,16 @@ const createCameraStore = (options?: { capabilities: Capabilities }) => {
     },
   ]);
 };
+
+const createQueryBuilder = (
+  cameraManager: ReturnType<typeof createCameraManager>,
+  foldersManager: FoldersManager,
+): UnifiedQueryBuilder =>
+  new UnifiedQueryBuilder({
+    getCameraManager: () => cameraManager,
+    getFoldersManager: () => foldersManager,
+    getConfigManager: () => mock<ConfigManager>(),
+  });
 
 const getQuery = (viewManager: MockProxy<ViewManager>, n = 0): UnifiedQuery | null =>
   viewManager.setViewByParametersWithExistingQuery.mock.calls[n]?.[0]?.params?.query ??
@@ -412,7 +424,10 @@ describe('MediaFilterController', () => {
         vi.mocked(cameraManager.getStore).mockReturnValue(createCameraStore());
 
         const controller = new MediaFilterController(createLitElement());
-        controller.computeCameraOptions(cameraManager, mock<FoldersManager>());
+        controller.computeCameraOptions(
+          cameraManager,
+          createQueryBuilder(cameraManager, mock<FoldersManager>()),
+        );
         expect(controller.getCameraOptions()).toEqual([
           { label: 'Kitchen Camera', value: 'camera.kitchen' },
         ]);
@@ -435,7 +450,10 @@ describe('MediaFilterController', () => {
         );
 
         const controller = new MediaFilterController(createLitElement());
-        controller.computeCameraOptions(cameraManager, mock<FoldersManager>());
+        controller.computeCameraOptions(
+          cameraManager,
+          createQueryBuilder(cameraManager, mock<FoldersManager>()),
+        );
         expect(controller.getCameraOptions()).toEqual([]);
       });
 
@@ -445,7 +463,10 @@ describe('MediaFilterController', () => {
         vi.mocked(cameraManager.getStore).mockReturnValue(createCameraStore());
 
         const controller = new MediaFilterController(createLitElement());
-        controller.computeCameraOptions(cameraManager, mock<FoldersManager>());
+        controller.computeCameraOptions(
+          cameraManager,
+          createQueryBuilder(cameraManager, mock<FoldersManager>()),
+        );
         expect(controller.getCameraOptions()).toEqual([
           { label: 'camera.kitchen', value: 'camera.kitchen' },
         ]);
@@ -546,8 +567,7 @@ describe('MediaFilterController', () => {
       controller.setViewManager(viewManager);
 
       await controller.valueChangeHandler(
-        createCameraManager(),
-        mock<FoldersManager>(),
+        createQueryBuilder(createCameraManager(), mock<FoldersManager>()),
         { when: {} },
       );
 
@@ -561,17 +581,18 @@ describe('MediaFilterController', () => {
           const host = createLitElement();
           const viewManager = mock<ViewManager>();
           viewManager.getView.mockReturnValue(createView());
-          viewManager.getQueryChunkSize.mockReturnValue(11);
 
           const controller = new MediaFilterController(host);
           controller.setViewManager(viewManager);
 
           const cameraManager = createCameraManager(createCameraStore());
+          const builder = createQueryBuilder(cameraManager, mock<FoldersManager>());
+          vi.spyOn(builder, 'getDefaultQueryLimit').mockReturnValue(11);
 
           const from = new Date('2024-02-06T21:59');
           const to = new Date('2024-02-06T22:00');
 
-          await controller.valueChangeHandler(cameraManager, mock<FoldersManager>(), {
+          await controller.valueChangeHandler(builder, {
             camera: ['camera.kitchen'],
             mediaTypes: [mediaType],
             when: { to, from },
@@ -613,15 +634,17 @@ describe('MediaFilterController', () => {
       const cameraManager = createCameraManager(createCameraStore());
       const viewManager = mock<ViewManager>();
       viewManager.getView.mockReturnValue(createView());
-      viewManager.getQueryChunkSize.mockReturnValue(11);
 
       const controller = new MediaFilterController(host);
       controller.setViewManager(viewManager);
 
+      const builder = createQueryBuilder(cameraManager, mock<FoldersManager>());
+      vi.spyOn(builder, 'getDefaultQueryLimit').mockReturnValue(11);
+
       const from = new Date('2024-02-06T21:59');
       const to = new Date('2024-02-06T22:00');
 
-      await controller.valueChangeHandler(cameraManager, mock<FoldersManager>(), {
+      await controller.valueChangeHandler(builder, {
         mediaTypes: [MediaFilterMediaType.Recordings],
         when: { to, from },
         favorite: MediaFilterCoreFavoriteSelection.Favorite,
@@ -656,11 +679,14 @@ describe('MediaFilterController', () => {
       const controller = new MediaFilterController(host);
       controller.setViewManager(viewManager);
 
-      await controller.valueChangeHandler(cameraManager, mock<FoldersManager>(), {
-        mediaTypes: [MediaFilterMediaType.Reviews],
-        when: {},
-        reviewed: MediaFilterCoreReviewedSelection.NotReviewed,
-      });
+      await controller.valueChangeHandler(
+        createQueryBuilder(cameraManager, mock<FoldersManager>()),
+        {
+          mediaTypes: [MediaFilterMediaType.Reviews],
+          when: {},
+          reviewed: MediaFilterCoreReviewedSelection.NotReviewed,
+        },
+      );
 
       expect(viewManager.setViewByParametersWithExistingQuery).toHaveBeenCalled();
 
@@ -681,11 +707,14 @@ describe('MediaFilterController', () => {
       const controller = new MediaFilterController(host);
       controller.setViewManager(viewManager);
 
-      await controller.valueChangeHandler(cameraManager, mock<FoldersManager>(), {
-        mediaTypes: [MediaFilterMediaType.Reviews],
-        when: {},
-        severity: ['high'],
-      });
+      await controller.valueChangeHandler(
+        createQueryBuilder(cameraManager, mock<FoldersManager>()),
+        {
+          mediaTypes: [MediaFilterMediaType.Reviews],
+          when: {},
+          severity: ['high'],
+        },
+      );
 
       expect(viewManager.setViewByParametersWithExistingQuery).toHaveBeenCalled();
 
@@ -706,10 +735,13 @@ describe('MediaFilterController', () => {
       const controller = new MediaFilterController(host);
       controller.setViewManager(viewManager);
 
-      await controller.valueChangeHandler(cameraManager, mock<FoldersManager>(), {
-        mediaTypes: [MediaFilterMediaType.Clips, MediaFilterMediaType.Recordings],
-        when: {},
-      });
+      await controller.valueChangeHandler(
+        createQueryBuilder(cameraManager, mock<FoldersManager>()),
+        {
+          mediaTypes: [MediaFilterMediaType.Clips, MediaFilterMediaType.Recordings],
+          when: {},
+        },
+      );
 
       expect(viewManager.setViewByParametersWithExistingQuery).toHaveBeenCalled();
 
@@ -726,11 +758,14 @@ describe('MediaFilterController', () => {
       const controller = new MediaFilterController(createLitElement());
       controller.setViewManager(viewManager);
 
-      await controller.valueChangeHandler(cameraManager, mock<FoldersManager>(), {
-        mediaTypes: [MediaFilterMediaType.Clips],
-        when: {},
-        favorite: MediaFilterCoreFavoriteSelection.Favorite,
-      });
+      await controller.valueChangeHandler(
+        createQueryBuilder(cameraManager, mock<FoldersManager>()),
+        {
+          mediaTypes: [MediaFilterMediaType.Clips],
+          when: {},
+          favorite: MediaFilterCoreFavoriteSelection.Favorite,
+        },
+      );
 
       expect(viewManager.setViewByParametersWithExistingQuery).toHaveBeenCalledWith({
         params: expect.objectContaining({
@@ -755,10 +790,13 @@ describe('MediaFilterController', () => {
       const controller = new MediaFilterController(createLitElement());
       controller.setViewManager(viewManager);
 
-      await controller.valueChangeHandler(cameraManager, mock<FoldersManager>(), {
-        mediaTypes: [MediaFilterMediaType.Recordings],
-        when: {},
-      });
+      await controller.valueChangeHandler(
+        createQueryBuilder(cameraManager, mock<FoldersManager>()),
+        {
+          mediaTypes: [MediaFilterMediaType.Recordings],
+          when: {},
+        },
+      );
 
       expect(viewManager.setViewByParametersWithExistingQuery).toHaveBeenCalledWith({
         params: expect.objectContaining({
@@ -782,10 +820,13 @@ describe('MediaFilterController', () => {
       const controller = new MediaFilterController(createLitElement());
       controller.setViewManager(viewManager);
 
-      await controller.valueChangeHandler(cameraManager, mock<FoldersManager>(), {
-        mediaTypes: [],
-        when: {},
-      });
+      await controller.valueChangeHandler(
+        createQueryBuilder(cameraManager, mock<FoldersManager>()),
+        {
+          mediaTypes: [],
+          when: {},
+        },
+      );
 
       expect(viewManager.setViewByParametersWithExistingQuery).toHaveBeenCalled();
 
@@ -808,11 +849,14 @@ describe('MediaFilterController', () => {
       const controller = new MediaFilterController(createLitElement());
       controller.setViewManager(viewManager);
 
-      await controller.valueChangeHandler(cameraManager, mock<FoldersManager>(), {
-        camera: ['camera.kitchen', 'camera.living_room'],
-        mediaTypes: [MediaFilterMediaType.Clips],
-        when: {},
-      });
+      await controller.valueChangeHandler(
+        createQueryBuilder(cameraManager, mock<FoldersManager>()),
+        {
+          camera: ['camera.kitchen', 'camera.living_room'],
+          mediaTypes: [MediaFilterMediaType.Clips],
+          when: {},
+        },
+      );
 
       expect(viewManager.setViewByParametersWithExistingQuery).toHaveBeenCalledWith({
         params: {
@@ -847,7 +891,9 @@ describe('MediaFilterController', () => {
       const controller = new MediaFilterController(createLitElement());
       controller.setViewManager(viewManager);
 
-      controller.computeInitialDefaultsFromView(cameraManager, foldersManager);
+      controller.computeInitialDefaultsFromView(
+        createQueryBuilder(cameraManager, foldersManager),
+      );
 
       expect(controller.getDefaults()?.cameraIDs).toBeUndefined();
     });
@@ -894,10 +940,13 @@ describe('MediaFilterController', () => {
         const controller = new MediaFilterController(createLitElement());
         controller.setViewManager(viewManager);
 
-        await controller.valueChangeHandler(cameraManager, mock<FoldersManager>(), {
-          mediaTypes: [MediaFilterMediaType.Recordings],
-          when: { selected: value },
-        });
+        await controller.valueChangeHandler(
+          createQueryBuilder(cameraManager, mock<FoldersManager>()),
+          {
+            mediaTypes: [MediaFilterMediaType.Recordings],
+            when: { selected: value },
+          },
+        );
 
         const nodes = getQueryNodes(viewManager);
         expect(nodes?.[0]).toMatchObject({
@@ -916,10 +965,13 @@ describe('MediaFilterController', () => {
         const controller = new MediaFilterController(createLitElement());
         controller.setViewManager(viewManager);
 
-        await controller.valueChangeHandler(cameraManager, mock<FoldersManager>(), {
-          mediaTypes: [MediaFilterMediaType.Recordings],
-          when: { selected: MediaFilterCoreWhen.Custom },
-        });
+        await controller.valueChangeHandler(
+          createQueryBuilder(cameraManager, mock<FoldersManager>()),
+          {
+            mediaTypes: [MediaFilterMediaType.Recordings],
+            when: { selected: MediaFilterCoreWhen.Custom },
+          },
+        );
 
         const nodes = getQueryNodes(viewManager);
         expect(nodes?.[0]).toMatchObject({
@@ -941,7 +993,9 @@ describe('MediaFilterController', () => {
       const controller = new MediaFilterController(createLitElement());
       controller.setViewManager(viewManager);
 
-      controller.computeInitialDefaultsFromView(cameraManager, mock<FoldersManager>());
+      controller.computeInitialDefaultsFromView(
+        createQueryBuilder(cameraManager, mock<FoldersManager>()),
+      );
 
       expect(controller.getDefaults()).toBeNull();
     });
@@ -958,11 +1012,15 @@ describe('MediaFilterController', () => {
       );
       const controller = new MediaFilterController(createLitElement());
       controller.setViewManager(viewManager);
-      controller.computeInitialDefaultsFromView(cameraManager, mock<FoldersManager>());
+      controller.computeInitialDefaultsFromView(
+        createQueryBuilder(cameraManager, mock<FoldersManager>()),
+      );
       expect(controller.getDefaults()).not.toBeNull();
 
       viewManager.getView.mockReturnValue(createView());
-      controller.computeInitialDefaultsFromView(cameraManager, mock<FoldersManager>());
+      controller.computeInitialDefaultsFromView(
+        createQueryBuilder(cameraManager, mock<FoldersManager>()),
+      );
 
       expect(controller.getDefaults()).toBeNull();
     });
@@ -975,7 +1033,9 @@ describe('MediaFilterController', () => {
       const controller = new MediaFilterController(createLitElement());
       controller.setViewManager(viewManager);
 
-      controller.computeInitialDefaultsFromView(cameraManager, mock<FoldersManager>());
+      controller.computeInitialDefaultsFromView(
+        createQueryBuilder(cameraManager, mock<FoldersManager>()),
+      );
 
       expect(controller.getDefaults()).toBeNull();
     });
@@ -988,8 +1048,7 @@ describe('MediaFilterController', () => {
       controller.setViewManager(viewManager);
 
       controller.computeInitialDefaultsFromView(
-        createCameraManager(),
-        mock<FoldersManager>(),
+        createQueryBuilder(createCameraManager(), mock<FoldersManager>()),
       );
 
       expect(controller.getDefaults()).toBeNull();
@@ -1012,8 +1071,7 @@ describe('MediaFilterController', () => {
           controller.setViewManager(viewManager);
 
           controller.computeInitialDefaultsFromView(
-            cameraManager,
-            mock<FoldersManager>(),
+            createQueryBuilder(cameraManager, mock<FoldersManager>()),
           );
 
           expect(controller.getDefaults()).toEqual(expected);

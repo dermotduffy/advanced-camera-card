@@ -21,6 +21,7 @@ import type { HomeAssistant } from '../ha/types.js';
 import basicBlockStyle from '../scss/basic-block.scss?inline';
 import { contentsChanged } from '../utils/basic.js';
 import { fireAdvancedCameraCardEvent } from '../utils/fire-advanced-camera-card-event.js';
+import type { UnifiedQueryBuilder } from '../view/unified-query-builder.js';
 
 import './surround-basic.js';
 import './thumbnail-carousel';
@@ -44,6 +45,9 @@ export class AdvancedCameraCardSurround extends LitElement {
 
   @property({ attribute: false })
   public foldersManager?: FoldersManager;
+
+  @property({ attribute: false })
+  public queryBuilder?: UnifiedQueryBuilder;
 
   @property({ attribute: false })
   public conditionStateManager?: ConditionStateManagerReadonlyInterface;
@@ -120,6 +124,7 @@ export class AdvancedCameraCardSurround extends LitElement {
             .fadeThumbnails=${view.isViewerView()}
             .viewManagerEpoch=${this.viewManagerEpoch}
             .foldersManager=${this.foldersManager}
+            .queryBuilder=${this.queryBuilder}
             .selected=${view.queryResults?.getSelectedIndex() ?? undefined}
             .cardWideConfig=${this.cardWideConfig}
             .locked=${this.locked}
@@ -141,6 +146,7 @@ export class AdvancedCameraCardSurround extends LitElement {
             .thumbnailConfig=${this.thumbnailConfig}
             .cameraManagerEpoch=${this.cameraManagerEpoch}
             .foldersManager=${this.foldersManager}
+            .queryBuilder=${this.queryBuilder}
             .conditionStateManager=${this.conditionStateManager}
             .viewItemManager=${this.viewItemManager}
             .cardWideConfig=${this.cardWideConfig}

@@ -13,7 +13,6 @@ import {
   type QuerySpan,
   type UnifiedQuery,
 } from '../../view/unified-query';
-import { UnifiedQueryBuilder } from '../../view/unified-query-builder';
 import type { View } from '../../view/view';
 import { doesViewRequireCamera, isViewSupported } from '../../view/view-support';
 import type { CardViewAPI } from '../types';
@@ -299,10 +298,8 @@ export class ViewTransitionPolicy {
     span: QuerySpan,
     folderID?: string,
   ): UnifiedQuery | null {
-    const cameraManager = this._api.getCameraManager();
     const foldersManager = this._api.getFoldersManager();
-
-    const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+    const builder = this._api.getQueryBuilder();
     const cameraID = view.isGrid() ? undefined : view.camera ?? undefined;
     const buildDefaultQuery = (): UnifiedQuery | null =>
       cameraID

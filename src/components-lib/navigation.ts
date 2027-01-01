@@ -46,7 +46,7 @@ const setFolderView = (
       params: {
         query: options.builder.buildFolderQuery(
           folderQuery,
-          createLastSpan(manager.getQueryChunkSize()),
+          createLastSpan(options.builder.getDefaultQueryLimit()),
         ),
       },
     })

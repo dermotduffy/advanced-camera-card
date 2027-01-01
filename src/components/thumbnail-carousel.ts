@@ -38,7 +38,7 @@ import { fireAdvancedCameraCardEvent } from '../utils/fire-advanced-camera-card-
 import { showMediaInfoNotification } from '../utils/media-actions.js';
 import { ViewItemClassifier } from '../view/item-classifier.js';
 import type { ViewItem, ViewMedia } from '../view/item.js';
-import { UnifiedQueryBuilder } from '../view/unified-query-builder.js';
+import type { UnifiedQueryBuilder } from '../view/unified-query-builder.js';
 import { getBooleanQueryFilter } from '../view/utils/query-filter.js';
 
 import './carousel.js';
@@ -63,6 +63,9 @@ export class AdvancedCameraCardThumbnailCarousel extends LitElement {
   public foldersManager?: FoldersManager;
 
   @property({ attribute: false })
+  public queryBuilder?: UnifiedQueryBuilder;
+
+  @property({ attribute: false })
   public viewItemManager?: ViewItemManager;
 
   @property({ attribute: false })
@@ -78,30 +81,18 @@ export class AdvancedCameraCardThumbnailCarousel extends LitElement {
   public locked?: boolean;
 
   private _thumbnails: TemplateResult[] = [];
-  private _builder: UnifiedQueryBuilder | null = null;
 
   private _getFolderNavOptions(): FolderNavigationParamaters | undefined {
-    return this.viewManagerEpoch && this.foldersManager && this._builder
+    return this.viewManagerEpoch && this.foldersManager && this.queryBuilder
       ? {
           viewManagerEpoch: this.viewManagerEpoch,
           foldersManager: this.foldersManager,
-          builder: this._builder,
+          builder: this.queryBuilder,
         }
       : undefined;
   }
 
   protected willUpdate(changedProps: PropertyValues): void {
-    if (
-      (changedProps.has('cameraManagerEpoch') || changedProps.has('foldersManager')) &&
-      this.cameraManagerEpoch &&
-      this.foldersManager
-    ) {
-      this._builder = new UnifiedQueryBuilder(
-        this.cameraManagerEpoch.manager,
-        this.foldersManager,
-      );
-    }
-
     if (changedProps.has('config')) {
       setThumbnailDimensionsStyle(this, this.config ?? null);
       const direction = this._getDirection();

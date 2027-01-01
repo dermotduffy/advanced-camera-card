@@ -4,12 +4,15 @@ import { mock } from 'vitest-mock-extended';
 import type { CameraManager } from '../../src/camera-manager/manager';
 import type { CameraManagerStore } from '../../src/camera-manager/store';
 import { QueryType } from '../../src/camera-manager/types';
+import type { ConfigManager } from '../../src/card-controller/config/config-manager';
 import type { FoldersManager } from '../../src/card-controller/folders/manager';
 import type {
   FolderPathLevel,
   FolderQuery,
 } from '../../src/card-controller/folders/types';
 import type { FolderConfig } from '../../src/config/schema/folders';
+import type { PerformanceConfig } from '../../src/config/schema/performance';
+import { MEDIA_CHUNK_SIZE_DEFAULT } from '../../src/const';
 import { QuerySource } from '../../src/query-source';
 import { createLastSpan } from '../../src/view/unified-query';
 import {
@@ -17,7 +20,11 @@ import {
   UnifiedQueryBuilder,
 } from '../../src/view/unified-query-builder';
 import { createCapabilities } from '../camera-manager/test-utils';
-import { createCameraConfig } from '../config/test-utils';
+import {
+  createCameraConfig,
+  createConfig,
+  createPerformanceConfig,
+} from '../config/test-utils';
 import { createFolder } from '../test-utils';
 import { isRecordingQuery, isReviewQuery } from './test-utils';
 
@@ -61,6 +68,17 @@ const createMocks = () => {
   return { cameraManager, foldersManager, store };
 };
 
+const createBuilder = (
+  cameraManager: CameraManager,
+  foldersManager: FoldersManager,
+  configManager?: ConfigManager,
+): UnifiedQueryBuilder =>
+  new UnifiedQueryBuilder({
+    getCameraManager: () => cameraManager,
+    getFoldersManager: () => foldersManager,
+    getConfigManager: () => configManager ?? mock<ConfigManager>(),
+  });
+
 describe('MediaTypeSpec', () => {
   describe('factory helpers', () => {
     it('clips() returns correct spec', () => {
@@ -91,14 +109,14 @@ describe('UnifiedQueryBuilder', () => {
   describe('buildClipsQuery', () => {
     it('should return query with no nodes when empty camera IDs', () => {
       const { cameraManager, foldersManager } = createMocks();
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildClipsQuery(new Set());
       expect(query).toBeNull();
     });
 
     it('should build clips query with hasClip=true', () => {
       const { cameraManager, foldersManager } = createMocks();
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildClipsQuery(new Set(['camera1']));
 
       assert(query);
@@ -114,7 +132,7 @@ describe('UnifiedQueryBuilder', () => {
 
     it('should apply all MediaQueryBuildOptions', () => {
       const { cameraManager, foldersManager } = createMocks();
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const start = new Date('2024-01-01');
       const end = new Date('2024-01-02');
 
@@ -137,7 +155,7 @@ describe('UnifiedQueryBuilder', () => {
   describe('buildSnapshotsQuery', () => {
     it('should build snapshots query with hasSnapshot=true', () => {
       const { cameraManager, foldersManager } = createMocks();
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildSnapshotsQuery(new Set(['camera1']));
 
       assert(query);
@@ -152,7 +170,7 @@ describe('UnifiedQueryBuilder', () => {
   describe('buildEventsQuery', () => {
     it('should build events query without clip/snapshot filter', () => {
       const { cameraManager, foldersManager } = createMocks();
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildEventsQuery(new Set(['camera1']));
 
       assert(query);
@@ -165,13 +183,13 @@ describe('UnifiedQueryBuilder', () => {
   describe('buildRecordingsQuery', () => {
     it('should return null if no camera IDs provided', () => {
       const { cameraManager, foldersManager } = createMocks();
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       expect(builder.buildRecordingsQuery(new Set())).toBeNull();
     });
 
     it('should build recordings query', () => {
       const { cameraManager, foldersManager } = createMocks();
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildRecordingsQuery(new Set(['camera1']));
 
       assert(query);
@@ -183,7 +201,7 @@ describe('UnifiedQueryBuilder', () => {
 
     it('should apply options to recordings query', () => {
       const { cameraManager, foldersManager } = createMocks();
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildRecordingsQuery(new Set(['camera1']), {
         span: createLastSpan(10),
       });
@@ -197,14 +215,14 @@ describe('UnifiedQueryBuilder', () => {
   describe('buildReviewsQuery', () => {
     it('should return query with no nodes when empty camera IDs', () => {
       const { cameraManager, foldersManager } = createMocks();
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildReviewsQuery(new Set());
       expect(query).toBeNull();
     });
 
     it('should build reviews query', () => {
       const { cameraManager, foldersManager } = createMocks();
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildReviewsQuery(new Set(['camera1']));
 
       assert(query);
@@ -213,7 +231,7 @@ describe('UnifiedQueryBuilder', () => {
 
     it('should apply the span option', () => {
       const { cameraManager, foldersManager } = createMocks();
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildReviewsQuery(new Set(['camera1']), {
         span: createLastSpan(20),
       });
@@ -224,7 +242,7 @@ describe('UnifiedQueryBuilder', () => {
 
     it('should apply reviewed option', () => {
       const { cameraManager, foldersManager } = createMocks();
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildReviewsQuery(new Set(['camera1']), {
         reviewed: true,
       });
@@ -238,7 +256,7 @@ describe('UnifiedQueryBuilder', () => {
 
     it('should apply reviewed=false option', () => {
       const { cameraManager, foldersManager } = createMocks();
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildReviewsQuery(new Set(['camera1']), {
         reviewed: false,
       });
@@ -256,7 +274,7 @@ describe('UnifiedQueryBuilder', () => {
       const { cameraManager, foldersManager, store } = createMocks();
       store.getCameraIDsWithCapability.mockReturnValue(new Set(['camera1', 'camera2']));
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const result = builder.getAllMediaCapableCameraIDs();
 
       expect(result).toEqual(new Set(['camera1', 'camera2']));
@@ -271,7 +289,7 @@ describe('UnifiedQueryBuilder', () => {
       const { cameraManager, foldersManager, store } = createMocks();
       store.getCameraIDsWithCapability.mockReturnValue(new Set(['camera.office']));
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildFilterQuery(null, new Set(['clips']));
 
       assert(query);
@@ -285,7 +303,7 @@ describe('UnifiedQueryBuilder', () => {
       const { cameraManager, foldersManager, store } = createMocks();
       store.getCameraIDsWithCapability.mockReturnValue(new Set(['camera.office']));
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildFilterQuery(new Set(['camera.office']), null);
 
       assert(query);
@@ -296,7 +314,7 @@ describe('UnifiedQueryBuilder', () => {
 
     it('should build clips filter query', () => {
       const { cameraManager, foldersManager } = createMocks();
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildFilterQuery(
         new Set(['camera.office']),
         new Set(['clips']),
@@ -311,7 +329,7 @@ describe('UnifiedQueryBuilder', () => {
 
     it('should build snapshots filter query', () => {
       const { cameraManager, foldersManager } = createMocks();
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildFilterQuery(
         new Set(['camera.office']),
         new Set(['snapshots']),
@@ -326,7 +344,7 @@ describe('UnifiedQueryBuilder', () => {
 
     it('should build recordings filter query', () => {
       const { cameraManager, foldersManager } = createMocks();
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildFilterQuery(
         new Set(['camera.office']),
         new Set(['recordings']),
@@ -338,7 +356,7 @@ describe('UnifiedQueryBuilder', () => {
 
     it('should build reviews filter query', () => {
       const { cameraManager, foldersManager } = createMocks();
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildFilterQuery(
         new Set(['camera.office']),
         new Set(['reviews']),
@@ -350,7 +368,7 @@ describe('UnifiedQueryBuilder', () => {
 
     it('should apply all filter options', () => {
       const { cameraManager, foldersManager } = createMocks();
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const start = new Date('2024-01-01');
       const end = new Date('2024-01-02');
       const tags = new Set(['tag1']);
@@ -388,7 +406,7 @@ describe('UnifiedQueryBuilder', () => {
 
     it('should apply reviewed option to reviews query', () => {
       const { cameraManager, foldersManager } = createMocks();
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
 
       const query = builder.buildFilterQuery(
         new Set(['camera.office']),
@@ -409,7 +427,7 @@ describe('UnifiedQueryBuilder', () => {
       const { cameraManager, foldersManager, store } = createMocks();
       store.getCameraIDsWithCapability.mockReturnValue(new Set());
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildFilterQuery(new Set(), null);
 
       expect(query).toBeNull();
@@ -418,7 +436,7 @@ describe('UnifiedQueryBuilder', () => {
     describe('filter application', () => {
       it('should apply filters to query nodes', () => {
         const { cameraManager, foldersManager } = createMocks();
-        const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+        const builder = createBuilder(cameraManager, foldersManager);
 
         const query = builder.buildFilterQuery(
           new Set(['camera.office']),
@@ -438,7 +456,7 @@ describe('UnifiedQueryBuilder', () => {
 
       it('should apply reviewed filter to reviews', () => {
         const { cameraManager, foldersManager } = createMocks();
-        const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+        const builder = createBuilder(cameraManager, foldersManager);
 
         const query = builder.buildFilterQuery(
           new Set(['camera.office']),
@@ -456,7 +474,7 @@ describe('UnifiedQueryBuilder', () => {
 
       it('should apply what/where filters', () => {
         const { cameraManager, foldersManager } = createMocks();
-        const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+        const builder = createBuilder(cameraManager, foldersManager);
 
         const query = builder.buildFilterQuery(
           new Set(['camera.office']),
@@ -476,7 +494,7 @@ describe('UnifiedQueryBuilder', () => {
 
       it('should apply severity filter', () => {
         const { cameraManager, foldersManager } = createMocks();
-        const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+        const builder = createBuilder(cameraManager, foldersManager);
 
         const query = builder.buildFilterQuery(
           new Set(['camera.office']),
@@ -505,7 +523,7 @@ describe('UnifiedQueryBuilder', () => {
         createFolderQueryParams(folder, path),
       );
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildDefaultFolderQuery('folder1');
 
       assert(query);
@@ -522,7 +540,7 @@ describe('UnifiedQueryBuilder', () => {
         createFolderQueryParams(folder, [{}]),
       );
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildDefaultFolderQuery('folder1', {
         span: createLastSpan(50),
       });
@@ -534,7 +552,7 @@ describe('UnifiedQueryBuilder', () => {
       const { cameraManager, foldersManager } = createMocks();
       foldersManager.getFolder.mockReturnValue(null);
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildDefaultFolderQuery('nonexistent');
       expect(query).toBeNull();
     });
@@ -545,7 +563,7 @@ describe('UnifiedQueryBuilder', () => {
       foldersManager.getFolder.mockReturnValue(folder);
       foldersManager.getDefaultQueryParameters.mockReturnValue(null);
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildDefaultFolderQuery('folder1');
       expect(query).toBeNull();
     });
@@ -557,7 +575,7 @@ describe('UnifiedQueryBuilder', () => {
       const folder = createFolder({ id: 'folder1', title: 'Test' });
       const node = createFolderQueryParams(folder, [{}]);
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildFolderQuery(node);
 
       expect(query.getNodes()).toEqual([node]);
@@ -569,7 +587,7 @@ describe('UnifiedQueryBuilder', () => {
       const folder = createFolder({ id: 'folder1', title: 'Test' });
       const node = createFolderQueryParams(folder, [{}]);
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
 
       expect(builder.buildFolderQuery(node, createLastSpan(50)).getSpan()).toEqual(
         createLastSpan(50),
@@ -583,7 +601,7 @@ describe('UnifiedQueryBuilder', () => {
       store.getAllDependentCameras.mockReturnValue(new Set(['camera.office', 'dep1']));
       cameraManager.getCameraCapabilities.mockReturnValue(null);
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       builder.buildDefaultCameraQuery('camera.office');
 
       expect(store.getAllDependentCameras).toHaveBeenCalledWith('camera.office');
@@ -596,7 +614,7 @@ describe('UnifiedQueryBuilder', () => {
         createCapabilities({ clips: true }),
       );
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildDefaultCameraQuery('camera.office', {
         span: createLastSpan(35),
       });
@@ -619,7 +637,7 @@ describe('UnifiedQueryBuilder', () => {
         createFolderQueryParams(folder, [{}]),
       );
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildDefaultCameraQuery('camera.office');
 
       expect(query?.getFolderQueries()).toEqual([]);
@@ -631,7 +649,7 @@ describe('UnifiedQueryBuilder', () => {
       const { cameraManager, foldersManager, store } = createMocks();
       store.getCameraIDs.mockReturnValue(new Set());
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildDefaultQuery();
 
       expect(query).toBeNull();
@@ -642,7 +660,7 @@ describe('UnifiedQueryBuilder', () => {
       store.getCameraIDs.mockReturnValue(new Set(['camera.office', 'cam2']));
       cameraManager.getCameraCapabilities.mockReturnValue(null);
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       builder.buildDefaultQuery();
 
       expect(store.getCameraIDs).toHaveBeenCalled();
@@ -659,7 +677,7 @@ describe('UnifiedQueryBuilder', () => {
         createCapabilities({ reviews: true }),
       );
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildDefaultQuery();
 
       assert(query);
@@ -677,7 +695,7 @@ describe('UnifiedQueryBuilder', () => {
         createCapabilities({ reviews: true }),
       );
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildDefaultQuery();
 
       assert(query);
@@ -698,7 +716,7 @@ describe('UnifiedQueryBuilder', () => {
         createCapabilities({ reviews: true }),
       );
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildDefaultQuery();
 
       assert(query);
@@ -719,7 +737,7 @@ describe('UnifiedQueryBuilder', () => {
         createCapabilities({ reviews: true }),
       );
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildDefaultQuery();
 
       assert(query);
@@ -740,7 +758,7 @@ describe('UnifiedQueryBuilder', () => {
         createCapabilities({ clips: true }),
       );
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildDefaultQuery();
 
       assert(query);
@@ -762,7 +780,7 @@ describe('UnifiedQueryBuilder', () => {
         createCapabilities({ clips: true }),
       );
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildDefaultQuery();
 
       assert(query);
@@ -783,7 +801,7 @@ describe('UnifiedQueryBuilder', () => {
         createCapabilities({ snapshots: true }),
       );
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildDefaultQuery();
 
       assert(query);
@@ -804,7 +822,7 @@ describe('UnifiedQueryBuilder', () => {
         createCapabilities({ recordings: true }),
       );
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildDefaultQuery();
 
       assert(query);
@@ -822,7 +840,7 @@ describe('UnifiedQueryBuilder', () => {
         createCapabilities({ recordings: true, reviews: true }),
       );
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildDefaultQuery();
 
       assert(query);
@@ -840,7 +858,7 @@ describe('UnifiedQueryBuilder', () => {
         createCapabilities({ reviews: true }),
       );
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildDefaultQuery();
 
       assert(query);
@@ -858,7 +876,7 @@ describe('UnifiedQueryBuilder', () => {
         createCapabilities({ clips: true }),
       );
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildDefaultQuery();
 
       assert(query);
@@ -879,7 +897,7 @@ describe('UnifiedQueryBuilder', () => {
         createCapabilities({ snapshots: true }),
       );
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildDefaultQuery();
 
       assert(query);
@@ -900,7 +918,7 @@ describe('UnifiedQueryBuilder', () => {
         createCapabilities({ clips: true, snapshots: true }),
       );
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildDefaultQuery();
 
       assert(query);
@@ -921,7 +939,7 @@ describe('UnifiedQueryBuilder', () => {
         createCapabilities({ clips: true }),
       );
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildDefaultQuery();
 
       assert(query);
@@ -942,7 +960,7 @@ describe('UnifiedQueryBuilder', () => {
         createCapabilities({ snapshots: true }),
       );
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildDefaultQuery();
 
       assert(query);
@@ -963,7 +981,7 @@ describe('UnifiedQueryBuilder', () => {
         createCapabilities({ recordings: true }),
       );
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildDefaultQuery({ span: createLastSpan(15) });
 
       assert(query);
@@ -976,7 +994,7 @@ describe('UnifiedQueryBuilder', () => {
       store.getCameraIDs.mockReturnValue(new Set(['camera.office']));
       cameraManager.getCameraCapabilities.mockReturnValue(null);
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildDefaultQuery();
 
       expect(query).toBeNull();
@@ -991,7 +1009,7 @@ describe('UnifiedQueryBuilder', () => {
 
       cameraManager.getCameraCapabilities.mockReturnValue(createCapabilities());
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildDefaultQuery();
 
       expect(query).toBeNull();
@@ -1006,7 +1024,7 @@ describe('UnifiedQueryBuilder', () => {
       );
       foldersManager.getDefaultQueryParameters.mockReturnValue(params);
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildDefaultQuery();
 
       expect(query?.getFolderQueries()).toEqual([params]);
@@ -1026,7 +1044,7 @@ describe('UnifiedQueryBuilder', () => {
       );
       foldersManager.getDefaultQueryParameters.mockReturnValue(params);
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildDefaultQuery();
 
       expect(query?.getFolderQueries()).toEqual([params]);
@@ -1048,7 +1066,7 @@ describe('UnifiedQueryBuilder', () => {
 
       const start = new Date('2026-11-12T00:00:00');
       const end = new Date('2026-11-12T23:59:59.999');
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildDefaultQuery({ start, end });
 
       expect(query?.getFolderQueries()).toEqual([{ ...params, start, end }]);
@@ -1080,7 +1098,7 @@ describe('UnifiedQueryBuilder', () => {
         createFolderQueryParams(folder, path),
       );
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildDefaultQuery();
 
       assert(query);
@@ -1108,7 +1126,7 @@ describe('UnifiedQueryBuilder', () => {
         createFolderQueryParams(folder, path),
       );
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildDefaultQuery();
 
       assert(query);
@@ -1127,7 +1145,7 @@ describe('UnifiedQueryBuilder', () => {
 
       cameraManager.getCameraCapabilities.mockReturnValue(createCapabilities());
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildDefaultQuery();
 
       expect(query).toBeNull();
@@ -1142,7 +1160,7 @@ describe('UnifiedQueryBuilder', () => {
 
       cameraManager.getCameraCapabilities.mockReturnValue(createCapabilities());
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildDefaultQuery();
 
       expect(query).toBeNull();
@@ -1157,7 +1175,7 @@ describe('UnifiedQueryBuilder', () => {
 
       cameraManager.getCameraCapabilities.mockReturnValue(createCapabilities());
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildDefaultQuery();
 
       expect(query).toBeNull();
@@ -1169,7 +1187,7 @@ describe('UnifiedQueryBuilder', () => {
       const { cameraManager, foldersManager, store } = createMocks();
       store.getCameraIDsWithCapability.mockReturnValue(new Set(['camera.office']));
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildCameraMediaQuery('events', { eventsSubtype: 'clips' });
 
       assert(query);
@@ -1183,7 +1201,7 @@ describe('UnifiedQueryBuilder', () => {
       const { cameraManager, foldersManager, store } = createMocks();
       store.getCameraIDsWithCapability.mockReturnValue(new Set(['camera.office']));
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildCameraMediaQuery('events', {
         eventsSubtype: 'snapshots',
       });
@@ -1199,7 +1217,7 @@ describe('UnifiedQueryBuilder', () => {
       const { cameraManager, foldersManager, store } = createMocks();
       store.getCameraIDsWithCapability.mockReturnValue(new Set(['camera.office']));
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildCameraMediaQuery('recordings');
 
       assert(query);
@@ -1210,7 +1228,7 @@ describe('UnifiedQueryBuilder', () => {
       const { cameraManager, foldersManager, store } = createMocks();
       store.getCameraIDsWithCapability.mockReturnValue(new Set(['camera.office']));
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildCameraMediaQuery('reviews');
 
       assert(query);
@@ -1221,7 +1239,7 @@ describe('UnifiedQueryBuilder', () => {
       const { cameraManager, foldersManager, store } = createMocks();
       store.getAllDependentCameras.mockReturnValue(new Set(['camera.office', 'dep1']));
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildCameraMediaQuery('events', {
         cameraID: 'camera.office',
         eventsSubtype: 'clips',
@@ -1238,7 +1256,7 @@ describe('UnifiedQueryBuilder', () => {
       const { cameraManager, foldersManager, store } = createMocks();
       store.getCameraIDsWithCapability.mockReturnValue(new Set(['camera.office']));
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildCameraMediaQuery('recordings', {
         span: createLastSpan(30),
       });
@@ -1252,7 +1270,7 @@ describe('UnifiedQueryBuilder', () => {
       const { cameraManager, foldersManager, store } = createMocks();
       store.getCameraIDsWithCapability.mockReturnValue(new Set());
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildCameraMediaQuery('events', { eventsSubtype: 'clips' });
 
       expect(query).toBeNull();
@@ -1261,7 +1279,7 @@ describe('UnifiedQueryBuilder', () => {
     it('should return null for folder media type', () => {
       const { cameraManager, foldersManager } = createMocks();
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildCameraMediaQuery('folder');
 
       expect(query).toBeNull();
@@ -1271,7 +1289,7 @@ describe('UnifiedQueryBuilder', () => {
       const { cameraManager, foldersManager, store } = createMocks();
       store.getCameraIDsWithCapability.mockReturnValue(new Set(['camera.office']));
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildCameraMediaQuery('events');
 
       assert(query);
@@ -1297,7 +1315,7 @@ describe('UnifiedQueryBuilder', () => {
         return null;
       });
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildCameraMediaQuery('events', { eventsSubtype: 'clips' });
 
       assert(query);
@@ -1327,7 +1345,7 @@ describe('UnifiedQueryBuilder', () => {
         return folder ? createFolderQueryParams(folder, [{}]) : null;
       });
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildDefaultQuery();
 
       assert(query);
@@ -1351,7 +1369,7 @@ describe('UnifiedQueryBuilder', () => {
         return {};
       });
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildClipsQuery(new Set(['camera.office', 'cam2']));
 
       assert(query);
@@ -1365,7 +1383,7 @@ describe('UnifiedQueryBuilder', () => {
     it('should not include what/where when empty', () => {
       const { cameraManager, foldersManager } = createMocks();
 
-      const builder = new UnifiedQueryBuilder(cameraManager, foldersManager);
+      const builder = createBuilder(cameraManager, foldersManager);
       const query = builder.buildClipsQuery(new Set(['camera.office']));
 
       assert(query);
@@ -1373,6 +1391,34 @@ describe('UnifiedQueryBuilder', () => {
 
       expect(query.getNodes()[0]).not.toHaveProperty('what');
       expect(query.getNodes()[0]).not.toHaveProperty('where');
+    });
+  });
+
+  describe('getDefaultQueryLimit', () => {
+    it('should use the configured media chunk size', () => {
+      const { cameraManager, foldersManager } = createMocks();
+      const configManager = mock<ConfigManager>();
+      configManager.getConfig.mockReturnValue({
+        ...createConfig(),
+        performance: createPerformanceConfig({ features: { media_chunk_size: 42 } }),
+      });
+
+      const builder = createBuilder(cameraManager, foldersManager, configManager);
+
+      expect(builder.getDefaultQueryLimit()).toBe(42);
+    });
+
+    it('should use the default media chunk size without a performance config', () => {
+      const { cameraManager, foldersManager } = createMocks();
+      const configManager = mock<ConfigManager>();
+      configManager.getConfig.mockReturnValue({
+        ...createConfig(),
+        performance: undefined as unknown as PerformanceConfig,
+      });
+
+      const builder = createBuilder(cameraManager, foldersManager, configManager);
+
+      expect(builder.getDefaultQueryLimit()).toBe(MEDIA_CHUNK_SIZE_DEFAULT);
     });
   });
 });

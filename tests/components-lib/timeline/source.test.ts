@@ -20,6 +20,7 @@ import {
   type RecordingSegment,
   type ReviewQuery,
 } from '../../../src/camera-manager/types';
+import type { ConfigManager } from '../../../src/card-controller/config/config-manager';
 import type { FoldersManager } from '../../../src/card-controller/folders/manager';
 import type {
   FolderPathLevel,
@@ -35,6 +36,7 @@ import { convertRangeToCacheFriendlyTimes } from '../../../src/utils/date/range-
 import { ViewMediaType, type ViewMedia } from '../../../src/view/item';
 import { QueryResults } from '../../../src/view/query-results';
 import { UnifiedQuery, type QueryNode } from '../../../src/view/unified-query';
+import { UnifiedQueryBuilder } from '../../../src/view/unified-query-builder';
 import { createCameraManager, createStore } from '../../camera-manager/test-utils';
 import { createFolder } from '../../test-utils';
 import { createPromiseWithResolvers } from '../../utils/test-utils';
@@ -139,9 +141,15 @@ describe('TimelineDataSource', () => {
     shape: UnifiedQuery,
     showRecordings = true,
   ): TimelineDataSource => {
+    const queryBuilder = new UnifiedQueryBuilder({
+      getCameraManager: () => cameraManager,
+      getFoldersManager: () => foldersManager,
+      getConfigManager: () => mock<ConfigManager>(),
+    });
     return new TimelineDataSource(
       cameraManager,
       foldersManager,
+      queryBuilder,
       conditionStateManager,
       shape,
       showRecordings,

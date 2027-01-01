@@ -21,6 +21,7 @@ import {
 import type { HomeAssistant } from '../ha/types';
 import { localize } from '../localize/localize';
 import mediaFilterStyle from '../scss/media-filter.scss?inline';
+import type { UnifiedQueryBuilder } from '../view/unified-query-builder';
 import { AdvancedCameraCardDatePicker } from './date-picker';
 
 import './date-picker.js';
@@ -42,6 +43,9 @@ class AdvancedCameraCardMediaFilter extends ScopedRegistryHost(LitElement) {
 
   @property({ attribute: false })
   public foldersManager?: FoldersManager;
+
+  @property({ attribute: false })
+  public queryBuilder?: UnifiedQueryBuilder;
 
   static elementDefinitions = {
     'advanced-camera-card-select': AdvancedCameraCardSelect,
@@ -69,14 +73,11 @@ class AdvancedCameraCardMediaFilter extends ScopedRegistryHost(LitElement) {
 
     const cameraManager = this.cameraManagerEpoch?.manager;
     if (
-      (changedProps.has('cameraManagerEpoch') || changedProps.has('foldersManager')) &&
+      (changedProps.has('cameraManagerEpoch') || changedProps.has('queryBuilder')) &&
       cameraManager &&
-      this.foldersManager
+      this.queryBuilder
     ) {
-      this._mediaFilterController.computeCameraOptions(
-        cameraManager,
-        this.foldersManager,
-      );
+      this._mediaFilterController.computeCameraOptions(cameraManager, this.queryBuilder);
       void this._mediaFilterController.computeMetadataOptions(cameraManager);
     }
 
@@ -85,15 +86,12 @@ class AdvancedCameraCardMediaFilter extends ScopedRegistryHost(LitElement) {
     if (
       (changedProps.has('viewManagerEpoch') ||
         changedProps.has('cameraManagerEpoch') ||
-        changedProps.has('foldersManager')) &&
+        changedProps.has('foldersManager') ||
+        changedProps.has('queryBuilder')) &&
       this.viewManagerEpoch &&
-      cameraManager &&
-      this.foldersManager
+      this.queryBuilder
     ) {
-      this._mediaFilterController.computeInitialDefaultsFromView(
-        cameraManager,
-        this.foldersManager,
-      );
+      this._mediaFilterController.computeInitialDefaultsFromView(this.queryBuilder);
 
       // The gallery keeps this filter across its views, and each field keeps its
       // value once set, so without a reset the fields would go on describing a
@@ -132,30 +130,25 @@ class AdvancedCameraCardMediaFilter extends ScopedRegistryHost(LitElement) {
   }
 
   protected render(): TemplateResult | void {
-    const cameraManager = this.cameraManagerEpoch?.manager;
     const valueChange = async () => {
-      if (!cameraManager || !this.foldersManager || !this.viewManagerEpoch) {
+      if (!this.queryBuilder || !this.viewManagerEpoch) {
         return;
       }
-      await this._mediaFilterController.valueChangeHandler(
-        cameraManager,
-        this.foldersManager,
-        {
-          camera: this._refCamera.value?.value ?? undefined,
-          mediaTypes: this._refMediaType.value?.value ?? undefined,
-          when: {
-            selected: this._refWhen.value?.value ?? undefined,
-            from: this._refWhenFrom.value?.value,
-            to: this._refWhenTo.value?.value,
-          },
-          favorite: this._refFavorite.value?.value ?? undefined,
-          reviewed: this._refReviewed.value?.value ?? undefined,
-          where: this._refWhere.value?.value ?? undefined,
-          what: this._refWhat.value?.value ?? undefined,
-          tags: this._refTags.value?.value ?? undefined,
-          severity: this._refSeverity.value?.value ?? undefined,
+      await this._mediaFilterController.valueChangeHandler(this.queryBuilder, {
+        camera: this._refCamera.value?.value ?? undefined,
+        mediaTypes: this._refMediaType.value?.value ?? undefined,
+        when: {
+          selected: this._refWhen.value?.value ?? undefined,
+          from: this._refWhenFrom.value?.value,
+          to: this._refWhenTo.value?.value,
         },
-      );
+        favorite: this._refFavorite.value?.value ?? undefined,
+        reviewed: this._refReviewed.value?.value ?? undefined,
+        where: this._refWhere.value?.value ?? undefined,
+        what: this._refWhat.value?.value ?? undefined,
+        tags: this._refTags.value?.value ?? undefined,
+        severity: this._refSeverity.value?.value ?? undefined,
+      });
     };
 
     // Ensure that the "When" selector and the custom calendar to/from selectors
@@ -174,7 +167,7 @@ class AdvancedCameraCardMediaFilter extends ScopedRegistryHost(LitElement) {
       await valueChange();
     };
 
-    if (!cameraManager || !this.viewManagerEpoch) {
+    if (!this.queryBuilder || !this.viewManagerEpoch) {
       return;
     }
 

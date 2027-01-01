@@ -235,15 +235,6 @@ it('should reset view', () => {
   expect(manager.hasView()).toBeFalsy();
 });
 
-it('should get the chunk size from the query executor', () => {
-  const viewQueryExecutor = mock<ViewQueryExecutor>();
-  viewQueryExecutor.getQueryChunkSize.mockReturnValue(42);
-
-  const manager = new ViewManager(createCardAPI(), { viewQueryExecutor });
-
-  expect(manager.getQueryChunkSize()).toBe(42);
-});
-
 describe('should not set view without cameras being initialized', () => {
   it('should ignore requests to set generic view without cameras being initialized', () => {
     const factory = mock<ViewFactory>();
@@ -1645,12 +1636,13 @@ describe('should prepare views with the view transition policy', () => {
     const viewFactory = mock<ViewFactory>();
     viewFactory.getViewByParameters.mockReturnValue(view);
     const viewQueryExecutor = mock<ViewQueryExecutor>();
-    viewQueryExecutor.getQueryChunkSize.mockReturnValue(42);
     viewQueryExecutor.getQueryModifiers.mockResolvedValue(null);
     const viewTransitionPolicy = createViewTransitionPolicy();
     viewTransitionPolicy.prepareQuery.mockReturnValue(null);
+    const api = createInitializedCardAPI();
+    vi.spyOn(api.getQueryBuilder(), 'getDefaultQueryLimit').mockReturnValue(42);
 
-    const manager = new ViewManager(createInitializedCardAPI(), {
+    const manager = new ViewManager(api, {
       viewFactory,
       viewQueryExecutor,
       viewTransitionPolicy,
@@ -1771,7 +1763,6 @@ describe('requestDefaultQueryRebuild', () => {
     const viewFactory = mock<ViewFactory>();
     viewFactory.getViewDefault.mockReturnValue(view);
     const viewQueryExecutor = mock<ViewQueryExecutor>();
-    viewQueryExecutor.getQueryChunkSize.mockReturnValue(42);
     const viewTransitionPolicy = mock<ViewTransitionPolicy>();
     viewTransitionPolicy.getTransitionModifiers.mockReturnValue([]);
     viewTransitionPolicy.getDefaultQuery.mockReturnValue(defaultQuery);
@@ -1781,6 +1772,7 @@ describe('requestDefaultQueryRebuild', () => {
     );
 
     const api = createRebuildAPI();
+    vi.spyOn(api.getQueryBuilder(), 'getDefaultQueryLimit').mockReturnValue(42);
     const manager = new ViewManager(api, {
       viewFactory,
       viewQueryExecutor,
@@ -2160,8 +2152,8 @@ describe('requestDefaultQueryRebuild', () => {
       );
       replaceCameraManagerEpoch(api);
 
+      vi.spyOn(api.getQueryBuilder(), 'getDefaultQueryLimit').mockReturnValue(42);
       const viewQueryExecutor = mock<ViewQueryExecutor>();
-      viewQueryExecutor.getQueryChunkSize.mockReturnValue(42);
       viewQueryExecutor.getQueryModifiers.mockResolvedValue([]);
       const manager = new ViewManager(api, { viewQueryExecutor });
       await manager.setViewByParametersWithNewQuery({
