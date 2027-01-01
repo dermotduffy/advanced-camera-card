@@ -1510,11 +1510,7 @@ describe('AdvancedCameraCardGallery with a folder', () => {
 
     it('should open only the day folders that each chunk needs', async () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
-      const { card, hass } = await mountDayFolderCard({
-        // `ha-nunjucks` logs this when it gives up waiting for Home Assistant
-        // which is caused by the tests fake clock.
-        toleratedConsoleErrors: [/handleWhenReady/],
-      });
+      const { card, hass } = await mountDayFolderCard();
 
       // Each day folder holds 30 clips, so the first chunk (50) needs two.
       await waitForThumbnails(card, CHUNK_SIZE);
