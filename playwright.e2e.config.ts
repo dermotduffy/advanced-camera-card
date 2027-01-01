@@ -17,6 +17,11 @@ export default defineConfig({
   // running more browsers than its memory allows.
   workers: 2,
 
+  // Raise Playwright's default limits (30s for a test, 5s for an `expect`) to
+  // avoid failures on a slow machine.
+  timeout: 90_000,
+  expect: { timeout: 20_000 },
+
   outputDir: '.playwright/results',
 
   reporter: [

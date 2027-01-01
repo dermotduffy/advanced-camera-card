@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { deepQuery } from '../../browser/dom';
+import { deepQuery, waitForAllAnimations } from '../../browser/dom';
 import { MountedCardFactory, type MountedCard } from '../../browser/mounted-card';
 import {
   createGenericCameraHASS,
@@ -71,7 +71,7 @@ describe('AdvancedCameraCardNotification', () => {
 
     // The pop-in animation translates the popup while it runs; measure only
     // once every animation on the popup has finished.
-    await Promise.all(box.getAnimations().map((animation) => animation.finished));
+    await waitForAllAnimations(box);
 
     // The visible band runs from the card's top edge to the viewport bottom,
     // and the popup's center should sit at the band's center.

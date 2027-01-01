@@ -552,6 +552,8 @@ describe('AdvancedCameraCardTimelineCore', () => {
         createTestFrigateReview('review', getRecentTime(600)),
       ]);
 
+      // Wait for the timeline to draw an item, which moves the status bar.
+      await card.waitForSelector('.vis-item');
       await card.clickControl(MEDIA_QUERY_ISSUE_TITLE);
 
       await card.waitForRender(

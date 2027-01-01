@@ -54,6 +54,10 @@ const mount = async (
 };
 
 const showNotification = async (card: MountedCard): Promise<HTMLElement> => {
+  // Wait for the live picture to load, which resizes the card and so moves the
+  // notification.
+  await card.events.waitForFirst('advanced-camera-card:media:loaded');
+
   card.setEntityState(TRIGGER_ENTITY, 'on');
   return await card.waitForSelector<HTMLElement>('.notification');
 };

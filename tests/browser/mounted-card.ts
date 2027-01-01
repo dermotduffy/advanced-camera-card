@@ -715,6 +715,11 @@ export class MountedCardFactory {
   ): Promise<MountedCard> {
     return await MountedCard.create(
       async () => {
+        // The card loads `js-yaml` the first time it shows a notification with
+        // details, and the notification resizes when the details appear. Load
+        // it here to prevent that from moving a control during a click.
+        await import('js-yaml');
+
         // `src/patches` subclasses Home Assistant's three player elements as
         // soon as those are defined, so the stubs must come first.
         defineHAElementStubs();

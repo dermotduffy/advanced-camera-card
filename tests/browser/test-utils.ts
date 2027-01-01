@@ -483,15 +483,16 @@ export const clickNextPreviousMedia = async (
   // between the press and the release of a click never receives the click.
   await card.events.waitForFirst('advanced-camera-card:media:loaded');
 
-  const control = deepQuery(
-    card.card,
-    `advanced-camera-card-next-previous-control[slot="${side}"]`,
-  );
-  const clickable = control ? deepQuery(control, '.controls') : null;
-  if (!clickable) {
-    throw new Error(`The media viewer is showing no ${side} control`);
-  }
-  await clickElement(clickable);
+  // Wait for the control's thumbnail to replace its loading placeholder, as the
+  // browser drops a click pressed on one and released on the other.
+  const thumbnail = await card.waitForRender(() => {
+    const control = deepQuery(
+      card.card,
+      `advanced-camera-card-next-previous-control[slot="${side}"]`,
+    );
+    return control ? deepQuery(control, 'img.controls') : null;
+  }, `the thumbnail on the ${side} control`);
+  await clickElement(thumbnail);
 };
 
 // Enough wheel movement to drag the media viewer a whole media item along.
