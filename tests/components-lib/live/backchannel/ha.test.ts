@@ -11,8 +11,11 @@ import {
   FakeMediaStreamTrack,
   FakeRTCPeerConnection,
 } from '../../../go2rtc/test-utils';
-import { createHASS, flushPromises } from '../../../test-utils';
-import { createPromiseWithResolvers } from '../../../utils/test-utils';
+import {
+  createHASS,
+  createPromiseWithResolvers,
+  flushPromises,
+} from '../../../test-utils';
 
 const ICE_SERVERS = [{ urls: ['stun:stun.example.com:3478'] }];
 

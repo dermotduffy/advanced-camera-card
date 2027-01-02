@@ -19,10 +19,10 @@ import type { HASSSource } from '../../../src/ha/source';
 import {
   createHASS,
   createHASSSource,
+  createPromiseWithResolvers,
   flushPromises,
   useDeterministicTimers,
 } from '../../test-utils';
-import { createPromiseWithResolvers } from '../../utils/test-utils';
 
 interface TestRequest {
   key: string;

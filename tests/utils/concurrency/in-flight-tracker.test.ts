@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { InFlightTracker } from '../../../src/utils/concurrency/in-flight-tracker';
-import { createPromiseWithResolvers } from '../test-utils';
+import { createPromiseWithResolvers } from '../../test-utils';
 
 describe('InFlightTracker', () => {
   it('should not be in flight initially', () => {

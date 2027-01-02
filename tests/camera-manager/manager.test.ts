@@ -32,10 +32,10 @@ import {
   createCardAPI,
   createHASS,
   createHASSManager,
+  createPromiseWithResolvers,
   createRegistryEntity,
   flushPromises,
 } from '../test-utils.js';
-import { createPromiseWithResolvers } from '../utils/test-utils';
 import {
   createQueryOutcome,
   generateViewMediaArray,
@@ -1542,15 +1542,12 @@ describe('CameraManager', () => {
       const snapshot = new TestViewMedia({ id: 'event' });
 
       // The engine answers the query for clips last.
-      let answerClips: () => void = () => {};
-      const snapshotsAnswered = new Promise<void>((resolve) => {
-        answerClips = resolve;
-      });
+      const snapshotsAnswered = createPromiseWithResolvers();
       engine.getEvents.mockImplementation(async (_hass, _store, query) => {
         if (query.hasClip) {
-          await snapshotsAnswered;
+          await snapshotsAnswered.promise;
         } else {
-          answerClips();
+          snapshotsAnswered.resolve();
         }
         return createQueryOutcome(new Map([[query, baseEventQueryResults]]));
       });

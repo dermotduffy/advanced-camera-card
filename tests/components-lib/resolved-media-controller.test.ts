@@ -5,8 +5,7 @@ import { mock } from 'vitest-mock-extended';
 import { ResolvedMediaController } from '../../src/components-lib/resolved-media-controller';
 import { resolveMedia } from '../../src/ha/resolved-media';
 import type { ResolvedMedia } from '../../src/ha/types';
-import { createHASS, flushPromises } from '../test-utils';
-import { createPromiseWithResolvers } from '../utils/test-utils';
+import { createHASS, createPromiseWithResolvers, flushPromises } from '../test-utils';
 
 vi.mock('../../src/ha/resolved-media', () => ({
   resolveMedia: vi.fn(),

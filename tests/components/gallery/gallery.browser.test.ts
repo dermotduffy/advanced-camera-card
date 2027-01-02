@@ -72,8 +72,11 @@ import {
   waitForThumbnailIDs,
   waitForThumbnails,
 } from '../../browser/test-utils';
-import { createBrowseMedia, createBrowseMediaFolder } from '../../test-utils';
-import { createPromiseWithResolvers } from '../../utils/test-utils';
+import {
+  createBrowseMedia,
+  createBrowseMediaFolder,
+  createPromiseWithResolvers,
+} from '../../test-utils';
 
 const NO_MEDIA_TEXT = 'No media to display';
 const CHUNK_SIZE = MEDIA_CHUNK_SIZE_DEFAULT;

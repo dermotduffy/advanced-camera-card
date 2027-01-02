@@ -41,11 +41,13 @@ import {
 } from '../../../src/view/unified-query';
 import type { View } from '../../../src/view/view';
 import { createCameraManager, createStore } from '../../camera-manager/test-utils';
-import { createHASS, stubDateTimeLocale, stubMatchMedia } from '../../test-utils';
 import {
+  createHASS,
   createPromiseWithResolvers,
+  stubDateTimeLocale,
+  stubMatchMedia,
   type PromiseWithResolvers,
-} from '../../utils/test-utils';
+} from '../../test-utils';
 import {
   createEventQuery,
   createQueryFailure,

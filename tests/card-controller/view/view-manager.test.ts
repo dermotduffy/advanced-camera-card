@@ -30,8 +30,7 @@ import {
   createCapabilities,
   createStore,
 } from '../../camera-manager/test-utils';
-import { createCardAPI } from '../../test-utils';
-import { createPromiseWithResolvers } from '../../utils/test-utils';
+import { createCardAPI, createPromiseWithResolvers } from '../../test-utils';
 import {
   createEventQuery,
   createFolderQuery,

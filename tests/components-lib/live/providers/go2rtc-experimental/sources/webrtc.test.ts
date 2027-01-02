@@ -10,8 +10,7 @@ import {
   FakeRTCPeerConnection,
   type FakeMediaStreamTrack,
 } from '../../../../../go2rtc/test-utils';
-import { flushPromises } from '../../../../../test-utils';
-import { createPromiseWithResolvers } from '../../../../../utils/test-utils';
+import { createPromiseWithResolvers, flushPromises } from '../../../../../test-utils';
 import { FakeStreamSourceChannel } from '../test-utils';
 
 const ICE_SERVERS = [

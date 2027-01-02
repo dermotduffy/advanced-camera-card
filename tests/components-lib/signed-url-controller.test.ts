@@ -9,8 +9,7 @@ import {
 import { homeAssistantGetSignedURLIfNecessary } from '../../src/ha/sign-path';
 import { createProxiedEndpointIfNecessary } from '../../src/ha/web-proxy';
 import type { Endpoint } from '../../src/types';
-import { createHASS, flushPromises } from '../test-utils';
-import { createPromiseWithResolvers } from '../utils/test-utils';
+import { createHASS, createPromiseWithResolvers, flushPromises } from '../test-utils';
 
 vi.mock('../../src/ha/sign-path');
 vi.mock('../../src/ha/web-proxy');

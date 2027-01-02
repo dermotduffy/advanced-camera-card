@@ -8,8 +8,8 @@ import type { MediaPlayerController } from '../../src/types';
 import { PreservedFrameStore } from '../../src/utils/preserved-frame-store';
 import { createCameraManager, createStore } from '../camera-manager/test-utils';
 import { createCameraConfig, createConfig } from '../config/test-utils';
-import { createCardAPI } from '../test-utils';
-import { createPreservedFrame, createPromiseWithResolvers } from '../utils/test-utils';
+import { createCardAPI, createPromiseWithResolvers } from '../test-utils';
+import { createPreservedFrame } from '../utils/test-utils';
 
 const date = new Date('2026-11-17T12:00:00');
 

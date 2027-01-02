@@ -18,8 +18,7 @@ import {
   FakeRTCPeerConnection,
   FakeWebSocket,
 } from '../../../go2rtc/test-utils';
-import { flushPromises } from '../../../test-utils';
-import { createPromiseWithResolvers } from '../../../utils/test-utils';
+import { createPromiseWithResolvers, flushPromises } from '../../../test-utils';
 
 vi.mock('../../../../src/ha/resolve-endpoint');
 vi.mock('../../../../src/ha/webrtc');

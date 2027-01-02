@@ -13,8 +13,7 @@ import type { HomeAssistant } from '../../../src/ha/types';
 import { loadLanguages } from '../../../src/localize/localize';
 import type { Initializer } from '../../../src/utils/initializer/initializer';
 import { createConfig } from '../../config/test-utils';
-import { createCardAPI, createHASS } from '../../test-utils';
-import { createPromiseWithResolvers } from '../../utils/test-utils';
+import { createCardAPI, createHASS, createPromiseWithResolvers } from '../../test-utils';
 
 vi.mock('../../../src/card-controller/config/load-cameras.js');
 vi.mock('../../../src/localize/localize.js');

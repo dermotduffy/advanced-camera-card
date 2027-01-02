@@ -1,8 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ImageSurfaceController } from '../../../../../src/components-lib/live/providers/go2rtc-experimental/image-surface-controller';
-import { appendToBody, createLitElement, flushPromises } from '../../../../test-utils';
-import { createPromiseWithResolvers } from '../../../../utils/test-utils';
+import {
+  appendToBody,
+  createLitElement,
+  createPromiseWithResolvers,
+  flushPromises,
+} from '../../../../test-utils';
 
 const createFrame = (): Blob => new Blob(['frame'], { type: 'image/jpeg' });
 

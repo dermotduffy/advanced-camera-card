@@ -7,8 +7,7 @@ import {
 } from '../../src/card-controller/microphone-manager';
 import type { MicrophoneState } from '../../src/card-controller/types';
 import { createConfig } from '../config/test-utils';
-import { createCardAPI } from '../test-utils';
-import { createPromiseWithResolvers } from '../utils/test-utils';
+import { createCardAPI, createPromiseWithResolvers } from '../test-utils';
 
 const navigatorMock: Navigator = {
   ...mock<Navigator>(),

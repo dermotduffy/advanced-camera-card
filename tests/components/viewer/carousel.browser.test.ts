@@ -43,7 +43,7 @@ import {
   waitForThumbnails,
   wheelNextPreviousMedia,
 } from '../../browser/test-utils';
-import { createPromiseWithResolvers } from '../../utils/test-utils';
+import { createPromiseWithResolvers } from '../../test-utils';
 
 const EVENTS = [
   createTestFrigateEvent('older', EVENT_TIME_OLDER),

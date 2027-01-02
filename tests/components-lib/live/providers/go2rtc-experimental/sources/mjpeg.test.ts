@@ -5,8 +5,7 @@ import type {
   ImageStreamTarget,
   StreamSourceContext,
 } from '../../../../../../src/components-lib/live/providers/go2rtc-experimental/types';
-import { flushPromises } from '../../../../../test-utils';
-import { createPromiseWithResolvers } from '../../../../../utils/test-utils';
+import { createPromiseWithResolvers, flushPromises } from '../../../../../test-utils';
 import { FakeStreamSourceChannel } from '../test-utils';
 
 // @vitest-environment jsdom

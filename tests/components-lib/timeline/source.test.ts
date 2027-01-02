@@ -36,8 +36,7 @@ import { ViewMediaType, type ViewMedia } from '../../../src/view/item';
 import { QueryResults } from '../../../src/view/query-results';
 import { UnifiedQuery, type QueryNode } from '../../../src/view/unified-query';
 import { createCameraManager, createStore } from '../../camera-manager/test-utils';
-import { createFolder } from '../../test-utils';
-import { createPromiseWithResolvers } from '../../utils/test-utils';
+import { createFolder, createPromiseWithResolvers } from '../../test-utils';
 import {
   createQueryFailure,
   createQueryOutcome,

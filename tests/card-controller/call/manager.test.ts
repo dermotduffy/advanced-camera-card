@@ -29,11 +29,13 @@ import {
 } from '../../camera-manager/test-utils';
 import { createTriggerEvaluatorContext } from '../../condition-trigger/triggers/triggers/test-utils';
 import { createCameraConfig, createConfig } from '../../config/test-utils';
-import { createCardAPI, createHASS, flushPromises } from '../../test-utils';
 import {
+  createCardAPI,
+  createHASS,
   createPromiseWithResolvers,
+  flushPromises,
   type PromiseWithResolvers,
-} from '../../utils/test-utils';
+} from '../../test-utils';
 import { createView } from '../../view/test-utils';
 
 // Replace Ringtone with a fresh `mock<Ringtone>()` per construction so each

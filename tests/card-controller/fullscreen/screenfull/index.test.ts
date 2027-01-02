@@ -5,10 +5,10 @@ import { ScreenfullFullScreenProvider } from '../../../../src/card-controller/fu
 import {
   createCardAPI,
   createDocumentVisibility,
+  createPromiseWithResolvers,
   flushPromises,
   setScreenfulEnabled,
 } from '../../../test-utils';
-import { createPromiseWithResolvers } from '../../../utils/test-utils';
 
 vi.mock('screenfull', () => ({
   default: {

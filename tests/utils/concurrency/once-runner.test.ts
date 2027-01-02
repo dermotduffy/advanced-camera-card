@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { OnceRunner, type Work } from '../../../src/utils/concurrency/once-runner';
-import { createPromiseWithResolvers, type PromiseWithResolvers } from '../test-utils';
+import { createPromiseWithResolvers, type PromiseWithResolvers } from '../../test-utils';
 
 describe('OnceRunner', () => {
   const createDeferredWork = (): {

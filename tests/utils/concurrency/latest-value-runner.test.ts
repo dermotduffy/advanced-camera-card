@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { LatestValueRunner } from '../../../src/utils/concurrency/latest-value-runner';
-import { createPromiseWithResolvers, type PromiseWithResolvers } from '../test-utils';
+import { createPromiseWithResolvers, type PromiseWithResolvers } from '../../test-utils';
 
 // A runner whose operation blocks on an external gate per run, so tests control
 // exactly when each run completes.

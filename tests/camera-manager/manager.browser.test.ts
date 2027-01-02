@@ -19,7 +19,7 @@ import {
   getBlockNotificationText,
   waitForThumbnails,
 } from '../browser/test-utils';
-import { createPromiseWithResolvers } from '../utils/test-utils';
+import { createPromiseWithResolvers } from '../test-utils';
 
 const ENTITY_REGISTRY_COMMAND = 'config/entity_registry/get';
 
