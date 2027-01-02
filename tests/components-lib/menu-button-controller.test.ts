@@ -51,6 +51,7 @@ import {
   createMediaCapabilities,
   createMediaLoadedInfo,
   createStateEntity,
+  stubMatchMedia,
 } from '../test-utils.js';
 import { createView, TestViewMedia } from '../view/test-utils';
 
@@ -99,6 +100,10 @@ describe('MenuButtonController', () => {
     vi.resetAllMocks();
     vi.mocked(isViewSupported).mockReturnValue(true);
     controller = new MenuButtonController();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   describe('should have iris menu button', () => {
@@ -2329,6 +2334,27 @@ describe('MenuButtonController', () => {
       );
     });
 
+    it('should not show when there is no pointing device', () => {
+      stubMatchMedia().mockReturnValue(<MediaQueryList>{ matches: true });
+      const store = createStore([
+        {
+          cameraID: 'camera-1',
+          capabilities: new Capabilities({ ptz: { left: [PTZMovementType.Relative] } }),
+        },
+      ]);
+
+      const buttons = calculateButtons(controller, {
+        cameraManager: createCameraManager(store),
+        view: createView({ view: 'live' }),
+      });
+
+      expect(buttons).not.toContainEqual(
+        expect.objectContaining({
+          title: 'Show PTZ controls',
+        }),
+      );
+    });
+
     it('should show when the context has PTZ enabled', () => {
       const store = createStore([
         {
@@ -2484,6 +2510,43 @@ describe('MenuButtonController', () => {
   });
 
   describe('should have ptz home button', () => {
+    it('should not show when there is no pointing device', () => {
+      stubMatchMedia().mockReturnValue(<MediaQueryList>{ matches: true });
+      const cameraManager = createCameraManager();
+      vi.mocked(cameraManager.getStore).mockReturnValue(
+        createStore([{ cameraID: 'camera-1' }]),
+      );
+
+      const buttons = calculateButtons(controller, {
+        cameraManager: cameraManager,
+        view: createView({
+          view: 'live',
+          camera: 'camera-1',
+          context: {
+            zoom: {
+              'camera-1': {
+                observed: {
+                  isDefault: false,
+                  unzoomed: false,
+                  zoom: 2,
+                  pan: {
+                    x: 50,
+                    y: 50,
+                  },
+                },
+              },
+            },
+          },
+        }),
+      });
+
+      expect(buttons).not.toContainEqual(
+        expect.objectContaining({
+          title: 'PTZ Home',
+        }),
+      );
+    });
+
     it.each([
       ['live' as const, true, false],
       ['live' as const, undefined, false],

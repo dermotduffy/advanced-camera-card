@@ -35,7 +35,7 @@ import {
   createViewAction,
   isAdvancedCameraCardCustomAction,
 } from '../utils/action';
-import { arrayify, isTruthy } from '../utils/basic';
+import { arrayify, hasPointerDevice, isTruthy } from '../utils/basic';
 import { isBeingCasted } from '../utils/casting';
 import { getPTZTarget } from '../utils/ptz';
 import { ViewItemClassifier } from '../view/item-classifier';
@@ -1019,7 +1019,7 @@ export class MenuButtonController {
         ? config.media_viewer.controls.ptz
         : null;
 
-    if (!view || !ptzConfig) {
+    if (!view || !ptzConfig || !hasPointerDevice()) {
       return null;
     }
 
@@ -1053,11 +1053,12 @@ export class MenuButtonController {
     cameraManager: CameraManager,
     view?: View | null,
   ): MenuItem | null {
-    const target = view
-      ? getPTZTarget(view, {
-          cameraManager: cameraManager,
-        })
-      : null;
+    const target =
+      view && hasPointerDevice()
+        ? getPTZTarget(view, {
+            cameraManager: cameraManager,
+          })
+        : null;
 
     if (
       !target ||
