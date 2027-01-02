@@ -15,6 +15,12 @@ advanced-camera-card-surround-basic {
   }
 }
 
+// The gallery columns are sized for a 150px details panel (see
+// DETAILS_PANEL_WIDTH), so a wider panel would squeeze out the image.
+advanced-camera-card-thumbnail {
+  --advanced-camera-card-thumbnail-details-panel-width-min: 150px;
+}
+
 advanced-camera-card-thumbnail:not([thumbnail-style='panel']) {
   width: 100%;
 }
